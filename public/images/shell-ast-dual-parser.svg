@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="dual-parser-title dual-parser-desc">
+  <title id="dual-parser-title">tree-sitter-bash 双模态解析架构</title>
+  <desc id="dual-parser-desc">展示 try_parse_shell 如何基于同一颗 tree-sitter-bash 语法树分叉出两条语义边界：路径 A 使用 try_parse_word_only_commands_sequence 与 ALLOWED_KINDS 执行严格白名单放行并按 Node::start_byte 重排；路径 B 使用 parse_shell_lc_literal_commands 穿透控制流提取静态词并送入危险命令检测。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="960" height="520" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="32" y="40" font-size="20" font-weight="700" fill="#0f172a" class="sans">tree-sitter-bash 双模态解析：严苛白名单放行 vs 静态字面量安全扫描</text>
+  <text x="32" y="64" font-size="12" fill="#334155" class="sans">同一颗 AST 衍生出相反的安全边界：ExecPolicy 宁可误拒也不放行隐式求值，危险检测宁可穿透控制流也要捕获静态词</text>
+
+  <!-- Containers (drawn before arrows) -->
+  <rect x="320" y="88" width="608" height="188" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="340" y="114" font-size="14" font-weight="700" fill="#0f172a" class="sans">路径 A：ExecPolicy 白名单解析（宁可误拒，严禁隐式执行）</text>
+
+  <rect x="320" y="296" width="608" height="188" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="340" y="322" font-size="14" font-weight="700" fill="#0f172a" class="sans">路径 B：危险命令字面量提取（穿透控制流，捕获静态危险词）</text>
+
+  <!-- Input Node -->
+  <rect x="32" y="220" width="188" height="132" rx="8" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="126" y="252" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a" class="sans">公共语法树入口</text>
+  <text x="126" y="276" text-anchor="middle" font-size="12" font-weight="600" fill="#0284c7" class="mono">try_parse_shell()</text>
+  <text x="126" y="300" text-anchor="middle" font-size="12" fill="#334155" class="sans">tree-sitter-bash (BASH)</text>
+  <text x="126" y="324" text-anchor="middle" font-size="11" fill="#334155" class="mono">root.has_error() -&gt; None</text>
+
+  <!-- Path A Nodes -->
+  <rect x="336" y="132" width="264" height="124" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="468" y="160" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">纯字面量序列校验</text>
+  <text x="468" y="180" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">try_parse_word_only_commands_sequence</text>
+  <text x="468" y="204" text-anchor="middle" font-size="12" fill="#334155" class="sans">仅允许 ALLOWED_KINDS (11类)</text>
+  <text x="468" y="224" text-anchor="middle" font-size="11" fill="#334155" class="mono">ALLOWED_PUNCT: &amp;&amp; || ; | " '</text>
+  <text x="468" y="244" text-anchor="middle" font-size="11" fill="#d9531e" class="sans">拒绝重定向 / 子 Shell / 控制流</text>
+
+  <rect x="624" y="132" width="136" height="124" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="692" y="164" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">LIFO 遍历与重排</text>
+  <text x="692" y="188" text-anchor="middle" font-size="11" fill="#334155" class="mono">Node::start_byte</text>
+  <text x="692" y="212" text-anchor="middle" font-size="12" fill="#334155" class="sans">栈弹出的命令按</text>
+  <text x="692" y="232" text-anchor="middle" font-size="12" fill="#334155" class="sans">字节偏移升序恢复</text>
+
+  <rect x="784" y="132" width="128" height="124" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="848" y="164" text-anchor="middle" font-size="14" font-weight="700" fill="#111111" class="sans">白名单放行</text>
+  <text x="848" y="188" text-anchor="middle" font-size="11" fill="#d9531e" class="mono">plain_commands</text>
+  <text x="848" y="212" text-anchor="middle" font-size="12" fill="#334155" class="sans">-c / -lc 校对</text>
+  <text x="848" y="232" text-anchor="middle" font-size="11" fill="#334155" class="mono">Zsh | Bash | Sh</text>
+
+  <!-- Path B Nodes -->
+  <rect x="336" y="340" width="264" height="124" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="468" y="368" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">复杂语法树穿透提取</text>
+  <text x="468" y="388" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">parse_shell_lc_literal_commands</text>
+  <text x="468" y="412" text-anchor="middle" font-size="12" fill="#334155" class="sans">接受 if / for / $() 等控制流</text>
+  <text x="468" y="432" text-anchor="middle" font-size="12" fill="#334155" class="sans">遍历树内每个 command 节点</text>
+  <text x="468" y="452" text-anchor="middle" font-size="11" fill="#334155" class="sans">剔除动态变量展开与重定向目标</text>
+
+  <rect x="624" y="340" width="136" height="124" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="692" y="372" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">静态词序列汇聚</text>
+  <text x="692" y="396" text-anchor="middle" font-size="11" fill="#334155" class="mono">Vec&lt;Vec&lt;String&gt;&gt;</text>
+  <text x="692" y="420" text-anchor="middle" font-size="12" fill="#334155" class="sans">混杂动态参数时</text>
+  <text x="692" y="440" text-anchor="middle" font-size="12" fill="#334155" class="sans">仍保留静态已知词</text>
+
+  <rect x="784" y="340" width="128" height="124" rx="8" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="848" y="372" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">危险命令扫描</text>
+  <text x="848" y="396" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">is_dangerous</text>
+  <text x="848" y="420" text-anchor="middle" font-size="12" fill="#334155" class="sans">送入深度递归</text>
+  <text x="848" y="440" text-anchor="middle" font-size="12" fill="#334155" class="sans">拦截高危指令</text>
+
+  <!-- Orthogonal Connectors (drawn AFTER containers, terminating 4px outside node borders) -->
+  <!-- Input (220, 286) -> fork at x=252 -> Path A (332, 194) & Path B (332, 402) -->
+  <path d="M 220 286 L 244 286 Q 252 286 252 278 L 252 202 Q 252 194 260 194 L 332 194" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#arrow-accent)"/>
+  <path d="M 220 286 L 244 286 Q 252 286 252 294 L 252 394 Q 252 402 260 402 L 332 402" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#arrow-link)"/>
+
+  <!-- Arrow labels in open canvas [252, 320] with opaque mask -->
+  <rect x="256" y="164" width="60" height="20" rx="4" fill="#ffffff"/>
+  <text x="286" y="178" text-anchor="middle" font-size="12" font-weight="600" fill="#d9531e" class="sans">严格放行</text>
+
+  <rect x="256" y="412" width="60" height="20" rx="4" fill="#ffffff"/>
+  <text x="286" y="426" text-anchor="middle" font-size="12" font-weight="600" fill="#0284c7" class="sans">危险扫描</text>
+
+  <!-- Internal Path A connectors -->
+  <line x1="600" y1="194" x2="620" y2="194" stroke="#334155" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+  <line x1="760" y1="194" x2="780" y2="194" stroke="#d9531e" stroke-width="2" marker-end="url(#arrow-accent)"/>
+
+  <!-- Internal Path B connectors -->
+  <line x1="600" y1="402" x2="620" y2="402" stroke="#334155" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+  <line x1="760" y1="402" x2="780" y2="402" stroke="#0284c7" stroke-width="2" marker-end="url(#arrow-link)"/>
+</svg>

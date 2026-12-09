@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 680" width="1040" height="680" role="img" aria-labelledby="openhands-condensation-event-view-title openhands-condensation-event-view-desc">
+  <title id="openhands-condensation-event-view-title">事件存储、只读视图与 Condensation 事件的契约</title>
+  <desc id="openhands-condensation-event-view-desc">展示只追加事件日志如何投影出 ConversationState 的只读缓存 View，压缩器只能返回新 View 或 Condensation 事件，摘要事件由 Condensation.summary_event 按需生成并在移除被遗忘事件后按 summary_offset 插入。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#334155"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-ok" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#16a34a"/>
+    </marker>
+    <style>
+      .s { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .m { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1040" height="680" fill="#ffffff"/>
+
+  <text x="520" y="40" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="s">事件存储、只读视图与 Condensation 事件的契约</text>
+
+  <!-- 事件存储 -->
+  <rect x="40" y="104" width="240" height="104" rx="6" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="60" y="132" font-size="14" font-weight="700" fill="#0369a1" class="s">Event Store</text>
+  <text x="60" y="156" font-size="12" fill="#334155" class="s">append-only 事件日志</text>
+  <text x="60" y="178" font-size="11" fill="#475569" class="s">Condensation 也追加于此</text>
+  <text x="60" y="196" font-size="11" fill="#475569" class="s">原始事件不被改写</text>
+
+  <!-- 只读缓存视图 -->
+  <rect x="352" y="104" width="272" height="104" rx="6" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="372" y="132" font-size="14" font-weight="700" fill="#9a3412" class="s">ConversationState</text>
+  <text x="372" y="156" font-size="12" fill="#334155" class="s">cached View（只读投影）</text>
+  <text x="372" y="178" font-size="11" fill="#475569" class="s">view 由事件动态衍生</text>
+  <text x="372" y="196" font-size="11" fill="#c2410c" class="s">就地修改 = 污染缓存</text>
+
+  <!-- 压缩器 -->
+  <rect x="696" y="104" width="304" height="104" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="716" y="132" font-size="14" font-weight="700" fill="#0f172a" class="s">CondenserBase.condense</text>
+  <text x="716" y="156" font-size="12" fill="#334155" class="m">condense(view, agent_llm)</text>
+  <text x="716" y="178" font-size="11" fill="#475569" class="s">返回新 View 或 Condensation</text>
+  <text x="716" y="196" font-size="11" fill="#c2410c" class="s">不得原地修改入参 view</text>
+
+  <!-- 新视图 -->
+  <rect x="352" y="264" width="272" height="104" rx="6" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="372" y="292" font-size="14" font-weight="700" fill="#166534" class="s">新 View（同构副本）</text>
+  <text x="372" y="316" font-size="12" fill="#334155" class="s">未触碰旧缓存对象</text>
+  <text x="372" y="338" font-size="11" fill="#475569" class="s">替换 ConversationState 的投影</text>
+  <text x="372" y="356" font-size="11" fill="#475569" class="s">旧引用保持不可变</text>
+
+  <!-- 压缩事件 -->
+  <rect x="696" y="264" width="304" height="152" rx="6" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="716" y="292" font-size="14" font-weight="700" fill="#9a3412" class="s">Condensation（事件）</text>
+  <text x="716" y="318" font-size="12" fill="#334155" class="m">forgotten_event_ids</text>
+  <text x="716" y="340" font-size="12" fill="#334155" class="m">summary: str | None</text>
+  <text x="716" y="362" font-size="12" fill="#334155" class="m">summary_offset: int | None</text>
+  <text x="716" y="384" font-size="12" fill="#334155" class="m">llm_response_id: EventID</text>
+  <text x="716" y="404" font-size="11" fill="#c2410c" class="s">摘要偏移在移除之后生效</text>
+
+  <!-- 动态摘要事件 -->
+  <rect x="696" y="472" width="304" height="88" rx="6" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="716" y="500" font-size="13" font-weight="700" fill="#166534" class="m">CondensationSummaryEvent</text>
+  <text x="716" y="524" font-size="11" fill="#334155" class="m">id = f"{self.id}-summary"</text>
+  <text x="716" y="546" font-size="11" fill="#475569" class="s">按需生成，不写入主事件日志</text>
+
+  <!-- apply -->
+  <rect x="360" y="472" width="272" height="104" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="380" y="500" font-size="14" font-weight="700" fill="#0f172a" class="m">apply(events)</text>
+  <text x="380" y="524" font-size="11" fill="#475569" class="s">1. 过滤 id ∈ forgotten_event_ids</text>
+  <text x="380" y="546" font-size="11" fill="#475569" class="s">2. 在 summary_offset 插入摘要</text>
+  <text x="380" y="566" font-size="11" fill="#475569" class="s">插入发生在移除之后</text>
+
+  <!-- 模型输入 -->
+  <rect x="40" y="472" width="256" height="104" rx="6" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="60" y="500" font-size="13" font-weight="700" fill="#0369a1" class="s">LLMConvertibleEvent 列表</text>
+  <text x="60" y="524" font-size="12" fill="#334155" class="s">送入模型的最终事件序列</text>
+  <text x="60" y="546" font-size="11" fill="#475569" class="s">摘要事件已就位</text>
+
+  <!-- 连线 -->
+  <line x1="284" y1="156" x2="344" y2="156" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="294" y="136" width="40" height="14" rx="2" fill="#ffffff"/>
+  <text x="314" y="147" text-anchor="middle" font-size="11" fill="#475569" class="s">投影</text>
+
+  <line x1="628" y1="156" x2="688" y2="156" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="626" y="136" width="64" height="14" rx="2" fill="#ffffff"/>
+  <text x="658" y="147" text-anchor="middle" font-size="11" fill="#475569" class="s">只读传入</text>
+
+  <path d="M 744 208 L 744 236 Q 744 244 736 244 L 488 244 Q 480 244 480 252 L 480 260" fill="none" stroke="#16a34a" stroke-width="1.5" marker-end="url(#arrow-ok)"/>
+  <rect x="562" y="222" width="96" height="14" rx="2" fill="#ffffff"/>
+  <text x="610" y="233" text-anchor="middle" font-size="11" fill="#166534" class="s">返回新 View</text>
+
+  <line x1="848" y1="208" x2="848" y2="260" stroke="#d9531e" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+  <rect x="856" y="224" width="56" height="14" rx="2" fill="#ffffff"/>
+  <text x="860" y="235" font-size="11" fill="#9a3412" class="s">返回事件</text>
+
+  <path d="M 352 316 L 336 316 Q 328 316 328 308 L 328 188 Q 328 180 336 180 L 344 180" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-ok)"/>
+  <rect x="336" y="238" width="80" height="14" rx="2" fill="#ffffff"/>
+  <text x="340" y="249" font-size="11" fill="#166534" class="s">替换缓存对象</text>
+
+  <line x1="760" y1="416" x2="760" y2="468" stroke="#16a34a" stroke-width="1.5" marker-end="url(#arrow-ok)"/>
+  <rect x="768" y="434" width="76" height="14" rx="2" fill="#ffffff"/>
+  <text x="772" y="445" font-size="11" fill="#166534" class="s">按需物化</text>
+
+  <line x1="692" y1="516" x2="636" y2="516" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="636" y="494" width="56" height="14" rx="2" fill="#ffffff"/>
+  <text x="664" y="505" text-anchor="middle" font-size="11" fill="#475569" class="m">apply()</text>
+
+  <line x1="356" y1="516" x2="300" y2="516" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="300" y="494" width="56" height="14" rx="2" fill="#ffffff"/>
+  <text x="328" y="505" text-anchor="middle" font-size="11" fill="#475569" class="s">事件序列</text>
+
+  <!-- 图例 -->
+  <line x1="40" y1="612" x2="1000" y2="612" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="40" y="636" font-size="12" font-weight="700" fill="#475569" class="m">LEGEND</text>
+  <rect x="132" y="624" width="16" height="16" rx="3" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="156" y="636" font-size="12" fill="#334155" class="s">事件与只读投影</text>
+  <rect x="388" y="624" width="16" height="16" rx="3" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="412" y="636" font-size="12" fill="#334155" class="s">压缩事件与只读约束</text>
+  <rect x="700" y="624" width="16" height="16" rx="3" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="724" y="636" font-size="12" fill="#334155" class="s">摘要事件与应用</text>
+</svg>

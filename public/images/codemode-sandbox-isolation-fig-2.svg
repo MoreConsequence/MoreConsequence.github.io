@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">RemoteCodemodeSandbox 跨 Worker RPC 执行与协作中止时序</title>
+  <desc id="fig2-desc">展示调用方、RemoteCodemodeSandbox、独立 Worker Durable Object 与 QuickJS-WASM VM 之间通过单次 execute RPC 与 exchange 回调完成工具调用；中止时调用方立即返回 aborted，远端仅在 pending 或下次 exchange 收到 { type: "stop" } 后停止，纯计算循环无法被客户端抢占而运行至耗尽 maxInterruptBudget。</desc>
+  <defs>
+    <marker id="seq-arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="seq-arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="seq-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Opaque clean-slate canvas -->
+  <rect x="1" y="1" width="958" height="558" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Title & Subtitle -->
+  <text x="32" y="36" font-size="20" font-weight="700" fill="#0F172A" class="sans">RemoteCodemodeSandbox 跨 Worker RPC 执行与协作中止时序</text>
+  <text x="32" y="57" font-size="12" fill="#475569" class="sans">Session 侧经 execute RPC 挂接 exchange 回调；中止时调用方立即返回 aborted，远端仅在 pending/下次 exchange 收到 { type: "stop" }</text>
+
+  <!-- Lifelines (y=124 to y=536) -->
+  <!-- P1 center=110, P2 center=340, P3 center=600, P4 center=840 -->
+  <line x1="110" y1="124" x2="110" y2="536" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="340" y1="124" x2="340" y2="536" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="600" y1="124" x2="600" y2="536" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="840" y1="124" x2="840" y2="536" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <!-- Participant Boxes (top y=76, h=48) -->
+  <rect x="30" y="76" width="160" height="48" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="110" y="97" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">调用方 / AbortSignal</text>
+  <text x="110" y="114" text-anchor="middle" font-size="11" fill="#475569" class="mono">Host Caller</text>
+
+  <rect x="236" y="76" width="208" height="48" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="340" y="97" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">RemoteCodemodeSandbox</text>
+  <text x="340" y="114" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">src/runtime/remote.ts</text>
+
+  <rect x="480" y="76" width="240" height="48" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="600" y="97" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">CodemodeSandboxDurableObject</text>
+  <text x="600" y="114" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">独立 Worker (script_name)</text>
+
+  <rect x="750" y="76" width="180" height="48" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="840" y="97" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">QuickJS-WASM VM</text>
+  <text x="840" y="114" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">src/runtime/vm.ts</text>
+
+  <!-- Activation Bars (width=12, centered on lifeline) -->
+  <!-- P1: x=104..116, active y=156..398 -->
+  <rect x="104" y="156" width="12" height="242" rx="2" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+  <!-- P2: x=334..346, active y=156..510 -->
+  <rect x="334" y="156" width="12" height="354" rx="2" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <!-- P3: x=594..606, active y=188..510 -->
+  <rect x="594" y="188" width="12" height="322" rx="2" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <!-- P4: x=834..846, active y=220..482 -->
+  <rect x="834" y="220" width="12" height="262" rx="2" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+
+  <!-- Messages (strictly touching activation bar outer edges!) -->
+  <!-- 1. P1 (right=116) -> P2 (left=334) at y=156 -->
+  <line x1="116" y1="156" x2="334" y2="156" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#seq-arrow-blue)"/>
+  <rect x="148" y="138" width="154" height="16" rx="3" fill="#F8FAFC"/>
+  <text x="225" y="150" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">execute(code, signal)</text>
+
+  <!-- 2. P2 (right=346) -> P3 (left=594) at y=188 -->
+  <line x1="346" y1="188" x2="594" y2="188" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#seq-arrow-blue)"/>
+  <rect x="366" y="170" width="208" height="16" rx="3" fill="#F8FAFC"/>
+  <text x="470" y="182" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">remote.execute(req, exchange)</text>
+
+  <!-- 3. P3 (right=606) -> P4 (left=834) at y=220 -->
+  <line x1="606" y1="220" x2="834" y2="220" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#seq-arrow-blue)"/>
+  <rect x="616" y="202" width="208" height="16" rx="3" fill="#F8FAFC"/>
+  <text x="720" y="214" text-anchor="middle" font-size="11" font-weight="600" fill="#0F172A" class="mono">startVm(32MiB, budget=100k)</text>
+
+  <!-- 4. P4 (left=834) -> P3 (right=606) at y=254 -->
+  <line x1="834" y1="254" x2="606" y2="254" stroke="#0F766E" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#seq-arrow-teal)"/>
+  <rect x="638" y="236" width="164" height="16" rx="3" fill="#F8FAFC"/>
+  <text x="720" y="248" text-anchor="middle" font-size="12" fill="#0F766E" class="sans">工具调用 (callTool)</text>
+
+  <!-- 5. P3 (left=594) -> P2 (right=346) at y=284 -->
+  <line x1="594" y1="284" x2="346" y2="284" stroke="#0F766E" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#seq-arrow-teal)"/>
+  <rect x="380" y="266" width="180" height="16" rx="3" fill="#F8FAFC"/>
+  <text x="470" y="278" text-anchor="middle" font-size="12" fill="#0F766E" class="mono">exchange(toolCall)</text>
+
+  <!-- 6. P2 (right=346) -> P3 (left=594) at y=314 -->
+  <line x1="346" y1="314" x2="594" y2="314" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#seq-arrow-blue)"/>
+  <rect x="388" y="296" width="164" height="16" rx="3" fill="#F8FAFC"/>
+  <text x="470" y="308" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">返回工具结果 / 写入</text>
+
+  <!-- Abort Phase Separator -->
+  <rect x="32" y="330" width="896" height="192" rx="6" fill="#FFFBEB" fill-opacity="0.5" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <text x="44" y="346" font-size="11" font-weight="700" fill="#B45309" class="sans">中止分支：调用方立即返回 aborted，远端在后台仅于 exchange 时停止（纯计算跑至预算耗尽）</text>
+
+  <!-- 7. P1 (right=116) -> P2 (left=334) at y=368 -->
+  <line x1="116" y1="368" x2="334" y2="368" stroke="#B45309" stroke-width="1.75" marker-end="url(#seq-arrow-amber)"/>
+  <rect x="150" y="350" width="150" height="16" rx="3" fill="#FFFBEB"/>
+  <text x="225" y="362" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="sans">abort() 触发中止</text>
+
+  <!-- 8. P2 (left=334) -> P1 (right=116) at y=398 (immediate return to caller) -->
+  <line x1="334" y1="398" x2="116" y2="398" stroke="#0F766E" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#seq-arrow-teal)"/>
+  <rect x="136" y="380" width="178" height="16" rx="3" fill="#FFFBEB"/>
+  <text x="225" y="392" text-anchor="middle" font-size="12" fill="#0F766E" class="sans">立即返回 aborted 与已达审计</text>
+
+  <!-- 9. P2 (right=346) -> P3 (left=594) at y=428 -->
+  <line x1="346" y1="428" x2="594" y2="428" stroke="#B45309" stroke-width="1.75" marker-end="url(#seq-arrow-amber)"/>
+  <rect x="356" y="410" width="228" height="16" rx="3" fill="#FFFBEB"/>
+  <text x="470" y="422" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="mono">pending/下次 exchange → stop</text>
+
+  <!-- 10. P3 (right=606) -> P4 (left=834) at y=456 -->
+  <line x1="606" y1="456" x2="834" y2="456" stroke="#B45309" stroke-width="1.75" marker-end="url(#seq-arrow-amber)"/>
+  <rect x="616" y="438" width="208" height="16" rx="3" fill="#FFFBEB"/>
+  <text x="720" y="450" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="sans">收到 stop 则销毁 (纯计算跑完预算)</text>
+
+  <!-- 11. P4 (left=834) -> P3 (right=606) at y=482 -->
+  <line x1="834" y1="482" x2="606" y2="482" stroke="#0F766E" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#seq-arrow-teal)"/>
+  <rect x="626" y="464" width="188" height="16" rx="3" fill="#FFFBEB"/>
+  <text x="720" y="476" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">VM 销毁 / 或预算耗尽 failure</text>
+
+  <!-- 12. P3 (left=594) -> P2 (right=346) at y=510 -->
+  <line x1="594" y1="510" x2="346" y2="510" stroke="#0F766E" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#seq-arrow-teal)"/>
+  <rect x="372" y="492" width="196" height="16" rx="3" fill="#FFFBEB"/>
+  <text x="470" y="504" text-anchor="middle" font-size="12" fill="#0F766E" class="sans">Session 侧 ~50 ms 响应并发</text>
+</svg>

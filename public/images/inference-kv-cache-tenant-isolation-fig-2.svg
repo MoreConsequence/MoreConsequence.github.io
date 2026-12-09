@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" role="img" aria-labelledby="f2-title f2-desc">
+  <title id="f2-title">图 2 · 容量失配下的 KV 页映射残留与修复后物理隔离布局</title>
+  <desc id="f2-desc">上下对照两层布局。上层展示故障态：对外声明 1,048,576 tokens 上下文窗口与实际 681,280 tokens 的 Prefill KV 池发生 367,296 tokens 失配，请求被替换为 1-token 占位符后仅写入 Decode 预留页 P0，P1 至 P7 保持前序租户残留 KV 并被 Attention 全部读取。下层展示修复态：Prefill KV 池扩容至约 2.04M tokens，准入队列入口拦截已拒请求，并在长期方案中引入页级所有权 Tag 在读前校验。</desc>
+  <defs>
+    <marker id="f2-arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,1 L10,5 L0,9 z" fill="#B45309"/>
+    </marker>
+    <marker id="f2-arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,1 L10,5 L0,9 z" fill="#0F766E"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 不透明底板 -->
+  <rect x="1" y="1" width="1198" height="638" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="28" y="40" font-size="20" font-weight="700" fill="#0F172A" class="sans">图 2 · 空间映射：Prefill 池容量失配如何把 Decode 残留页暴露给新请求</text>
+  <text x="28" y="64" font-size="12.5" font-weight="400" fill="#475569" class="sans">上栏：GLM-5.3 上线期故障布局（2026-08-27 – 09-09，155 条响应受影响）；下栏：扩容 + 准入硬拦截 + 页级 Tag 校验布局</text>
+
+  <!-- ==================== 上栏：故障态 ==================== -->
+  <rect x="28" y="84" width="1144" height="252" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="48" y="112" font-size="15" font-weight="700" fill="#B45309" class="sans">故障态：对外窗口 1,048,576 &gt; Prefill 池 681,280 + 占位误入队</text>
+
+  <!-- 左侧：Prefill 空间条 -->
+  <rect x="48" y="130" width="440" height="186" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="64" y="154" font-size="14" font-weight="700" fill="#0F172A" class="sans">Prefill 节点（容量失配触发点）</text>
+
+  <!-- 比例条：681,280 / 1,048,576 ≈ 65% -->
+  <rect x="64" y="170" width="266" height="44" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="197" y="190" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">实际 KV 池上限</text>
+  <text x="197" y="206" font-size="11.5" font-weight="400" fill="#1D4ED8" text-anchor="middle" class="mono">681,280 tokens</text>
+
+  <rect x="334" y="170" width="138" height="44" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="403" y="190" font-size="12" font-weight="700" fill="#B45309" text-anchor="middle" class="sans">超限盲区</text>
+  <text x="403" y="206" font-size="11.5" font-weight="400" fill="#B45309" text-anchor="middle" class="mono">+367,296</text>
+
+  <text x="64" y="238" font-size="12" font-weight="400" fill="#475569" class="sans">对外配置上下文：1,048,576 tokens（超限请求被替换为 1-token 占位）</text>
+
+  <rect x="64" y="252" width="408" height="46" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="268" y="272" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="middle" class="mono">origin_input_ids = [0] → send_kv_chunk(end_idx=1)</text>
+  <text x="268" y="289" font-size="12" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">仅传 P0 一页 KV，却发回 KVPoll.Success 完成信号</text>
+
+  <!-- 跨栏箭头 -->
+  <line x1="488" y1="224" x2="574" y2="224" stroke="#B45309" stroke-width="2" marker-end="url(#f2-arr-amber)"/>
+  <rect x="494" y="196" width="74" height="20" rx="4" fill="#FFFFFF"/>
+  <text x="531" y="210" font-size="11.5" font-weight="700" fill="#B45309" text-anchor="middle" class="sans">仅写 P0</text>
+
+  <!-- 右侧：Decode 8 页拼接槽位 -->
+  <rect x="578" y="130" width="574" height="186" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="594" y="154" font-size="14" font-weight="700" fill="#0F172A" class="sans">Decode 节点（Router 按全长预留 P0..P7 共 8 页）</text>
+
+  <!-- P0 新写 -->
+  <rect x="594" y="170" width="64" height="68" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="626" y="194" font-size="13" font-weight="700" fill="#1D4ED8" text-anchor="middle" class="mono">P0</text>
+  <text x="626" y="213" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">新写入</text>
+  <text x="626" y="229" font-size="11" font-weight="400" fill="#475569" text-anchor="middle" class="sans">1 token</text>
+
+  <!-- P1..P7 残留 -->
+  <rect x="664" y="170" width="64" height="68" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="696" y="194" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">P1</text>
+  <text x="696" y="213" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">残留 KV</text>
+  <text x="696" y="229" font-size="11" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">前租户</text>
+
+  <rect x="734" y="170" width="64" height="68" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="766" y="194" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">P2</text>
+  <text x="766" y="213" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">残留 KV</text>
+  <text x="766" y="229" font-size="11" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">前租户</text>
+
+  <rect x="804" y="170" width="64" height="68" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="836" y="194" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">P3</text>
+  <text x="836" y="213" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">残留 KV</text>
+  <text x="836" y="229" font-size="11" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">前租户</text>
+
+  <rect x="874" y="170" width="64" height="68" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="906" y="194" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">P4</text>
+  <text x="906" y="213" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">残留 KV</text>
+  <text x="906" y="229" font-size="11" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">前租户</text>
+
+  <rect x="944" y="170" width="64" height="68" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="976" y="194" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">P5</text>
+  <text x="976" y="213" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">残留 KV</text>
+  <text x="976" y="229" font-size="11" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">前租户</text>
+
+  <rect x="1014" y="170" width="64" height="68" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="1046" y="194" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">P6</text>
+  <text x="1046" y="213" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">残留 KV</text>
+  <text x="1046" y="229" font-size="11" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">前租户</text>
+
+  <rect x="1084" y="170" width="58" height="68" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="1113" y="194" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">P7</text>
+  <text x="1113" y="213" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">残留 KV</text>
+  <text x="1113" y="229" font-size="11" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">前租户</text>
+
+  <!-- 底部 Attention 跨读条 -->
+  <rect x="594" y="252" width="544" height="46" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="866" y="272" font-size="12.5" font-weight="700" fill="#B45309" text-anchor="middle" class="sans">Attention 跨全长 8 页执行解码 → 混入其他租户 Prompt 与输出片段</text>
+  <text x="866" y="289" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">未校验每页是否被当前请求真实写入，直接返回 HTTP 200</text>
+
+  <!-- ==================== 下栏：修复与加固态 ==================== -->
+  <rect x="28" y="356" width="1144" height="256" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="48" y="384" font-size="15" font-weight="700" fill="#0F766E" class="sans">修复与长期架构：容量对齐 + 准入硬拒绝 + 页级所有权 Tag 校验</text>
+
+  <!-- 左侧：扩容与准入拦截 -->
+  <rect x="48" y="402" width="440" height="190" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="64" y="426" font-size="14" font-weight="700" fill="#0F172A" class="sans">Prefill 配置修正与准入硬拦截</text>
+
+  <!-- 2.04M 比例条 -->
+  <rect x="64" y="442" width="408" height="44" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="268" y="462" font-size="12.5" font-weight="700" fill="#0F766E" text-anchor="middle" class="sans">Prefill KV 池扩容至 ~2.04M tokens（≈ 2× 上下文窗口）</text>
+  <text x="268" y="478" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="sans">覆盖 1,048,576 tokens 全长并保留并发余量</text>
+
+  <rect x="64" y="502" width="408" height="72" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="268" y="523" font-size="11.5" font-weight="700" fill="#4338CA" text-anchor="middle" class="mono">is_unadmitted_reject() → retire_unadmitted_request()</text>
+  <text x="268" y="543" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">在 PrefillBootstrapQueue / DecodePreallocQueue 入口拦截</text>
+  <text x="268" y="561" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="sans">零占位计算、零 KV 传输、零 Decode 页分配，直接回传原始错误</text>
+
+  <!-- 跨栏箭头 -->
+  <line x1="488" y1="497" x2="574" y2="497" stroke="#0F766E" stroke-width="2" marker-end="url(#f2-arr-teal)"/>
+  <rect x="492" y="468" width="78" height="20" rx="4" fill="#FFFFFF"/>
+  <text x="531" y="482" font-size="11.5" font-weight="700" fill="#0F766E" text-anchor="middle" class="sans">合法全量</text>
+
+  <!-- 右侧：页级 Tag 校验机制 -->
+  <rect x="578" y="402" width="574" height="190" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="594" y="426" font-size="14" font-weight="700" fill="#0F172A" class="sans">Decode 页级所有权 Tag 校验（GLM 5.2 原型 · 推进通用化）</text>
+
+  <!-- Tag 槽位示例 -->
+  <rect x="594" y="442" width="128" height="68" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="658" y="465" font-size="13" font-weight="700" fill="#0F766E" text-anchor="middle" class="mono">P0..P7 正常页</text>
+  <text x="658" y="484" font-size="12" font-weight="600" fill="#0F172A" text-anchor="middle" class="mono">Tag = req_B</text>
+  <text x="658" y="501" font-size="11" font-weight="400" fill="#0F766E" text-anchor="middle" class="sans">校验匹配 → 允许读</text>
+
+  <rect x="734" y="442" width="176" height="68" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="822" y="465" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">若遇未覆写残留页</text>
+  <text x="822" y="484" font-size="12" font-weight="600" fill="#0F172A" text-anchor="middle" class="mono">Tag = req_A ≠ req_B</text>
+  <text x="822" y="501" font-size="11" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">失配 → 读前硬阻断</text>
+
+  <rect x="922" y="442" width="216" height="68" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="1030" y="465" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">实测开销边界 [E-09]</text>
+  <text x="1030" y="485" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">GLM 5.2 暑期原型实测</text>
+  <text x="1030" y="502" font-size="12" font-weight="700" fill="#0F766E" text-anchor="middle" class="sans">吞吐与尾延迟开销 &lt; 1%</text>
+
+  <rect x="594" y="524" width="544" height="50" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="866" y="545" font-size="12.5" font-weight="700" fill="#0F766E" text-anchor="middle" class="sans">不变量闭环：物理页每次重分配更新 Tag；Attention 读前核对期望 Tag</text>
+  <text x="866" y="563" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">即使未来出现新的跨节点状态失配，也能在数据面读前截断跨租户泄露</text>
+</svg>

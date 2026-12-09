@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 600" width="1120" height="600" role="img" aria-labelledby="codex-rollout-budget-gate-title codex-rollout-budget-gate-desc" id="codex-rollout-budget-gate-root">
+  <title id="codex-rollout-budget-gate-title">预算账户、共享闸门与单向停机边界</title>
+  <desc id="codex-rollout-budget-gate-desc">展示 ThreadBudgetAccount 的 Native 与 Shared 两种形态如何汇入 RolloutBudget 的 Mutex 状态与 Arc 工作闸门，stop_budget 写入 OnceLock 后 check_start 以 SessionBudgetExceeded 拒绝新工作，而在途工作仍可继续上报账单。</desc>
+  <defs>
+    <style>
+      #codex-rollout-budget-gate-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #codex-rollout-budget-gate-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="crbg-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="crbg-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1118" height="598" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="560" y="40" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">预算账户、共享闸门与单向停机边界</text>
+
+  <!-- 主链路箭头：先于节点绘制 -->
+  <path d="M 256 160 L 296 160" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbg-arrow-ink)"/>
+  <path d="M 256 304 L 296 304" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbg-arrow-ink)"/>
+  <path d="M 600 232 L 648 232" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbg-arrow-ink)"/>
+  <path d="M 864 200 L 912 200" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbg-arrow-ink)"/>
+  <path d="M 1004 264 L 1004 312" fill="none" stroke="#B45309" stroke-width="2" marker-end="url(#crbg-arrow-accent)"/>
+
+  <!-- 账户形态 -->
+  <rect x="24" y="112" width="232" height="108" rx="8" fill="#ffffff"/>
+  <rect x="24" y="112" width="232" height="108" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="140" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">ThreadBudgetAccount</text>
+  <text x="140" y="162" text-anchor="middle" font-size="12" font-weight="700" fill="#334155" class="mono">::Native</text>
+  <text x="140" y="184" text-anchor="middle" font-size="11" fill="#334155" class="mono">Arc&lt;RolloutBudget&gt;</text>
+  <text x="140" y="202" text-anchor="middle" font-size="12" fill="#64748b" class="sans">本线程账单归自己</text>
+
+  <rect x="24" y="244" width="232" height="108" rx="8" fill="#ffffff"/>
+  <rect x="24" y="244" width="232" height="108" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="140" y="272" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">ThreadBudgetAccount</text>
+  <text x="140" y="294" text-anchor="middle" font-size="12" font-weight="700" fill="#334155" class="mono">::Shared</text>
+  <text x="140" y="314" text-anchor="middle" font-size="11" fill="#334155" class="mono">Arc&lt;RolloutBudget&gt;</text>
+  <text x="140" y="332" text-anchor="middle" font-size="12" fill="#64748b" class="sans">宿主线程共享闸门</text>
+
+  <!-- RolloutBudget 组合体 -->
+  <rect x="296" y="112" width="304" height="240" rx="8" fill="#ffffff"/>
+  <rect x="296" y="112" width="304" height="240" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="448" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">RolloutBudget</text>
+
+  <rect x="312" y="156" width="272" height="96" rx="6" fill="#F8FAFC"/>
+  <rect x="312" y="156" width="272" height="96" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="448" y="180" text-anchor="middle" font-size="12" font-weight="700" fill="#334155" class="mono">state</text>
+  <text x="448" y="202" text-anchor="middle" font-size="11" fill="#334155" class="mono">OnceLock&lt;Mutex&lt;</text>
+  <text x="448" y="222" text-anchor="middle" font-size="11" fill="#334155" class="mono">RolloutBudgetState&gt;&gt;</text>
+  <text x="448" y="242" text-anchor="middle" font-size="11" fill="#64748b" class="sans">余额只在锁内变更</text>
+
+  <rect x="312" y="264" width="272" height="76" rx="6" fill="#F8FAFC"/>
+  <rect x="312" y="264" width="272" height="76" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="448" y="288" text-anchor="middle" font-size="12" font-weight="700" fill="#334155" class="mono">gate</text>
+  <text x="448" y="310" text-anchor="middle" font-size="11" fill="#334155" class="mono">Arc&lt;RolloutWorkGate&gt;</text>
+  <text x="448" y="330" text-anchor="middle" font-size="11" fill="#64748b" class="sans">宿主线程共享</text>
+
+  <!-- 单向闸门 -->
+  <rect x="648" y="160" width="216" height="144" rx="8" fill="rgba(180,83,9,0.08)"/>
+  <rect x="648" y="160" width="216" height="144" rx="8" fill="rgba(180,83,9,0.08)" stroke="#B45309" stroke-width="2"/>
+  <text x="756" y="188" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">RolloutWorkGate</text>
+  <text x="756" y="212" text-anchor="middle" font-size="12" fill="#334155" class="mono">OnceLock&lt;()&gt;</text>
+  <text x="756" y="236" text-anchor="middle" font-size="12" font-weight="700" fill="#B45309" class="mono">stop_budget()</text>
+  <text x="756" y="260" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="sans">单向闩锁</text>
+  <text x="756" y="282" text-anchor="middle" font-size="12" fill="#64748b" class="sans">写入后不可复位</text>
+
+  <!-- 受理检查 -->
+  <rect x="912" y="152" width="184" height="112" rx="8" fill="#ffffff"/>
+  <rect x="912" y="152" width="184" height="112" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="1004" y="180" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="mono">check_start()</text>
+  <text x="1004" y="202" text-anchor="middle" font-size="12" fill="#64748b" class="sans">受理前调用</text>
+  <text x="1004" y="224" text-anchor="middle" font-size="11" fill="#334155" class="mono">can_receive_</text>
+  <text x="1004" y="244" text-anchor="middle" font-size="11" fill="#334155" class="mono">turn_input()</text>
+
+  <!-- 停机错误 -->
+  <rect x="912" y="312" width="184" height="104" rx="8" fill="#ffffff"/>
+  <rect x="912" y="312" width="184" height="104" rx="8" fill="#ffffff" stroke="#B45309" stroke-width="1.5"/>
+  <text x="1004" y="336" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" class="mono">Err(CodexErr::</text>
+  <text x="1004" y="358" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" class="mono">SessionBudget</text>
+  <text x="1004" y="380" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" class="mono">Exceeded)</text>
+  <text x="1004" y="402" text-anchor="middle" font-size="11" fill="#64748b" class="sans">停机后新工作被拒</text>
+
+  <!-- 检查到错误的标签 -->
+  <rect x="1012" y="278" width="60" height="18" rx="2" fill="#F8FAFC"/>
+  <text x="1042" y="291" text-anchor="middle" font-size="11" fill="#B45309" class="sans">已停机</text>
+
+  <!-- 记账面仍然开放 -->
+  <rect x="24" y="448" width="1072" height="128" rx="8" fill="#ffffff"/>
+  <rect x="24" y="448" width="1072" height="128" rx="8" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="48" y="476" font-size="14" font-weight="700" fill="#0f172a" class="sans">闸门关闭后，记账面仍然开放</text>
+
+  <rect x="48" y="492" width="496" height="64" rx="6" fill="#F8FAFC"/>
+  <rect x="48" y="492" width="496" height="64" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="72" y="516" font-size="13" font-weight="700" fill="#0f172a" class="sans">在途工作</text>
+  <text x="72" y="538" font-size="12" fill="#334155" class="sans">已受理的响应继续 record_usage()，账单仍要入账</text>
+
+  <rect x="560" y="492" width="512" height="64" rx="6" fill="#F8FAFC"/>
+  <rect x="560" y="492" width="512" height="64" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="584" y="516" font-size="13" font-weight="700" fill="#0f172a" class="sans">新工作</text>
+  <text x="584" y="538" font-size="12" fill="#334155" class="sans">check_start() 在受理前拒绝，不进入记账</text>
+</svg>

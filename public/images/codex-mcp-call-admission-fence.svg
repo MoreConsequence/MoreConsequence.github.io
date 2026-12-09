@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" role="img" aria-labelledby="codex-mcp-call-admission-fence-title codex-mcp-call-admission-fence-desc" id="codex-mcp-call-admission-fence-root">
+        <title id="codex-mcp-call-admission-fence-title">调用前准入栅栏与 Apps 工具的旁路刷新</title>
+        <desc id="codex-mcp-call-admission-fence-desc">展示 Codex 的 prepare_mcp_call 准入路径：先 await refresh_mcp_if_dirty 收敛脏状态，再判断 advertised_tool.server_name() 是否等于 CODEX_APPS_MCP_SERVER_NAME；Apps 工具额外 await wait_for_apps_tool_refresh，因为其工具在 MCP runtime 锁外刷新；最后统一进入 mcp_runtime.prepare_call 并返回 PreparedMcpCall 或 anyhow 错误。</desc>
+        <defs>
+          <style>
+            #codex-mcp-call-admission-fence-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+            #codex-mcp-call-admission-fence-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+          </style>
+          <marker id="fence-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+          </marker>
+        </defs>
+
+        <rect x="0" y="0" width="960" height="660" fill="#ffffff"/>
+        <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">调用前准入栅栏与 Apps 工具的旁路刷新</text>
+
+        <!-- 连接线先于节点绘制 -->
+        <path d="M 220 232 H 250" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#fence-arrow-ink)"/>
+        <path d="M 446 232 H 468" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#fence-arrow-ink)"/>
+        <path d="M 580 156 V 132 Q 580 124 588 124 H 720" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#fence-arrow-ink)"/>
+        <rect x="592" y="132" width="28" height="16" rx="2" fill="#ffffff"/>
+        <text x="606" y="144" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">是</text>
+        <path d="M 580 308 V 342 Q 580 350 588 350 H 720" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#fence-arrow-ink)"/>
+        <rect x="592" y="316" width="28" height="16" rx="2" fill="#ffffff"/>
+        <text x="606" y="328" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">否</text>
+        <path d="M 826 188 V 300" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#fence-arrow-ink)"/>
+        <rect x="834" y="228" width="116" height="16" rx="2" fill="#ffffff"/>
+        <text x="892" y="240" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">刷新完成后准备</text>
+        <path d="M 826 416 V 468" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#fence-arrow-ink)"/>
+
+        <!-- 入口与刷新栅栏 -->
+        <rect x="28" y="176" width="192" height="112" rx="8" fill="#ffffff"/>
+        <rect x="28" y="176" width="192" height="112" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="124" y="200" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">prepare_mcp_call</text>
+        <text x="124" y="224" text-anchor="middle" font-size="11" fill="#334155" class="mono">advertised_tool: &amp;ToolInfo</text>
+        <text x="124" y="246" text-anchor="middle" font-size="12" fill="#64748b" class="sans">工具调用的准备入口</text>
+        <text x="124" y="266" text-anchor="middle" font-size="12" fill="#64748b" class="sans">错误经 anyhow::Result 返回</text>
+
+        <rect x="250" y="176" width="196" height="112" rx="8" fill="#ffffff"/>
+        <rect x="250" y="176" width="196" height="112" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="348" y="200" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">刷新栅栏</text>
+        <text x="348" y="224" text-anchor="middle" font-size="11" fill="#334155" class="mono">refresh_mcp_if_dirty()</text>
+        <text x="348" y="244" text-anchor="middle" font-size="11" fill="#334155" class="mono">.await</text>
+        <text x="348" y="266" text-anchor="middle" font-size="12" fill="#64748b" class="sans">先收敛所有 dirty 状态</text>
+
+        <!-- 决策菱形 -->
+        <polygon points="468,232 580,156 692,232 580,308" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>
+        <text x="580" y="228" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">Apps 工具？</text>
+        <text x="580" y="250" text-anchor="middle" font-size="11" fill="#334155" class="mono">server_name()</text>
+
+        <!-- Apps 特殊分支 -->
+        <rect x="720" y="80" width="212" height="108" rx="8" fill="rgba(217,83,30,0.08)"/>
+        <rect x="720" y="80" width="212" height="108" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+        <text x="826" y="100" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">等待 Apps 工具刷新</text>
+        <text x="826" y="122" text-anchor="middle" font-size="11" fill="#334155" class="mono">wait_for_apps_tool_refresh()</text>
+        <text x="826" y="142" text-anchor="middle" font-size="11" fill="#334155" class="mono">.await</text>
+        <text x="826" y="162" text-anchor="middle" font-size="11" fill="#334155" class="mono">CODEX_APPS_MCP_SERVER_NAME</text>
+        <text x="826" y="180" text-anchor="middle" font-size="12" fill="#64748b" class="sans">工具在 runtime 锁外刷新</text>
+
+        <!-- runtime 准入与结果 -->
+        <rect x="720" y="300" width="212" height="116" rx="8" fill="#ffffff"/>
+        <rect x="720" y="300" width="212" height="116" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="826" y="324" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">runtime 准入</text>
+        <text x="826" y="348" text-anchor="middle" font-size="11" fill="#334155" class="mono">mcp_runtime.prepare_call(</text>
+        <text x="826" y="368" text-anchor="middle" font-size="11" fill="#334155" class="mono">advertised_tool)</text>
+        <text x="826" y="388" text-anchor="middle" font-size="11" fill="#334155" class="mono">.await</text>
+        <text x="826" y="408" text-anchor="middle" font-size="12" fill="#64748b" class="sans">进入真正的工具调用准备</text>
+
+        <rect x="720" y="468" width="212" height="104" rx="8" fill="#ffffff"/>
+        <rect x="720" y="468" width="212" height="104" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="826" y="492" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">调用准备结果</text>
+        <text x="826" y="516" text-anchor="middle" font-size="11" fill="#334155" class="mono">Ok(PreparedMcpCall)</text>
+        <text x="826" y="536" text-anchor="middle" font-size="11" fill="#334155" class="mono">Err(anyhow::Error)</text>
+        <text x="826" y="556" text-anchor="middle" font-size="12" fill="#64748b" class="sans">成功与失败都从同一入口返回</text>
+
+        <!-- 图例 -->
+        <line x1="24" y1="608" x2="936" y2="608" stroke="#cbd5e1" stroke-width="1.2"/>
+        <text x="24" y="634" font-size="11" font-weight="700" fill="#334155" class="mono" letter-spacing="0.12em">LEGEND</text>
+        <rect x="110" y="620" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+        <text x="134" y="634" font-size="12" fill="#334155" class="sans">Apps 旁路等待</text>
+        <rect x="320" y="620" width="16" height="16" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="344" y="634" font-size="12" fill="#334155" class="sans">执行步骤</text>
+        <polygon points="490,620 506,628 490,636 474,628" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="516" y="634" font-size="12" fill="#334155" class="sans">条件分支</text>
+      </svg>

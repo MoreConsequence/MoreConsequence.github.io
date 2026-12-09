@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" role="img" aria-labelledby="f1-title f1-desc">
+  <title id="f1-title">图 1 · 文档版本门判定</title>
+  <desc id="f1-desc">横向判定图，分左右两层，中间以虚线分隔。左层为 Pi durable 的 checkRecordVersion（documents.ts:L179-L190 @1402973）：入口「加载文档」携带 storedVersion 与 definition.version；存档新于定义走上方到拒绝①「读未来」（has newer version ${version} than ${definition.version}）；版本相等直行放行；存档旧于定义进入判定卡「migrate 是否存在」，无 migrate 向下到拒绝②「未付费的迁移」（requires migration from version ${version}），有 migrate 放行。右层为下游 materializeDocumentValue（documents.ts:L198-L208）：版本相等时直接返回原值、不校验未知键；版本较旧时调用 migrate，只更新内存 valueVersion，落盘 storedVersion 不变，提交时版本变化落 base。图只画判定与下游分层，规格与测试的固化见正文。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+      .ink { fill: #0F172A; }
+      .muted { fill: #475569; }
+    </style>
+    <marker id="c1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="c1-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#B45309"/>
+    </marker>
+    <marker id="c1-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0F766E"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="998" height="518" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text class="sans ink" x="28" y="44" font-size="20" font-weight="700">图 1 · 文档版本门判定</text>
+  <text class="mono muted" x="972" y="40" text-anchor="end" font-size="12">documents.ts:L179-L190 @ 1402973</text>
+
+  <!-- 左层：判定 -->
+  <rect x="24" y="64" width="596" height="430" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans ink" x="40" y="92" font-size="14" font-weight="700">加载判定 · checkRecordVersion</text>
+  <text class="mono muted" x="40" y="110" font-size="12">门只回答「放不放行」，不做迁移</text>
+
+  <!-- 入口 -->
+  <rect x="40" y="210" width="180" height="80" rx="8" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text class="sans ink" x="56" y="240" font-size="14" font-weight="700">加载文档</text>
+  <text class="mono muted" x="56" y="264" font-size="12">storedVersion /</text>
+  <text class="mono muted" x="56" y="280" font-size="12">definition.version</text>
+
+  <!-- 存档新于定义 → 拒绝① -->
+  <path d="M 130 210 L 130 148 Q 130 142 136 142 L 300 142" fill="none" stroke="#B45309" stroke-width="2" marker-end="url(#c1-alert)"/>
+  <text class="sans muted" x="212" y="133" text-anchor="middle" font-size="12">存档新于定义</text>
+  <rect x="300" y="104" width="270" height="84" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+  <text class="sans" x="316" y="130" font-size="14" font-weight="700" fill="#B45309">拒绝 ① 读未来</text>
+  <text class="mono ink" x="316" y="154" font-size="12">has newer version ${version}</text>
+  <text class="mono muted" x="316" y="172" font-size="12">than ${definition.version}</text>
+
+  <!-- 版本相等 → 下游（标签；连线在面板之后绘制） -->
+  <text class="sans muted" x="300" y="238" text-anchor="middle" font-size="12">版本相等</text>
+
+  <!-- 存档旧于定义 → 判定卡 -->
+  <path d="M 130 290 L 130 338 Q 130 344 136 344 L 240 344" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#c1-arrow)"/>
+  <text class="sans muted" x="185" y="336" text-anchor="middle" font-size="12">存档旧于定义</text>
+  <rect x="240" y="296" width="200" height="84" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans ink" x="256" y="324" font-size="14" font-weight="700">migrate 是否存在？</text>
+  <text class="sans muted" x="256" y="348" font-size="12">存档旧于定义时进入判定</text>
+
+  <!-- 无 migrate → 拒绝②（垂直向下，同轴） -->
+  <line x1="340" y1="380" x2="340" y2="400" stroke="#B45309" stroke-width="2" marker-end="url(#c1-alert)"/>
+  <text class="sans muted" x="352" y="394" font-size="12">无 migrate</text>
+  <rect x="240" y="400" width="290" height="84" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+  <text class="sans" x="256" y="426" font-size="14" font-weight="700" fill="#B45309">拒绝 ② 未付费的迁移</text>
+  <text class="mono ink" x="256" y="450" font-size="12">requires migration from</text>
+  <text class="mono muted" x="256" y="468" font-size="12">version ${version}</text>
+
+  <!-- 有 migrate → 下游（标签；连线在面板之后绘制） -->
+  <text class="sans muted" x="545" y="330" text-anchor="middle" font-size="12">有 migrate</text>
+
+  <!-- 层界 -->
+  <line x1="622" y1="64" x2="622" y2="494" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6,5"/>
+
+  <!-- 右层：下游迁移 -->
+  <rect x="640" y="64" width="336" height="430" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans ink" x="656" y="92" font-size="14" font-weight="700">下游 · materializeDocumentValue</text>
+  <text class="mono muted" x="656" y="110" font-size="12">documents.ts:L198-L208</text>
+
+  <rect x="656" y="188" width="304" height="68" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="672" y="214" font-size="14" font-weight="700" fill="#0F766E">版本相等 → 原值直通</text>
+  <text class="sans muted" x="672" y="238" font-size="12">不校验未知键，不迁移</text>
+
+  <rect x="656" y="296" width="304" height="100" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="672" y="322" font-size="14" font-weight="700" fill="#0F766E">版本较旧 → 调用 migrate</text>
+  <text class="sans muted" x="672" y="346" font-size="12">valueVersion 更新 · 只改内存</text>
+  <text class="sans muted" x="672" y="364" font-size="12">落盘 storedVersion 不变</text>
+  <text class="sans muted" x="672" y="382" font-size="12">提交时版本变化落 base</text>
+
+  <text class="sans muted" x="656" y="452" font-size="12">门放行之后，迁移才在这里发生；</text>
+  <text class="sans muted" x="656" y="470" font-size="12">迁移函数缺席的情况已被左层拦下。</text>
+
+  <!-- 跨层连线：最后绘制，避免被右栏底板覆盖 -->
+  <path d="M 220 250 L 400 250 Q 406 250 406 244 L 406 228 Q 406 222 412 222 L 656 222" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#c1-arrow)"/>
+  <line x1="440" y1="338" x2="656" y2="338" stroke="#0F766E" stroke-width="2" marker-end="url(#c1-pass)"/>
+</svg>

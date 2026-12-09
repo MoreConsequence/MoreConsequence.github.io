@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1200 640" width="1200" height="640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="openhands-connection-writer-backpressure-title openhands-connection-writer-backpressure-desc" id="openhands-connection-writer-backpressure-root">
+<title id="openhands-connection-writer-backpressure-title">溢出时的背压是断开连接而不是丢弃帧</title>
+<desc id="openhands-connection-writer-backpressure-desc">展示 _ConnectionWriter.send() 在发布扇出内同步检查 MAX_FRAME_BYTES 与 MAX_PENDING_BYTES：通过则入队并唤醒 _run 排空，越界则 _fail 并关闭本连接；客户端用 after_seq 重连后重新进入 send() 准入，再入队补齐。</desc>
+<defs>
+<style>
+  .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+</style>
+<marker id="openhands-connection-writer-backpressure-cwb-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0F172A"/></marker>
+<marker id="openhands-connection-writer-backpressure-cwb-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/></marker>
+</defs>
+
+<rect x="1" y="1" width="1198" height="638" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="600" y="44" text-anchor="middle" font-size="22" font-weight="700" fill="#0F172A" class="sans">溢出时的背压是断开连接而不是丢弃帧</text>
+<text x="600" y="70" text-anchor="middle" font-size="13" fill="#64748B" class="sans">_ConnectionWriter.send() 在 pub/sub fan-out 内同步判定字节预算</text>
+
+<!-- 箭头先于节点绘制 -->
+<path d="M 212 190 L 240 190" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-connection-writer-backpressure-cwb-arrow-ink)"/>
+<path d="M 440 190 L 468 190" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-connection-writer-backpressure-cwb-arrow-ink)"/>
+<path d="M 712 190 L 740 190" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-connection-writer-backpressure-cwb-arrow-ink)"/>
+<path d="M 940 190 L 968 190" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-connection-writer-backpressure-cwb-arrow-ink)"/>
+<path d="M 590 252 L 590 350" fill="none" stroke="#B45309" stroke-width="1.5" marker-end="url(#openhands-connection-writer-backpressure-cwb-arrow-accent)"/>
+<path d="M 712 400 L 740 400" fill="none" stroke="#B45309" stroke-width="1.5" marker-end="url(#openhands-connection-writer-backpressure-cwb-arrow-accent)"/>
+<path d="M 940 400 L 968 400" fill="none" stroke="#B45309" stroke-width="1.5" marker-end="url(#openhands-connection-writer-backpressure-cwb-arrow-accent)"/>
+<path d="M 1070 450 V 478 H 340 V 240" fill="none" stroke="#0F172A" stroke-width="1.5" stroke-dasharray="6,4" marker-end="url(#openhands-connection-writer-backpressure-cwb-arrow-ink)"/>
+
+<!-- 标签遮罩 -->
+<rect x="602" y="288" width="76" height="20" rx="4" fill="#F8FAFC"/>
+<text x="640" y="302" text-anchor="middle" font-size="12" font-weight="600" fill="#B45309" class="sans">超限拒绝</text>
+<rect x="252" y="306" width="76" height="20" rx="4" fill="#F8FAFC"/>
+<text x="290" y="320" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">重连补齐</text>
+
+<!-- 准入路径 -->
+<rect x="32" y="140" width="180" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="122" y="172" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">发布扇出</text>
+<text x="122" y="196" text-anchor="middle" font-size="11" fill="#334155" class="mono">publisher fan-out</text>
+<text x="122" y="220" text-anchor="middle" font-size="12" fill="#64748B" class="sans">逐连接调用 send()</text>
+
+<rect x="240" y="140" width="200" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="340" y="172" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">send() 同步准入</text>
+<text x="340" y="196" text-anchor="middle" font-size="11" fill="#334155" class="mono">不 await 慢 socket</text>
+<text x="340" y="220" text-anchor="middle" font-size="12" fill="#64748B" class="sans">返回 bool，不阻塞</text>
+
+<rect x="468" y="128" width="244" height="124" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+<text x="590" y="160" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">字节预算检查</text>
+<text x="590" y="186" text-anchor="middle" font-size="11" fill="#334155" class="mono">frame ≤ MAX_FRAME_BYTES</text>
+<text x="590" y="208" text-anchor="middle" font-size="11" fill="#334155" class="mono">pending + size ≤</text>
+<text x="590" y="228" text-anchor="middle" font-size="11" fill="#334155" class="mono">MAX_PENDING_BYTES</text>
+
+<rect x="740" y="140" width="200" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="840" y="172" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">追加到 _queue</text>
+<text x="840" y="196" text-anchor="middle" font-size="11" fill="#334155" class="mono">_pending_bytes += size</text>
+<text x="840" y="220" text-anchor="middle" font-size="11" fill="#334155" class="mono">_wake.set() 唤醒写者</text>
+
+<rect x="968" y="140" width="204" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="1070" y="172" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">_run() 排空</text>
+<text x="1070" y="196" text-anchor="middle" font-size="11" fill="#334155" class="mono">await websocket.send_text</text>
+<text x="1070" y="220" text-anchor="middle" font-size="12" fill="#64748B" class="sans">排空后 _idle.set()</text>
+
+<!-- 拒绝路径 -->
+<rect x="468" y="350" width="244" height="100" rx="8" fill="#b45309" stroke="#B45309" stroke-width="2" fill-opacity="0.08"/>
+<text x="590" y="382" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="mono">_fail(reason)</text>
+<text x="590" y="408" text-anchor="middle" font-size="11" fill="#334155" class="mono">frame_too_large</text>
+<text x="590" y="430" text-anchor="middle" font-size="11" fill="#334155" class="mono">slow_consumer</text>
+
+<rect x="740" y="350" width="200" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="840" y="382" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">关闭本连接</text>
+<text x="840" y="406" text-anchor="middle" font-size="12" fill="#64748B" class="sans">不丢弃任何帧</text>
+<text x="840" y="428" text-anchor="middle" font-size="11" fill="#334155" class="mono">after_seq 可补齐</text>
+
+<rect x="968" y="350" width="204" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="1070" y="382" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">客户端重连</text>
+<text x="1070" y="406" text-anchor="middle" font-size="11" fill="#334155" class="mono">after_seq 续传</text>
+<text x="1070" y="428" text-anchor="middle" font-size="11" fill="#334155" class="mono">重放页 ≤ 100</text>
+
+<!-- 结论条 -->
+<rect x="32" y="500" width="1140" height="92" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="52" y="532" font-size="13" font-weight="700" fill="#0F172A" class="sans">断开是背压，不是丢帧</text>
+<text x="52" y="558" font-size="12" fill="#334155" class="sans">Durable 帧一旦丢弃就破坏客户端保证；after_seq 重连可以无损补齐。</text>
+<text x="52" y="576" font-size="11" fill="#64748B" class="sans">判决只发生在 send() 内，慢连接不会把等待传染给发布者。</text>
+</svg>

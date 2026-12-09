@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">git worktree 运行时隔离缺口与三道控制面防线</title>
+  <desc id="fig1-desc">展示 git worktree 仅隔离被追踪源码后暴露的三类运行时副作用，以及 Orca 与 T3 Code 对应的三道控制面防线。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Opaque Framed Plate -->
+  <rect x="1" y="1" width="958" height="468" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Title -->
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A" class="sans">git worktree 运行时隔离缺口与三道控制面防线</text>
+
+  <!-- Left Column: Git Worktree Boundary -->
+  <rect x="28" y="64" width="214" height="378" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="44" y="78" width="182" height="28" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="135" y="97" text-anchor="middle" font-size="13" font-weight="700" fill="#4338CA" class="sans">Git 原生隔离边界</text>
+
+  <rect x="44" y="130" width="182" height="96" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="135" y="158" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="mono">git worktree add</text>
+  <text x="135" y="182" text-anchor="middle" font-size="12" fill="#475569" class="sans">仅隔离被追踪的源码树</text>
+  <text x="135" y="204" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">共享底层 .git 对象库</text>
+
+  <rect x="44" y="256" width="182" height="164" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="135" y="284" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">未覆盖的运行时状态</text>
+  <text x="135" y="312" text-anchor="middle" font-size="12" fill="#475569" class="sans">1. 环境变量与 Git 凭据</text>
+  <text x="135" y="340" text-anchor="middle" font-size="12" fill="#475569" class="sans">2. 初始化并发与后台端口</text>
+  <text x="135" y="368" text-anchor="middle" font-size="12" fill="#475569" class="sans">3. 忽略目录与写锁竞争</text>
+  <text x="135" y="398" text-anchor="middle" font-size="11" fill="#B45309" class="sans">多路并发下必然撞车</text>
+
+  <!-- Middle Column: 3 Runtime Side Effects -->
+  <rect x="296" y="64" width="286" height="112" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="439" y="92" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309" class="sans">副作用 A：身份混淆与凭据越权</text>
+  <text x="439" y="118" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">folder 模式共享同一路径，脚本无法区分工作区</text>
+  <text x="439" y="140" text-anchor="middle" font-size="12" fill="#475569" class="sans">无人值守 Hook 易触发交互式凭据弹窗或越权推送</text>
+  <text x="439" y="162" text-anchor="middle" font-size="11" fill="#B45309" class="mono">path collision + credential prompt</text>
+
+  <rect x="296" y="197" width="286" height="112" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="439" y="225" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309" class="sans">副作用 B：初始化竞态与端口残留</text>
+  <text x="439" y="251" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">初始化未完成即被清理，或迟到取消误回滚线程</text>
+  <text x="439" y="273" text-anchor="middle" font-size="12" fill="#475569" class="sans">Turn 结束后预览 dev server 仍占住 localhost 端口</text>
+  <text x="439" y="295" text-anchor="middle" font-size="11" fill="#B45309" class="mono">setup race + orphan port leak</text>
+
+  <rect x="296" y="330" width="286" height="112" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="439" y="358" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309" class="sans">副作用 C：共享缓存写锁与磁盘放大</text>
+  <text x="439" y="384" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">每路重装 node_modules 造成 N 倍磁盘与冷启耗时</text>
+  <text x="439" y="406" text-anchor="middle" font-size="12" fill="#475569" class="sans">粗暴软链共享又会让包管理器与构建器撞上写锁</text>
+  <text x="439" y="428" text-anchor="middle" font-size="11" fill="#B45309" class="mono">N x disk vs shared write-lock</text>
+
+  <!-- Right Column: 3 Control Plane Defenses -->
+  <rect x="642" y="64" width="290" height="112" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="787" y="92" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E" class="sans">防线 1：显式身份注入与凭据锁死</text>
+  <text x="787" y="118" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">Orca: setup-hook-env-vars.ts</text>
+  <text x="787" y="140" text-anchor="middle" font-size="12" fill="#475569" class="sans">注入 ORCA_WORKTREE_ID 等多维上下文</text>
+  <text x="787" y="162" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">GUARD_POLICY_ENV = 'guard'</text>
+
+  <rect x="642" y="197" width="290" height="112" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="787" y="225" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E" class="sans">防线 2：竞态锁、不可取消门禁与停机</text>
+  <text x="787" y="251" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">T3: WorktreeSetupTracker + t3.json</text>
+  <text x="787" y="273" text-anchor="middle" font-size="12" fill="#475569" class="sans">holdWorkspace 持锁 + markUncancellable</text>
+  <text x="787" y="295" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">stopOnSettle 随 Turn 回收预览进程</text>
+
+  <rect x="642" y="330" width="290" height="112" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="787" y="358" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E" class="sans">防线 3：Fail-Open 共享与 CoW 演进</text>
+  <text x="787" y="384" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">Orca: worktree-shared-directories.ts</text>
+  <text x="787" y="406" text-anchor="middle" font-size="12" fill="#475569" class="sans">仅共享 gitignored 目录 + 保护普通文件</text>
+  <text x="787" y="428" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">clonefile(2) / FICLONE reflink 解锁</text>
+
+  <!-- Orthogonal Connectors: Left to Middle -->
+  <path d="M 242 178 L 269 178 L 269 120 L 296 120" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-alert)"/>
+  <path d="M 242 253 L 296 253" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-alert)"/>
+  <path d="M 242 328 L 269 328 L 269 386 L 296 386" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-alert)"/>
+
+  <!-- Orthogonal Connectors: Middle to Right -->
+  <path d="M 582 120 L 642 120" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <path d="M 582 253 L 642 253" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <path d="M 582 386 L 642 386" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+</svg>

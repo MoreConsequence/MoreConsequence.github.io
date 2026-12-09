@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" role="img" aria-labelledby="guardian-response-resampling-title guardian-response-resampling-desc" id="guardian-response-resampling-root">
+  <title id="guardian-response-resampling-title">ResponseResampling 增量缓冲、工具调用抢占冲刷与单次拒签重采样</title>
+  <desc id="guardian-response-resampling-desc">展示开启 reconsider_denials 后，BufferedReview 抑制模型流式 Delta 输出；一旦 router.build_tool_call 检测到工具调用则立即冲刷 accepted_output，否则在 finish_response 与 selection.record_completion 记账后对终态拒签执行单次重采样。</desc>
+  <defs>
+    <style>
+      #guardian-response-resampling-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #guardian-response-resampling-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="grr-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="grr-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="grr-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+  </defs>
+
+  <!-- 画布底板 -->
+  <rect x="0" y="0" width="960" height="480" fill="#ffffff"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">ResponseResampling 增量缓冲、工具调用抢占冲刷与单次拒签重采样</text>
+
+  <!-- ==================== 连线层（先于节点绘制） ==================== -->
+  <!-- 1. Node 1 -> Node 2 -->
+  <path d="M 216 228 L 284 228" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#grr-arrow-link)"/>
+  <rect x="220" y="200" width="60" height="18" rx="4" fill="#ffffff"/>
+  <text x="250" y="213" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">抑制增量</text>
+
+  <!-- 2. Node 2 -> Node 3 (Tool call detected) -->
+  <path d="M 488 204 L 512 204 Q 520 204 520 196 L 520 144 Q 520 136 528 136 L 552 136" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#grr-arrow-ink)"/>
+  <rect x="492" y="108" width="56" height="18" rx="4" fill="#ffffff"/>
+  <text x="520" y="121" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a" class="sans">工具分支</text>
+
+  <!-- 3. Node 2 -> Node 4 (Terminal response) -->
+  <path d="M 488 252 L 512 252 Q 520 252 520 260 L 520 312 Q 520 320 528 320 L 552 320" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#grr-arrow-accent)"/>
+  <rect x="492" y="328" width="56" height="18" rx="4" fill="#ffffff"/>
+  <text x="520" y="341" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="sans">终态分支</text>
+
+  <!-- 4. Node 3 -> Node 5 -->
+  <path d="M 736 136 L 784 136" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#grr-arrow-ink)"/>
+  <rect x="740" y="108" width="40" height="18" rx="4" fill="#ffffff"/>
+  <text x="760" y="121" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a" class="mono">Flush</text>
+
+  <!-- 5. Node 4 -> Node 6 -->
+  <path d="M 736 320 L 784 320" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#grr-arrow-accent)"/>
+  <rect x="740" y="328" width="40" height="18" rx="4" fill="#ffffff"/>
+  <text x="760" y="341" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="sans">1次重试</text>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Node 1: Streaming Deltas -->
+  <rect x="28" y="160" width="188" height="136" rx="8" fill="#ffffff"/>
+  <rect x="28" y="160" width="188" height="136" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="122" y="188" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">模型流式增量事件</text>
+  <text x="122" y="214" text-anchor="middle" font-size="11" fill="#334155" class="mono">OutputTextDelta</text>
+  <text x="122" y="234" text-anchor="middle" font-size="11" fill="#334155" class="mono">ToolCallInputDelta</text>
+  <text x="122" y="254" text-anchor="middle" font-size="11" fill="#334155" class="mono">ReasoningSummaryDelta</text>
+  <text x="122" y="278" text-anchor="middle" font-size="11" fill="#64748b" class="sans">未定稿前禁止直接外发</text>
+
+  <!-- Node 2: BufferedReview (Focal) -->
+  <rect x="284" y="152" width="204" height="152" rx="8" fill="#ffffff"/>
+  <rect x="284" y="152" width="204" height="152" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="386" y="182" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">BufferedReview</text>
+  <text x="386" y="206" text-anchor="middle" font-size="12" fill="#334155" class="sans">条件：reconsider_denials()</text>
+  <text x="386" y="232" text-anchor="middle" font-size="11" fill="#334155" class="mono">output: Vec&lt;ResponseItem&gt;</text>
+  <text x="386" y="252" text-anchor="middle" font-size="11" fill="#334155" class="mono">retry_prompt: Option&lt;Arc&gt;</text>
+  <text x="386" y="280" text-anchor="middle" font-size="11" fill="#d9531e" class="sans">暂存候选输出，隔离前端流</text>
+
+  <!-- Node 3: router.build_tool_call -->
+  <rect x="552" y="80" width="184" height="112" rx="8" fill="#ffffff"/>
+  <rect x="552" y="80" width="184" height="112" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="644" y="110" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">build_tool_call</text>
+  <text x="644" y="136" text-anchor="middle" font-size="12" fill="#334155" class="sans">检测到工具调用生成</text>
+  <text x="644" y="160" text-anchor="middle" font-size="11" fill="#64748b" class="sans">不能继续暂存以防阻塞调用</text>
+
+  <!-- Node 4: finish_response + record_completion -->
+  <rect x="552" y="264" width="184" height="116" rx="8" fill="#ffffff"/>
+  <rect x="552" y="264" width="184" height="116" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="644" y="294" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">finish_response</text>
+  <text x="644" y="320" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">record_completion</text>
+  <text x="644" y="344" text-anchor="middle" font-size="12" fill="#334155" class="sans">先完成计费/指标记账</text>
+  <text x="644" y="364" text-anchor="middle" font-size="11" fill="#64748b" class="sans">再判定是否为终态拒签</text>
+
+  <!-- Node 5: Flush accepted_output -->
+  <rect x="784" y="80" width="148" height="112" rx="8" fill="#ffffff"/>
+  <rect x="784" y="80" width="148" height="112" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="858" y="112" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">立即冲刷输出</text>
+  <text x="858" y="138" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">accepted_output</text>
+  <text x="858" y="162" text-anchor="middle" font-size="11" fill="#334155" class="sans">放行工具执行链路</text>
+
+  <!-- Node 6: Single Denial Resampling -->
+  <rect x="784" y="264" width="148" height="116" rx="8" fill="#ffffff"/>
+  <rect x="784" y="264" width="148" height="116" rx="8" fill="rgba(217,83,30,0.05)" stroke="#d9531e" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="858" y="296" text-anchor="middle" font-size="14" font-weight="700" fill="#d9531e" class="sans">单次拒签重采样</text>
+  <text x="858" y="322" text-anchor="middle" font-size="11" fill="#334155" class="mono">retry_prompt</text>
+  <text x="858" y="346" text-anchor="middle" font-size="11" fill="#334155" class="sans">仅限 1 次，防无限重试</text>
+
+  <!-- ==================== 底部图例条 ==================== -->
+  <line x1="28" y1="424" x2="932" y2="424" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="28" y="452" font-size="11" font-weight="700" fill="#334155" class="mono">LEGEND</text>
+
+  <rect x="112" y="440" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="136" y="452" font-size="12" fill="#334155" class="sans">增量缓冲与抑制核心</text>
+
+  <rect x="284" y="440" width="16" height="16" rx="4" fill="rgba(217,83,30,0.05)" stroke="#d9531e" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="308" y="452" font-size="12" fill="#334155" class="sans">受限单次重采样边界</text>
+
+  <line x1="464" y1="448" x2="496" y2="448" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="504" y="452" font-size="12" fill="#334155" class="sans">工具调用抢占冲刷</text>
+
+  <line x1="644" y1="448" x2="676" y2="448" stroke="#d9531e" stroke-width="2"/>
+  <text x="684" y="452" font-size="12" fill="#334155" class="sans">终态拒签重采样流</text>
+</svg>

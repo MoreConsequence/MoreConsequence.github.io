@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-labelledby="fig3-title fig3-desc" id="execpolicy-amend-inheritance-root">
+  <title id="fig3-title">动态规则追加（Amend）防提权与跨会话继承校验生命周期</title>
+  <desc id="fig3-desc">上半部分展示运行时 Amend 流程如何通过 BANNED_PREFIX_SUGGESTIONS 拦截高危宽泛前缀，并经 Semaphore(1)、LockPolicyFile 与 ArcSwap&lt;Policy&gt; 实现无锁热更新；下半部分展示冷恢复时 InheritedExecPolicy 通过 preserves_managed_requirements 与 nfd().default_case_fold().nfd() 防止异形大小写路径遮蔽与网络禁令绕过。</desc>
+  <defs>
+      <style>#execpolicy-amend-inheritance-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #execpolicy-amend-inheritance-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }</style>
+    <marker id="execpolicy-amend-inheritance-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="execpolicy-amend-inheritance-arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="execpolicy-amend-inheritance-arrow-ctrl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <marker id="execpolicy-amend-inheritance-arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="execpolicy-amend-inheritance-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 画框底板 -->
+  <rect x="1" y="1" width="958" height="538" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A" class="sans">动态规则追加（Amend）防提权与跨会话继承校验生命周期</text>
+
+  <!-- ==================== 上半区：Amend 与 ArcSwap 热更新 ==================== -->
+  <rect x="24" y="56" width="912" height="216" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="40" y="68" width="380" height="28" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="230" y="87" text-anchor="middle" font-size="13" font-weight="700" fill="#1D4ED8" class="sans">阶段一：运行时规则追加（amend.rs）与无锁热更新</text>
+
+  <!-- 上半区连线 -->
+  <path d="M 246 152 L 276 152" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#execpolicy-amend-inheritance-arrow-muted)"/>
+  <path d="M 482 152 L 536 152" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#execpolicy-amend-inheritance-arrow-pass)"/>
+  <rect x="485" y="128" width="48" height="16" rx="2" fill="#FFFFFF"/>
+  <text x="509" y="140" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">放行追加</text>
+
+  <path d="M 750 152 L 780 152" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#execpolicy-amend-inheritance-arrow-primary)"/>
+  <path d="M 379 196 L 379 224" fill="none" stroke="#DC2626" stroke-width="1.75" marker-end="url(#execpolicy-amend-inheritance-arrow-red)"/>
+
+  <!-- 上半区节点 -->
+  <rect x="40" y="108" width="206" height="88" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="143" y="134" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">用户确认「总是允许」</text>
+  <text x="143" y="156" text-anchor="middle" font-size="11" fill="#475569" class="sans">生成前缀放行建议</text>
+  <text x="143" y="176" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">proposed_execpolicy_amendment</text>
+
+  <rect x="276" y="108" width="206" height="88" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.75"/>
+  <text x="379" y="134" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">宽泛前缀黑名单门禁</text>
+  <text x="379" y="156" text-anchor="middle" font-size="11" fill="#DC2626" class="mono">BANNED_PREFIX_SUGGESTIONS</text>
+  <text x="379" y="176" text-anchor="middle" font-size="11" fill="#475569" class="mono">bash -lc / python3 -c / git</text>
+
+  <rect x="276" y="224" width="206" height="34" rx="4" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="379" y="246" text-anchor="middle" font-size="12" font-weight="600" fill="#DC2626" class="sans">命中黑名单 → 拒绝建议持久化</text>
+
+  <rect x="536" y="108" width="214" height="88" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="643" y="134" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">串行落盘持久化</text>
+  <text x="643" y="156" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">Semaphore(1) + LockPolicyFile</text>
+  <text x="643" y="176" text-anchor="middle" font-size="11" fill="#475569" class="mono">spawn_blocking 追加 .rules</text>
+
+  <rect x="780" y="108" width="140" height="88" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.75"/>
+  <text x="850" y="134" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">原子热切换</text>
+  <text x="850" y="156" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">ArcSwap&lt;Policy&gt;</text>
+  <text x="850" y="176" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">读路径零锁并发评估</text>
+
+  <!-- ==================== 下半区：冷恢复继承与防遮蔽 ==================== -->
+  <rect x="24" y="288" width="912" height="232" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="40" y="300" width="400" height="28" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="240" y="319" text-anchor="middle" font-size="13" font-weight="700" fill="#4338CA" class="sans">阶段二：冷恢复策略继承（inheritance.rs）与反遮蔽校验</text>
+
+  <!-- 下半区连线 -->
+  <path d="M 216 388 L 264 388" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#execpolicy-amend-inheritance-arrow-ctrl)"/>
+  <path d="M 468 388 L 516 388" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#execpolicy-amend-inheritance-arrow-ctrl)"/>
+  <path d="M 756 388 L 800 388" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#execpolicy-amend-inheritance-arrow-pass)"/>
+
+  <!-- 下半区节点 -->
+  <rect x="40" y="340" width="176" height="96" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="128" y="368" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">源会话策略快照</text>
+  <text x="128" y="390" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">InheritedExecPolicy</text>
+  <text x="128" y="410" text-anchor="middle" font-size="11" fill="#475569" class="sans">携带 policy 与</text>
+  <text x="128" y="426" text-anchor="middle" font-size="11" fill="#475569" class="mono">source_requirements</text>
+
+  <rect x="264" y="340" width="204" height="96" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="366" y="368" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">托管目标环境门禁</text>
+  <text x="366" y="390" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">from_inherited</text>
+  <text x="366" y="410" text-anchor="middle" font-size="11" fill="#475569" class="sans">校验 ignore_user_and_project</text>
+  <text x="366" y="426" text-anchor="middle" font-size="11" fill="#475569" class="sans">且目标本地规则必须为空</text>
+
+  <rect x="516" y="340" width="240" height="96" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.75"/>
+  <text x="636" y="368" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">反遮蔽与网络域校验</text>
+  <text x="636" y="390" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">preserves_managed_requirements</text>
+  <text x="636" y="410" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">nfd().default_case_fold().nfd()</text>
+  <text x="636" y="426" text-anchor="middle" font-size="11" fill="#475569" class="sans">防异形路径遮蔽与域名放行</text>
+
+  <rect x="800" y="340" width="120" height="96" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="860" y="372" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E" class="sans">恢复挂载</text>
+  <text x="860" y="394" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">Policy</text>
+  <text x="860" y="416" text-anchor="middle" font-size="11" fill="#475569" class="sans">冷恢复生效</text>
+
+  <!-- 底部不变量 -->
+  <rect x="40" y="456" width="880" height="46" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="480" y="484" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">继承不变量：任何企图用异形大小写路径（如 /Bin/RM）遮蔽托管 basename 禁令，或覆盖托管网络域名封锁的快照，均在恢复期被拒绝。</text>
+</svg>

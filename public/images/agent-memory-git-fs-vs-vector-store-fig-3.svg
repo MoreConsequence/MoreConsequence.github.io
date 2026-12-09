@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 390" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">removeRefusedCheckout 四重 TOCTOU 防护链</title>
+  <desc id="fig3-desc">展示 Letta Code 在收到 403 权限撤销响应后，如何通过路径逃逸校验、dev:ino:ctimeNs 指纹捕获、origin 校验与持锁二次复核防止误删宿主目录。</desc>
+  <defs>
+    <marker id="a-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="a-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="a-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="1" y="1" width="918" height="388" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Top Row: Pre -> Gate 1 -> Gate 2 -->
+  <rect x="28" y="34" width="176" height="82" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="116" y="60" text-anchor="middle" font-size="14" font-weight="600" fill="#B45309" class="sans">Pre. 触发前置条件</text>
+  <text x="116" y="80" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">HTTP 403 &amp;&amp; !Local</text>
+  <text x="116" y="98" text-anchor="middle" font-size="11" fill="#475569" class="mono">agentId 禁含 / \ .</text>
+
+  <path d="M 204 75 L 250 75" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#a-slate)"/>
+
+  <rect x="252" y="34" width="308" height="82" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="406" y="58" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">1. 路径逃逸与 cwd 自毁校验</text>
+  <text x="406" y="78" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">realpath(checkout) === expected</text>
+  <text x="406" y="96" text-anchor="middle" font-size="11" fill="#475569" class="mono">process.cwd() 不得落入 expected 内</text>
+
+  <path d="M 560 75 L 606 75" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#a-slate)"/>
+
+  <rect x="608" y="34" width="284" height="82" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="750" y="58" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">2. lstat 绑定 inode 身份指纹</text>
+  <text x="750" y="78" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">before = dir(dev:ino) +</text>
+  <text x="750" y="96" text-anchor="middle" font-size="11" fill="#475569" class="mono">git(dev:ino) + config(ctimeNs)</text>
+
+  <!-- Turn down from Gate 2 to Gate 3 -->
+  <path d="M 750 116 L 750 154 L 655 154 L 655 184" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#a-slate)"/>
+
+  <!-- Middle Row: Gate 3 & Gate 4 -->
+  <rect x="460" y="186" width="390" height="82" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="655" y="210" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">3. 远端归属校验与二次比对</text>
+  <text x="655" y="230" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">git remote get-url origin</text>
+  <text x="655" y="248" text-anchor="middle" font-size="11" fill="#475569" class="mono">isMemfsRemoteUrlForAgent &amp;&amp; identity() === before</text>
+
+  <path d="M 460 227 L 348 227" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#a-slate)"/>
+
+  <rect x="28" y="186" width="318" height="82" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="187" y="210" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">4. 持锁后第三次校验并执行 rm</text>
+  <text x="187" y="230" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">claimMemoryOperation(checkout)</text>
+  <text x="187" y="248" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">identity() === before → rm(..., force)</text>
+
+  <!-- Abort Bar at Bottom -->
+  <rect x="28" y="302" width="864" height="62" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="460" y="328" text-anchor="middle" font-size="14" font-weight="600" fill="#B45309" class="sans">Fail-Closed 安全中止：上述任一步校验返回 null / false / 指纹漂移 → 静默退出，绝不执行 rm</text>
+  <text x="460" y="348" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">即使并发进程在检查与删除之间替换符号链接或切换目录，ctimeNs / inode 漂移也会在持锁后被拦截</text>
+
+  <!-- Vertical dashed abort hints -->
+  <path d="M 406 116 L 406 300" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#a-amber)"/>
+  <path d="M 866 116 L 866 300" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#a-amber)"/>
+  <path d="M 655 268 L 655 300" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#a-amber)"/>
+  <path d="M 187 268 L 187 300" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#a-amber)"/>
+</svg>

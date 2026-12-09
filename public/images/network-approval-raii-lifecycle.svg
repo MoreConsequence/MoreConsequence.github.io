@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="raii-lifecycle-title raii-lifecycle-desc" id="raii-lifecycle-root">
+  <title id="raii-lifecycle-title">网络审批 RAII 生命周期与延迟完成状态流</title>
+  <desc id="raii-lifecycle-desc">展示 NetworkApprovalRegistration 通过 Weak 引用与 SyncOnceLock 在 Drop 时同步清理 active_calls，以及 ActiveNetworkApproval 经 into_deferred() 转为 DeferredNetworkApproval 后等待远程决策排空并最终收敛至 finish() 的完整状态流。</desc>
+  <defs>
+    <style>
+      #raii-lifecycle-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #raii-lifecycle-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="rl-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="rl-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="rl-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="rl-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  <!-- 画布底板 -->
+  <rect x="0" y="0" width="960" height="520" fill="#ffffff"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">网络审批 RAII 生命周期与延迟完成状态流</text>
+
+  <!-- 区域容器（z-order: 背景 -> 容器 -> 连线 -> 节点） -->
+  <rect x="24" y="64" width="268" height="368" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="36" y="72" width="168" height="20" rx="4" fill="#ffffff"/>
+  <text x="120" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">1. 同步注册守卫 (Guard)</text>
+
+  <rect x="324" y="64" width="292" height="368" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="336" y="72" width="192" height="20" rx="4" fill="#ffffff"/>
+  <text x="432" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">2. 延迟收尾与排空 (Deferred)</text>
+
+  <rect x="648" y="64" width="288" height="368" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="660" y="72" width="188" height="20" rx="4" fill="#ffffff"/>
+  <text x="754" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">3. 终态收敛 (SyncMutex 清理)</text>
+
+  <!-- ==================== 连线层（节点之前绘制，箭头终止于节点边框外 4px） ==================== -->
+  <!-- 1. Node 1 -> Node 2 (垂直向下) -->
+  <path d="M 156 224 L 156 272" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#rl-arrow-ink)"/>
+  <rect x="164" y="240" width="96" height="18" rx="4" fill="#ffffff"/>
+  <text x="212" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">绑定活跃执行</text>
+
+  <!-- 2. Node 2 -> Node 3 (水平向右跨区) -->
+  <path d="M 276 340 L 348 340 Q 356 340 356 332 L 356 172 Q 356 164 364 164 L 380 164" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#rl-arrow-link)"/>
+  <rect x="248" y="240" width="100" height="18" rx="4" fill="#ffffff"/>
+  <text x="298" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="mono">into_deferred()</text>
+
+  <!-- 3. Node 3 -> Node 4 (垂直向下) -->
+  <path d="M 488 224 L 488 272" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#rl-arrow-link)"/>
+  <rect x="496" y="240" width="108" height="18" rx="4" fill="#ffffff"/>
+  <text x="550" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">等待远程裁决排空</text>
+
+  <!-- 4. Node 4 -> Node 5 (水平向右跨区，至 Coral Focal) -->
+  <path d="M 596 320 L 632 320 Q 640 320 640 312 L 640 172 Q 640 164 648 164 L 664 164" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#rl-arrow-accent)"/>
+  <rect x="600" y="136" width="64" height="18" rx="4" fill="#ffffff"/>
+  <text x="632" y="149" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="mono">finish()</text>
+
+  <!-- 5. Node 3 -> Node 6 (异常/取消 Drop，红色虚线) -->
+  <path d="M 596 184 L 612 184 Q 620 184 620 192 L 620 352 Q 620 360 628 360 L 664 360" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#rl-arrow-red)"/>
+  <rect x="580" y="388" width="96" height="18" rx="4" fill="#ffffff"/>
+  <text x="628" y="401" text-anchor="middle" font-size="11" font-weight="600" fill="#dc2626" class="sans">提前 Drop 兜底</text>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Node 1: NetworkApprovalRegistration -->
+  <rect x="40" y="108" width="236" height="116" rx="8" fill="#ffffff"/>
+  <rect x="40" y="108" width="236" height="116" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="158" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">NetworkApprovalRegistration</text>
+  <text x="158" y="160" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">Weak&lt;SyncMutex&lt;CallState&gt;&gt;</text>
+  <text x="158" y="180" text-anchor="middle" font-size="11" fill="#334155" class="mono">finish_outcome: SyncOnceLock</text>
+  <text x="158" y="204" text-anchor="middle" font-size="12" fill="#334155" class="sans">Map 不拥有守卫，防循环引用</text>
+
+  <!-- Node 2: ActiveNetworkApproval -->
+  <rect x="40" y="276" width="236" height="128" rx="8" fill="#ffffff"/>
+  <rect x="40" y="276" width="236" height="128" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="158" y="304" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">ActiveNetworkApproval</text>
+  <text x="158" y="328" text-anchor="middle" font-size="12" fill="#334155" class="sans">工具执行期活跃句柄</text>
+  <text x="158" y="352" text-anchor="middle" font-size="11" fill="#64748b" class="mono">active_calls: IndexMap</text>
+  <text x="158" y="372" text-anchor="middle" font-size="11" fill="#64748b" class="mono">Option&lt;NetworkApprovalProxy&gt;</text>
+
+  <!-- Node 3: DeferredNetworkApproval -->
+  <rect x="384" y="108" width="212" height="116" rx="8" fill="#ffffff"/>
+  <rect x="384" y="108" width="212" height="116" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="490" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">DeferredNetworkApproval</text>
+  <text x="490" y="160" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">Arc&lt;Registration&gt;</text>
+  <text x="490" y="180" text-anchor="middle" font-size="11" fill="#334155" class="mono">CancellationToken</text>
+  <text x="490" y="204" text-anchor="middle" font-size="12" fill="#334155" class="sans">跨出工具临界区后接管代理</text>
+
+  <!-- Node 4: remote_decisions_drained -->
+  <rect x="384" y="276" width="212" height="128" rx="8" fill="#ffffff"/>
+  <rect x="384" y="276" width="212" height="128" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="490" y="304" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">remote_decisions_drained</text>
+  <text x="490" y="328" text-anchor="middle" font-size="11" fill="#334155" class="mono">shared_ingress_for_remote</text>
+  <text x="490" y="352" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">wait_for_remote_policy_deciders()</text>
+  <text x="490" y="376" text-anchor="middle" font-size="12" fill="#334155" class="sans">排空在途远端策略判决</text>
+
+  <!-- Node 5 (Coral Focal): finish() -->
+  <rect x="668" y="108" width="248" height="116" rx="8" fill="#ffffff"/>
+  <rect x="668" y="108" width="248" height="116" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="792" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#d9531e" class="mono">finish() 同步收敛</text>
+  <text x="792" y="160" text-anchor="middle" font-size="11" fill="#334155" class="mono">remove active_calls + call_outcomes</text>
+  <text x="792" y="182" text-anchor="middle" font-size="11" fill="#334155" class="mono">Result&lt;(), ToolError::Rejected&gt;</text>
+  <text x="792" y="204" text-anchor="middle" font-size="12" fill="#334155" class="sans">延迟暴露真实拒绝原因给模型</text>
+
+  <!-- Node 6: Drop::drop() -->
+  <rect x="668" y="276" width="248" height="128" rx="8" fill="#ffffff"/>
+  <rect x="668" y="276" width="248" height="128" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="792" y="304" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626" class="mono">Drop::drop() 同步兜底</text>
+  <text x="792" y="328" text-anchor="middle" font-size="12" fill="#334155" class="sans">析构无法 .await，锁内同步清理</text>
+  <text x="792" y="352" text-anchor="middle" font-size="11" fill="#dc2626" class="mono">abandoned_network_approval_</text>
+  <text x="792" y="372" text-anchor="middle" font-size="11" fill="#dc2626" class="mono">outcome (ABANDONED...)</text>
+
+  <!-- 底部图例 -->
+  <line x1="24" y1="456" x2="936" y2="456" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="24" y="484" font-size="11" font-weight="600" fill="#64748b" class="mono">LEGEND</text>
+  <line x1="96" y1="480" x2="132" y2="480" stroke="#0284c7" stroke-width="2" marker-end="url(#rl-arrow-link)"/>
+  <text x="142" y="484" font-size="12" fill="#334155" class="sans">正常状态转移</text>
+  <line x1="248" y1="480" x2="284" y2="480" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#rl-arrow-red)"/>
+  <text x="294" y="484" font-size="12" fill="#334155" class="sans">异常取消 / 遗弃 Drop 路径</text>
+  <rect x="468" y="472" width="16" height="16" rx="3" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="492" y="484" font-size="12" fill="#334155" class="sans">核心收敛点 (SyncMutex 同步出栈)</text>
+  <rect x="708" y="472" width="16" height="16" rx="3" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="732" y="484" font-size="12" fill="#334155" class="sans">Fail-Closed 析构防泄漏</text>
+</svg>

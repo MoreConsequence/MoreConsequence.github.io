@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 400" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">本地 Git 代理重写与无头子代理隔离门禁拓扑</title>
+  <desc id="fig2-desc">展示 Letta Code 如何通过 resolveHeadlessMemfsPolicy 阻止无状态子代理挂载持久 MemFS，以及如何通过 getMemfsGitProxyRewriteConfig 将远端请求重写至本地代理以隔离 OAuth 凭据。</desc>
+  <defs>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="1" y="1" width="918" height="398" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Top Section: Headless Subagent Policy Gate (E-03) -->
+  <rect x="24" y="20" width="872" height="156" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="42" y="46" font-size="14" font-weight="600" fill="#0F172A" class="sans">门禁一：无头与子代理会话隔离 (headless-memfs-policy.ts · E-03)</text>
+
+  <rect x="42" y="64" width="210" height="62" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="147" y="88" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">无头会话请求进入</text>
+  <text x="147" y="108" text-anchor="middle" font-size="11" fill="#475569" class="mono">isSubagentRole / tags</text>
+
+  <path d="M 252 95 L 312 95" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#arr-slate)"/>
+
+  <rect x="314" y="60" width="266" height="72" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="447" y="84" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="mono">resolveHeadlessMemfsPolicy</text>
+  <text x="447" y="104" text-anchor="middle" font-size="11" fill="#475569" class="mono">isFreshStatelessSubagent ||</text>
+  <text x="447" y="120" text-anchor="middle" font-size="11" fill="#475569" class="mono">statelessRequested || tags</text>
+
+  <!-- Branch True: Stateless -->
+  <path d="M 580 78 L 650 78" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-amber)"/>
+  <rect x="590" y="62" width="52" height="18" rx="3" fill="#FFFFFF"/>
+  <text x="616" y="75" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="mono">true</text>
+
+  <rect x="652" y="54" width="224" height="48" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="764" y="75" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="sans">禁止挂载持久 MemFS</text>
+  <text x="764" y="93" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">防止一次性子任务污染主记忆</text>
+
+  <!-- Branch False: Stateful -->
+  <path d="M 580 116 L 616 116 L 616 138 L 650 138" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arr-teal)"/>
+  <rect x="588" y="107" width="56" height="18" rx="3" fill="#FFFFFF"/>
+  <text x="616" y="120" text-anchor="middle" font-size="11" font-weight="600" fill="#0F766E" class="mono">false</text>
+
+  <rect x="652" y="112" width="224" height="48" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="764" y="133" text-anchor="middle" font-size="13" font-weight="600" fill="#0F766E" class="sans">放行挂载持久 MemFS</text>
+  <text x="764" y="151" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">进入本地代理同步链路</text>
+
+  <!-- Bottom Section: Local Git Proxy Rewrite (E-02) -->
+  <rect x="24" y="196" width="872" height="184" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="42" y="222" font-size="14" font-weight="600" fill="#0F172A" class="sans">门禁二：本地代理 URL 重写与凭据隔离 (memfs-git-proxy.ts · E-02)</text>
+
+  <!-- Sandbox Container -->
+  <rect x="42" y="238" width="246" height="122" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="165" y="260" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">沙箱内 Git 客户端</text>
+  <rect x="58" y="272" width="214" height="42" rx="4" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.2"/>
+  <text x="165" y="290" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">url.&lt;proxy&gt;.insteadOf</text>
+  <text x="165" y="306" text-anchor="middle" font-size="11" fill="#475569" class="mono">api.letta.com/v1/git/</text>
+  <text x="165" y="340" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="sans">沙箱内不持有云端 OAuth Token</text>
+
+  <!-- Arrow Sandbox -> Proxy -->
+  <path d="M 288 295 L 368 295" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arr-blue)"/>
+  <rect x="296" y="274" width="64" height="18" rx="3" fill="#FFFFFF"/>
+  <text x="328" y="287" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">Loopback</text>
+
+  <!-- Host Proxy Container -->
+  <rect x="370" y="238" width="268" height="122" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="504" y="260" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">宿主机本地代理 (Host Proxy)</text>
+  <rect x="386" y="272" width="236" height="44" rx="4" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>
+  <text x="504" y="291" text-anchor="middle" font-size="12" font-weight="600" fill="#0F766E" class="mono">isLocalhostUrl() == true</text>
+  <text x="504" y="308" text-anchor="middle" font-size="11" fill="#475569" class="mono">localhost / 127.0.0.1 / ::1 / [::1]</text>
+  <text x="504" y="340" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">校验白名单后在宿主机侧注入凭据</text>
+
+  <!-- Arrow Proxy -> Letta Cloud -->
+  <path d="M 638 295 L 708 295" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arr-teal)"/>
+  <rect x="644" y="274" width="58" height="18" rx="3" fill="#FFFFFF"/>
+  <text x="673" y="287" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">HTTPS</text>
+
+  <!-- Cloud Box -->
+  <rect x="710" y="252" width="166" height="94" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="793" y="284" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">Letta Cloud</text>
+  <text x="793" y="304" text-anchor="middle" font-size="11" fill="#475569" class="mono">api.letta.com/v1/git/</text>
+  <text x="793" y="324" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">鉴权并返回记忆仓库</text>
+</svg>

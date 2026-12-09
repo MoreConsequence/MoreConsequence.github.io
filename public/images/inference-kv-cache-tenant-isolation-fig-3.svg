@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" role="img" aria-labelledby="f3-title f3-desc">
+  <title id="f3-title">图 3 · PD 分离集群的三层纵深隔离边界与异步排空拓扑</title>
+  <desc id="f3-desc">横向展示 PD 分离推理集群的四段边界：接入路由层（断连延后中止策略）、第一层准入与生命周期门禁（PrefillBootstrapQueue 与 DecodePreallocQueue 入口校验 is_unadmitted_reject，以及运行中 _retire_aborted_prefill_result）、第二层有界 RDMA 传输与双端 Deferred Release（Mooncake 批量上限、每请求中止 Tag、全传输失败延迟释放）、第三层完整性与页级所有权校验（Adler-32 传输校验与 Decode 读前页 Tag）。</desc>
+  <defs>
+    <marker id="f3-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,1 L10,5 L0,9 z" fill="#475569"/>
+    </marker>
+    <marker id="f3-arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,1 L10,5 L0,9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="f3-arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,1 L10,5 L0,9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 不透明底板 -->
+  <rect x="1" y="1" width="1198" height="618" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="28" y="40" font-size="20" font-weight="700" fill="#0F172A" class="sans">图 3 · 纵深防御拓扑：从准入拦截、延迟释放到传输与页级读校验</text>
+  <text x="28" y="64" font-size="12.5" font-weight="400" fill="#475569" class="sans">实线 = 主数据与控制流；虚线 = 异常拦截、延迟排空确认与校验阻断路径；每层均标注对应的 SGLang PR 或生产策略锚点</text>
+
+  <!-- ==================== 列 0：接入与 LB 层 ==================== -->
+  <rect x="28" y="88" width="210" height="496" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="133" y="116" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">接入与路由层</text>
+  <text x="133" y="135" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">Router / 负载均衡</text>
+
+  <rect x="44" y="160" width="178" height="110" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="133" y="184" font-size="13.5" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">请求入站与配额</text>
+  <text x="133" y="206" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">Prefill 池容量 ≥ 2× 窗口</text>
+  <text x="133" y="225" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">CI 校验输出连贯性</text>
+  <text x="133" y="244" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="mono">[E-02]</text>
+
+  <rect x="44" y="302" width="178" height="132" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="133" y="326" font-size="13.5" font-weight="700" fill="#4338CA" text-anchor="middle" class="sans">断连保护策略 [E-09]</text>
+  <text x="133" y="348" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">客户端中途断开时</text>
+  <text x="133" y="367" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">不立即强杀在途 PD：</text>
+  <text x="133" y="387" font-size="12" font-weight="600" fill="#4338CA" text-anchor="middle" class="sans">Prefill 跑完 / Decode</text>
+  <text x="133" y="405" font-size="12" font-weight="600" fill="#4338CA" text-anchor="middle" class="sans">出首 token 后再关闭</text>
+
+  <!-- ==================== 列 1：第一层防线 ==================== -->
+  <rect x="272" y="88" width="286" height="496" rx="8" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="415" y="116" font-size="15" font-weight="700" fill="#4338CA" text-anchor="middle" class="sans">第一层 · 准入与生命周期门禁</text>
+  <text x="415" y="135" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">阻断“已拒请求带着占位符入队”</text>
+
+  <rect x="290" y="160" width="250" height="148" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="415" y="184" font-size="13.5" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">双端准入队列入口校验</text>
+  <text x="415" y="205" font-size="11.5" font-weight="600" fill="#4338CA" text-anchor="middle" class="mono">PrefillBootstrapQueue.add</text>
+  <text x="415" y="222" font-size="11.5" font-weight="600" fill="#4338CA" text-anchor="middle" class="mono">DecodePreallocQueue.add</text>
+  <text x="415" y="244" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle" class="mono">is_unadmitted_reject(req)</text>
+  <text x="415" y="264" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="sans">识别 is_aborted 且排除抢占恢复态</text>
+  <text x="415" y="284" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="mono">PR #38935 (v0.5.21) [E-06]</text>
+
+  <!-- 拦截分支节点 -->
+  <rect x="290" y="336" width="250" height="84" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="415" y="360" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="mono">retire_unadmitted_request()</text>
+  <text x="415" y="381" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">零计算、零页分配直接退回原始错误</text>
+  <text x="415" y="400" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="sans">不写入 P0，不触发 Bootstrap 握手</text>
+
+  <!-- 止血分支 -->
+  <rect x="290" y="448" width="250" height="114" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="415" y="472" font-size="13" font-weight="700" fill="#0F766E" text-anchor="middle" class="sans">运行中批处理止血出口</text>
+  <text x="415" y="493" font-size="11" font-weight="600" fill="#0F172A" text-anchor="middle" class="mono">_retire_aborted_prefill_result()</text>
+  <text x="415" y="513" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="sans">释放 KV/Mamba，阻断 send_kv_chunk</text>
+  <text x="415" y="534" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="mono">PR #36988 (v0.5.20) [E-05]</text>
+
+  <!-- ==================== 列 2：第二层防线 ==================== -->
+  <rect x="592" y="88" width="286" height="496" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="735" y="116" font-size="15" font-weight="700" fill="#1D4ED8" text-anchor="middle" class="sans">第二层 · 有界传输与延迟释放</text>
+  <text x="735" y="135" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">消除跨节点 RDMA 悬空写与 ID 复用竞态</text>
+
+  <rect x="610" y="160" width="250" height="130" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="735" y="184" font-size="13.5" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">Mooncake / NIXL 有界传输</text>
+  <text x="735" y="206" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">限制同步传输批大小，防超时残留</text>
+  <text x="735" y="226" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">无界在途 RDMA 尾部写入</text>
+  <text x="735" y="248" font-size="11.5" font-weight="400" fill="#1D4ED8" text-anchor="middle" class="mono">PR #32758 (v0.5.20) [E-07]</text>
+  <text x="735" y="268" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="sans">中止消息带 req Tag 防复用误消费 (#37077)</text>
+
+  <rect x="610" y="316" width="250" height="138" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="735" y="340" font-size="13.5" font-weight="700" fill="#1D4ED8" text-anchor="middle" class="sans">双端 Deferred Release</text>
+  <text x="735" y="362" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">默认开启 Decode 延迟释放 (#41023)</text>
+  <text x="735" y="382" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">覆盖全部传输失败场景 (#41404)</text>
+  <text x="735" y="404" font-size="12" font-weight="600" fill="#1D4ED8" text-anchor="middle" class="sans">等待 RDMA 在途写彻底排空</text>
+  <text x="735" y="424" font-size="12" font-weight="600" fill="#1D4ED8" text-anchor="middle" class="sans">再将物理页交还空闲池</text>
+
+  <rect x="610" y="480" width="250" height="82" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="735" y="504" font-size="13" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">形式化协议验证（长期）</text>
+  <text x="735" y="526" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">对 Mooncake RDMA 状态机建模</text>
+  <text x="735" y="544" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="sans">借鉴 Topaz / Meerkat QuePaxa [E-09]</text>
+
+  <!-- ==================== 列 3：第三层防线 ==================== -->
+  <rect x="912" y="88" width="260" height="496" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="1042" y="116" font-size="15" font-weight="700" fill="#0F766E" text-anchor="middle" class="sans">第三层 · 完整性与页级校验</text>
+  <text x="1042" y="135" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">Decode 侧最后一道数据面防线</text>
+
+  <rect x="930" y="160" width="224" height="162" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="1042" y="184" font-size="13.5" font-weight="700" fill="#0F766E" text-anchor="middle" class="sans">Adler-32 传输完整性校验</text>
+  <text x="1042" y="206" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="mono">adler32_checksum.cuh</text>
+  <text x="1042" y="226" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="mono">--disaggregation-enable-</text>
+  <text x="1042" y="242" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="mono">kv-checksum + --kv-canary</text>
+  <text x="1042" y="264" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">校验交接内容未被损坏/截断</text>
+  <text x="1042" y="284" font-size="11.5" font-weight="400" fill="#B45309" text-anchor="middle" class="sans">注：截至 10-26 未覆盖全部架构</text>
+  <text x="1042" y="302" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle" class="mono">PR #39500 [E-08]</text>
+
+  <rect x="930" y="352" width="224" height="210" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="1042" y="378" font-size="13.5" font-weight="700" fill="#0F766E" text-anchor="middle" class="sans">页级所有权 Tag 校验</text>
+  <text x="1042" y="402" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">1. 物理页重分配即写入 Tag</text>
+  <text x="1042" y="424" font-size="12" font-weight="400" fill="#0F172A" text-anchor="middle" class="sans">2. Attention 读前核对期望 Tag</text>
+  <text x="1042" y="446" font-size="12" font-weight="700" fill="#B45309" text-anchor="middle" class="sans">3. Tag 失配立即中止解码</text>
+  <text x="1042" y="476" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">GLM 5.2 原型开销 &lt; 1%</text>
+  <text x="1042" y="496" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">（正推进全 Attention 架构</text>
+  <text x="1042" y="514" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">通用化落地）[E-09]</text>
+
+  <!-- ==================== 跨层连线 ==================== -->
+  <!-- Router -> 第一层 -->
+  <line x1="222" y1="215" x2="290" y2="215" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#f3-arr-blue)"/>
+  <!-- 第一层内部：拦截虚线 -->
+  <line x1="415" y1="308" x2="415" y2="336" stroke="#B45309" stroke-width="1.75" stroke-dasharray="4 3" marker-end="url(#f3-arr-amber)"/>
+  <!-- 第一层 -> 第二层 -->
+  <line x1="540" y1="225" x2="610" y2="225" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#f3-arr-blue)"/>
+  <!-- 第一层止血 -> 第二层延迟释放 -->
+  <path d="M540,505 H574 V385 H610" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#f3-arr)"/>
+  <!-- 第二层 -> 第三层 -->
+  <line x1="860" y1="225" x2="930" y2="225" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#f3-arr-blue)"/>
+  <path d="M860,385 H892 V455 H930" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#f3-arr)"/>
+</svg>

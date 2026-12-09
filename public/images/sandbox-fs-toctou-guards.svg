@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 540" width="980" height="540" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">叶子节点打开与四道 TOCTOU、硬链接及 FD 泄露防线</title>
+  <desc id="fig2-desc">展示父目录 OwnedFd 到安全文件句柄之间的四道防线：open_writable 防 FIFO 挂起与防截断、reject_multiple_links 拒绝多硬链接、verify_output_path 比对 (st_dev, st_ino) 防替换，以及 inherited_output 与 macOS output_path 边界控制。</desc>
+  <defs>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="980" height="540" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="32" y="36" font-size="20" font-weight="700" fill="#0F172A" class="sans">叶子节点安全打开：四道 TOCTOU、硬链接与描述符防线</text>
+  <text x="32" y="60" font-size="12" fill="#475569" class="sans">拿到干净的父目录 OwnedFd 只是上半场；叶子文件仍面临 FIFO 阻塞、多硬链接覆写、路径替换竞态与继承 FD 泄露四类威胁</text>
+
+  <!-- Top Row: Main Leaf Open Pipeline -->
+  <rect x="32" y="84" width="916" height="248" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="52" y="110" font-size="13" font-weight="700" fill="#1E293B" class="sans">主链路：open_writable / open_file_sync 三重门禁</text>
+
+  <!-- Main Flow Arrows (drawn after container background so they stay visible) -->
+  <line x1="232" y1="168" x2="276" y2="168" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrow-primary)"/>
+  <line x1="484" y1="168" x2="528" y2="168" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrow-primary)"/>
+  <line x1="736" y1="168" x2="780" y2="168" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-pass)"/>
+
+  <!-- Card 1 -->
+  <rect x="52" y="128" width="180" height="184" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="142" y="156" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">1. 叶子打开标志</text>
+  <text x="142" y="178" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">open_writable()</text>
+  <text x="142" y="204" text-anchor="middle" font-size="11" fill="#475569" class="mono">WRONLY | CREATE</text>
+  <text x="142" y="224" text-anchor="middle" font-size="11" fill="#475569" class="mono">NOFOLLOW | CLOEXEC</text>
+  <text x="142" y="244" text-anchor="middle" font-size="11" fill="#475569" class="mono">NOCTTY | NONBLOCK</text>
+  <text x="142" y="272" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">防无读端 FIFO 永久挂起</text>
+  <text x="142" y="292" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">不带 O_TRUNC 防误截断</text>
+
+  <!-- Card 2 -->
+  <rect x="280" y="128" width="204" height="184" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5"/>
+  <text x="382" y="156" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">2. 硬链接数量校验</text>
+  <text x="382" y="178" text-anchor="middle" font-size="11" fill="#B45309" class="mono">reject_multiple_links()</text>
+  <text x="382" y="208" text-anchor="middle" font-size="11" fill="#475569" class="mono">metadata()?.nlink() > 1</text>
+  <text x="382" y="236" text-anchor="middle" font-size="11" fill="#475569" class="sans">阻断沙箱内预先创建硬链接</text>
+  <text x="382" y="256" text-anchor="middle" font-size="11" fill="#475569" class="sans">指向受保护文件并借写入覆写</text>
+  <text x="382" y="284" text-anchor="middle" font-size="11" fill="#B45309" class="sans">代价：误伤硬链接构建缓存</text>
+
+  <!-- Card 3 -->
+  <rect x="532" y="128" width="204" height="184" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="634" y="156" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">3. 节点身份二次核验</text>
+  <text x="634" y="178" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">verify_output_path()</text>
+  <text x="634" y="208" text-anchor="middle" font-size="11" fill="#475569" class="mono">statat(dir, leaf, NOFOLLOW)</text>
+  <text x="634" y="228" text-anchor="middle" font-size="11" fill="#475569" class="mono">vs fstat(file)</text>
+  <text x="634" y="256" text-anchor="middle" font-size="11" fill="#475569" class="sans">严格比对 (st_dev, st_ino)</text>
+  <text x="634" y="284" text-anchor="middle" font-size="11" fill="#4338CA" class="sans">发现并发替换即报错中止</text>
+
+  <!-- Card 4 -->
+  <rect x="784" y="128" width="144" height="184" rx="6" fill="#ECFDF5" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="856" y="160" text-anchor="middle" font-size="14" font-weight="700" fill="#065F46" class="sans">4. 放行安全句柄</text>
+  <text x="856" y="184" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">std::fs::File</text>
+  <text x="856" y="216" text-anchor="middle" font-size="11" fill="#475569" class="sans">只读分支由</text>
+  <text x="856" y="236" text-anchor="middle" font-size="11" fill="#475569" class="mono">open_file_sync()</text>
+  <text x="856" y="256" text-anchor="middle" font-size="11" fill="#475569" class="sans">额外拒绝非普通文件</text>
+  <text x="856" y="280" text-anchor="middle" font-size="11" fill="#065F46" class="sans">可跨进程安全传递</text>
+
+  <!-- Bottom Row: Special Path Guards -->
+  <rect x="32" y="352" width="444" height="160" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+  <text x="52" y="380" font-size="14" font-weight="700" fill="#92400E" class="sans">特殊分支 A：继承描述符边界 (inherited_output)</text>
+  <text x="52" y="406" font-size="12" fill="#475569" class="mono">路径：/dev/stdout, /dev/stderr, /dev/fd/&lt;n&gt;, /proc/self/fd/&lt;n&gt;</text>
+  <text x="52" y="432" font-size="12" fill="#0F172A" class="sans">1. fcntl(fd, F_GETFD) 检查：若已设 FD_CLOEXEC 则拒绝继承</text>
+  <text x="52" y="456" font-size="12" fill="#0F172A" class="sans">2. fcntl(F_DUPFD_CLOEXEC) 复制句柄，防止后续 exec 泄露</text>
+  <text x="52" y="480" font-size="12" fill="#0F172A" class="sans">3. F_GETFL 校验访问模式必须包含 OFlags::WRONLY 或 RDWR</text>
+
+  <rect x="504" y="352" width="444" height="160" rx="8" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="524" y="380" font-size="14" font-weight="700" fill="#1E1B4B" class="sans">特殊分支 B：macOS 根链接受控展开 (output_path)</text>
+  <text x="524" y="406" font-size="12" fill="#475569" class="mono">仅匹配首段：/tmp, /var, /etc -> /private/{tmp,var,etc}</text>
+  <text x="524" y="432" font-size="12" fill="#0F172A" class="sans">• 为何不用 canonicalize()：整条规范化会提前跟随攻击者尾段</text>
+  <text x="524" y="456" font-size="12" fill="#0F172A" class="sans">• 仅替换 macOS 系统级固定根软链，保留后续路径原样</text>
+  <text x="524" y="480" font-size="12" fill="#0F172A" class="sans">• 其余后缀继续交由 parent() 逐跳 NOFOLLOW 严格遍历</text>
+</svg>

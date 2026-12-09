@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" width="1120" height="560" role="img" aria-labelledby="codex-rollout-budget-reminder-ack-title codex-rollout-budget-reminder-ack-desc" id="codex-rollout-budget-reminder-ack-root">
+  <title id="codex-rollout-budget-reminder-ack-title">阈值提醒的按线程投递与插入后确认</title>
+  <desc id="codex-rollout-budget-reminder-ack-desc">展示 pending_reminder 如何按 ThreadId 查询 ThreadBudgetDelivery 的 window_id 与 reminder_index，提醒先写入 history，随后才执行 mark_reminder_delivered，因此插入前取消时不会确认投递，下一轮仍可重试。</desc>
+  <defs>
+    <style>
+      #codex-rollout-budget-reminder-ack-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #codex-rollout-budget-reminder-ack-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="crbr-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="crbr-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <marker id="crbr-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1118" height="558" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="560" y="40" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">阈值提醒的按线程投递与插入后确认</text>
+
+  <!-- 重试回路先画，位于节点后方；起点在 history 插入节点，而非确认节点 -->
+  <path d="M 740 128 V 100 Q 740 92 732 92 H 144 Q 136 92 136 100 V 128" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#crbr-arrow-muted)"/>
+
+  <!-- 主链路箭头 -->
+  <path d="M 248 192 H 296" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbr-arrow-ink)"/>
+  <path d="M 568 192 H 616" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbr-arrow-ink)"/>
+  <path d="M 864 192 H 912" fill="none" stroke="#B45309" stroke-width="2" marker-end="url(#crbr-arrow-accent)"/>
+
+  <!-- 轮询入口 -->
+  <rect x="24" y="128" width="224" height="128" rx="8" fill="#ffffff"/>
+  <rect x="24" y="128" width="224" height="128" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="136" y="156" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">pending_reminder()</text>
+  <text x="136" y="182" text-anchor="middle" font-size="12" fill="#334155" class="sans">按 thread_id 查询</text>
+  <text x="136" y="206" text-anchor="middle" font-size="11" fill="#334155" class="mono">deliveries</text>
+  <text x="136" y="232" text-anchor="middle" font-size="12" fill="#64748b" class="sans">跨阈值才产生提醒</text>
+
+  <!-- 投递记录 -->
+  <rect x="296" y="128" width="272" height="128" rx="8" fill="#F8FAFC"/>
+  <rect x="296" y="128" width="272" height="128" rx="8" fill="#F8FAFC" stroke="#334155" stroke-width="1.5"/>
+  <text x="432" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="mono">ThreadBudgetDelivery</text>
+  <text x="432" y="180" text-anchor="middle" font-size="11" fill="#334155" class="mono">window_id</text>
+  <text x="432" y="202" text-anchor="middle" font-size="11" fill="#334155" class="mono">reminder_index</text>
+  <text x="432" y="224" text-anchor="middle" font-size="12" fill="#334155" class="sans">以 ThreadId 为键</text>
+  <text x="432" y="246" text-anchor="middle" font-size="12" fill="#64748b" class="sans">每线程独立进度</text>
+
+  <!-- history 插入 -->
+  <rect x="616" y="128" width="248" height="128" rx="8" fill="#ffffff"/>
+  <rect x="616" y="128" width="248" height="128" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="740" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="sans">history 插入提醒项</text>
+  <text x="740" y="182" text-anchor="middle" font-size="12" fill="#334155" class="sans">先写入会话历史</text>
+  <text x="740" y="206" text-anchor="middle" font-size="12" fill="#334155" class="sans">插入前可能被取消</text>
+  <text x="740" y="232" text-anchor="middle" font-size="12" fill="#64748b" class="sans">确认必须晚于这一步</text>
+
+  <!-- 确认投递 -->
+  <rect x="912" y="128" width="184" height="128" rx="8" fill="rgba(180,83,9,0.08)"/>
+  <rect x="912" y="128" width="184" height="128" rx="8" fill="rgba(180,83,9,0.08)" stroke="#B45309" stroke-width="2"/>
+  <text x="1004" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="mono">mark_reminder_</text>
+  <text x="1004" y="178" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="mono">delivered()</text>
+  <text x="1004" y="202" text-anchor="middle" font-size="12" fill="#334155" class="sans">写入投递记录</text>
+  <text x="1004" y="224" text-anchor="middle" font-size="12" fill="#334155" class="sans">此后不再重复</text>
+  <text x="1004" y="246" text-anchor="middle" font-size="11" fill="#64748b" class="sans">仅在插入成功后</text>
+
+  <!-- 重试标签 -->
+  <rect x="492" y="60" width="136" height="18" rx="2" fill="#F8FAFC"/>
+  <text x="560" y="73" text-anchor="middle" font-size="11" fill="#334155" class="sans">插入前取消则重试</text>
+
+  <!-- 两种结果对照 -->
+  <rect x="24" y="320" width="1072" height="208" rx="8" fill="#ffffff"/>
+  <rect x="24" y="320" width="1072" height="208" rx="8" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="48" y="352" font-size="14" font-weight="700" fill="#0f172a" class="sans">确认顺序决定取消是否可重试</text>
+
+  <rect x="48" y="372" width="496" height="136" rx="6" fill="#F8FAFC"/>
+  <rect x="48" y="372" width="496" height="136" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="72" y="400" font-size="13" font-weight="700" fill="#0f172a" class="sans">插入成功</text>
+  <text x="72" y="426" font-size="12" fill="#334155" class="sans">history 已包含提醒项</text>
+  <text x="72" y="450" font-size="12" fill="#334155" class="sans">才执行 mark_reminder_delivered()</text>
+  <text x="72" y="476" font-size="12" fill="#334155" class="sans">同一窗口与序号不再重复</text>
+  <text x="72" y="498" font-size="11" fill="#64748b" class="sans">投递确认达成</text>
+
+  <rect x="560" y="372" width="512" height="136" rx="6" fill="#F8FAFC"/>
+  <rect x="560" y="372" width="512" height="136" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="584" y="400" font-size="13" font-weight="700" fill="#0f172a" class="sans">插入前取消</text>
+  <text x="584" y="426" font-size="12" fill="#334155" class="sans">history 未包含提醒项</text>
+  <text x="584" y="450" font-size="12" fill="#334155" class="sans">不执行 mark_reminder_delivered()</text>
+  <text x="584" y="476" font-size="12" fill="#334155" class="sans">下一轮 pending_reminder() 仍返回</text>
+  <text x="584" y="498" font-size="12" fill="#64748b" class="sans">同一条提醒，因而可重试</text>
+</svg>

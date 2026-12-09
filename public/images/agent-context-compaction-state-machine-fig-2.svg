@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">图 2 · 触发阈值与 Token 计数防线：Pi 失效重算 vs OpenHands 三路触发</title>
+  <desc id="fig2-desc">对比 Pi 在 context_edit 或 compaction 后使旧 usage 失效并重算的路径，与 OpenHands 合并 tools 和 security_risk 后评估三路触发器的状态流。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="878" height="418" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="28" y="34" font-size="18" font-weight="700" fill="#0F172A" class="sans">触发阈值与 Token 真实计数：拒绝陈旧 usage 与隐藏开销漏算</text>
+
+  <!-- 路线 A: Pi 失效重算路径 -->
+  <rect x="24" y="52" width="832" height="158" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="40" y="76" font-size="14" font-weight="600" fill="#1D4ED8" class="sans">Pi (compaction.ts)：投影后旧 usage 失效判定与单阈值触发</text>
+
+  <rect x="40" y="94" width="216" height="62" rx="5" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="148" y="118" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F172A" class="mono">estimateProjectedContextTokens</text>
+  <text x="148" y="138" text-anchor="middle" font-size="11" fill="#475569" class="sans">定位最后一条 usage 索引</text>
+
+  <path d="M 256 125 L 278 125" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+
+  <rect x="282" y="90" width="186" height="70" rx="5" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="375" y="114" text-anchor="middle" font-size="12.5" font-weight="600" fill="#B45309" class="sans">是否存在后续修改事件？</text>
+  <text x="375" y="134" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">usageEntryIndex &gt; latest</text>
+  <text x="375" y="150" text-anchor="middle" font-size="11" fill="#475569" class="mono">(context_edit | compaction)</text>
+
+  <!-- 是: 沿用 usage; 否: 重算 -->
+  <path d="M 468 110 L 526 110" fill="none" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+  <rect x="474" y="94" width="46" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="497" y="107" text-anchor="middle" font-size="11" font-weight="600" fill="#0F766E" class="sans">未失效</text>
+
+  <rect x="530" y="88" width="132" height="44" rx="5" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="596" y="114" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">直接返回 estimate</text>
+
+  <path d="M 468 146 L 526 146" fill="none" stroke="#B45309" stroke-width="1.6" marker-end="url(#arrow-alert)"/>
+  <rect x="474" y="130" width="46" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="497" y="143" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="sans">已失效</text>
+
+  <rect x="530" y="140" width="132" height="54" rx="5" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="596" y="162" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">丢弃 usage 全量重算</text>
+  <text x="596" y="180" text-anchor="middle" font-size="11" fill="#475569" class="mono">system + non-system</text>
+
+  <path d="M 660 110 L 682 110 L 682 128 L 696 128" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+  <path d="M 660 166 L 682 166 L 682 142 L 696 142" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+
+  <rect x="700" y="96" width="140" height="72" rx="5" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="770" y="120" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="mono">shouldCompact</text>
+  <text x="770" y="139" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">tokens &gt; window</text>
+  <text x="770" y="155" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">- reserveTokens</text>
+
+  <!-- 路线 B: OpenHands 三路触发器 -->
+  <rect x="24" y="226" width="832" height="170" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="40" y="250" font-size="14" font-weight="600" fill="#4338CA" class="sans">OpenHands (llm_summarizing_condenser.py)：全量计数与三路触发仲裁</text>
+
+  <!-- 真实计数入口 -->
+  <rect x="40" y="270" width="212" height="108" rx="5" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="146" y="294" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="mono">get_total_token_count</text>
+  <text x="146" y="316" text-anchor="middle" font-size="12" fill="#475569" class="sans">1. events_to_messages</text>
+  <text x="146" y="336" text-anchor="middle" font-size="12" fill="#1D4ED8" class="sans">2. 计入 SystemPrompt.tools</text>
+  <text x="146" y="356" text-anchor="middle" font-size="12" fill="#1D4ED8" class="sans">3. 计入 security_risk_prediction</text>
+
+  <!-- 分发到三路 -->
+  <path d="M 252 324 L 282 324" fill="none" stroke="#1D4ED8" stroke-width="1.6"/>
+  <path d="M 282 286 L 282 362" fill="none" stroke="#1D4ED8" stroke-width="1.6"/>
+  <path d="M 282 286 L 306 286" fill="none" stroke="#1D4ED8" stroke-width="1.6" marker-end="url(#arrow-primary)"/>
+  <path d="M 282 324 L 306 324" fill="none" stroke="#1D4ED8" stroke-width="1.6" marker-end="url(#arrow-primary)"/>
+  <path d="M 282 362 L 306 362" fill="none" stroke="#1D4ED8" stroke-width="1.6" marker-end="url(#arrow-primary)"/>
+
+  <!-- Reason 1 -->
+  <rect x="310" y="266" width="352" height="36" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="322" y="289" font-size="12" font-weight="600" fill="#B45309" class="mono">Reason.REQUEST</text>
+  <text x="444" y="289" font-size="11" fill="#0F172A" class="sans">外部/Agent 显式请求压缩（HARD）</text>
+
+  <!-- Reason 2 -->
+  <rect x="310" y="308" width="352" height="36" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="322" y="331" font-size="12" font-weight="600" fill="#B45309" class="mono">Reason.TOKENS</text>
+  <text x="438" y="331" font-size="11" fill="#0F172A" class="mono">&gt; min(max_tokens, effective_max)</text>
+
+  <!-- Reason 3 -->
+  <rect x="310" y="350" width="352" height="36" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="322" y="373" font-size="12" font-weight="600" fill="#0F766E" class="mono">Reason.EVENTS</text>
+  <text x="438" y="373" font-size="11" fill="#0F172A" class="mono">len(view) &gt; max_size (240, SOFT)</text>
+
+  <!-- 汇入严格度仲裁 -->
+  <path d="M 662 284 L 682 284 L 682 324 L 696 324" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+  <path d="M 662 326 L 696 326" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+  <path d="M 662 368 L 682 368 L 682 328 L 696 328" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+
+  <rect x="700" y="276" width="140" height="96" rx="5" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="770" y="302" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">多路严格度取交</text>
+  <text x="770" y="324" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">min(suffix_to_keep)</text>
+  <text x="770" y="344" text-anchor="middle" font-size="11" fill="#475569" class="sans">同时满足最严约束</text>
+  <text x="770" y="360" text-anchor="middle" font-size="11" fill="#475569" class="sans">区分 HARD / SOFT</text>
+</svg>

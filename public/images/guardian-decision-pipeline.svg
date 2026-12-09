@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" role="img" aria-labelledby="guardian-decision-pipeline-title guardian-decision-pipeline-desc" id="guardian-decision-pipeline-root">
+  <title id="guardian-decision-pipeline-title">Guardian 异步审批调度与 Fail-Closed 裁决管线</title>
+  <desc id="guardian-decision-pipeline-desc">展示主线程将 7 类 GuardianApprovalRequest 与预先绑定的 ToolBlockingTimingGuard 计时句柄交由独立线程 spawn_approval_decision 执行，通过 cancel_when_either 联动外部取消与历史重置，并以 Option&lt;ReviewDecision&gt; 实现 None 回退人类审批的 Fail-Closed 闭环。</desc>
+  <defs>
+    <style>
+      #guardian-decision-pipeline-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #guardian-decision-pipeline-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="gdp-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="gdp-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="gdp-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="gdp-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  <!-- 画布底板 -->
+  <rect x="0" y="0" width="960" height="500" fill="#ffffff"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">Guardian 异步审批调度与 Fail-Closed 裁决管线</text>
+
+  <!-- 区域容器（先绘制） -->
+  <rect x="24" y="64" width="212" height="348" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="36" y="72" width="144" height="20" rx="4" fill="#ffffff"/>
+  <text x="108" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">主线程 Turn 调度边界</text>
+
+  <rect x="268" y="64" width="372" height="348" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="280" y="72" width="248" height="20" rx="4" fill="#ffffff"/>
+  <text x="404" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="mono">codex-approval-review 独立工作线程</text>
+
+  <rect x="668" y="64" width="268" height="348" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="680" y="72" width="140" height="20" rx="4" fill="#ffffff"/>
+  <text x="750" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">Fail-Closed 裁决出口</text>
+
+  <!-- ==================== 连线层（先于节点绘制） ==================== -->
+  <!-- 1. Node 1 -> Node 3 -->
+  <path d="M 220 160 L 276 160" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#gdp-arrow-link)"/>
+  <rect x="224" y="132" width="56" height="18" rx="4" fill="#ffffff"/>
+  <text x="252" y="145" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">派发请求</text>
+
+  <!-- 2. Node 2 -> Node 4 -->
+  <path d="M 220 332 L 280 332" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#gdp-arrow-ink)"/>
+  <rect x="224" y="304" width="52" height="18" rx="4" fill="#ffffff"/>
+  <text x="250" y="317" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">绑定取消</text>
+
+  <!-- 3. Node 3 -> Node 5 -->
+  <path d="M 440 160 L 464 160 Q 472 160 472 168 L 472 208 Q 472 216 480 216 L 504 216" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#gdp-arrow-link)"/>
+  <rect x="444" y="132" width="56" height="18" rx="4" fill="#ffffff"/>
+  <text x="472" y="145" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">异步执行</text>
+
+  <!-- 4. Node 4 -> Node 5 -->
+  <path d="M 440 332 L 464 332 Q 472 332 472 324 L 472 268 Q 472 260 480 260 L 504 260" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#gdp-arrow-red)"/>
+  <rect x="444" y="340" width="56" height="18" rx="4" fill="#ffffff"/>
+  <text x="472" y="353" text-anchor="middle" font-size="11" font-weight="600" fill="#dc2626" class="sans">抢占中止</text>
+
+  <!-- 5. Node 5 -> Node 6 (Some) -->
+  <path d="M 624 216 L 648 216 Q 656 216 656 208 L 656 168 Q 656 160 664 160 L 684 160" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#gdp-arrow-ink)"/>
+  <rect x="632" y="132" width="48" height="18" rx="4" fill="#ffffff"/>
+  <text x="656" y="145" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a" class="mono">Some</text>
+
+  <!-- 6. Node 5 -> Node 7 (None) -->
+  <path d="M 624 260 L 648 260 Q 656 260 656 268 L 656 324 Q 656 332 664 332 L 684 332" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#gdp-arrow-accent)"/>
+  <rect x="632" y="340" width="48" height="18" rx="4" fill="#ffffff"/>
+  <text x="656" y="353" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="mono">None</text>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Node 1: GuardianApprovalRequest -->
+  <rect x="40" y="108" width="180" height="116" rx="8" fill="#ffffff"/>
+  <rect x="40" y="108" width="180" height="116" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="130" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">GuardianApproval</text>
+  <text x="130" y="156" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">Request</text>
+  <text x="130" y="180" text-anchor="middle" font-size="12" fill="#334155" class="sans">7 类审批请求载体</text>
+  <text x="130" y="200" text-anchor="middle" font-size="11" fill="#64748b" class="mono">Exec / Patch / MCP / Net</text>
+
+  <!-- Node 2: ToolBlockingTimingGuard -->
+  <rect x="40" y="268" width="180" height="124" rx="8" fill="#ffffff"/>
+  <rect x="40" y="268" width="180" height="124" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="130" y="296" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">计时隔离与前置句柄</text>
+  <text x="130" y="320" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">start_review_for_turn</text>
+  <text x="130" y="340" text-anchor="middle" font-size="11" fill="#334155" class="mono">ToolBlockingTimingGuard</text>
+  <text x="130" y="364" text-anchor="middle" font-size="12" fill="#334155" class="sans">调度前绑定，防阻塞归因污染</text>
+
+  <!-- Node 3: spawn_approval_decision -->
+  <rect x="280" y="108" width="160" height="116" rx="8" fill="#ffffff"/>
+  <rect x="280" y="108" width="160" height="116" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="360" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">spawn_approval_</text>
+  <text x="360" y="156" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">decision</text>
+  <text x="360" y="180" text-anchor="middle" font-size="12" fill="#334155" class="sans">独立栈大小隔离线程</text>
+  <text x="360" y="200" text-anchor="middle" font-size="11" fill="#64748b" class="mono">oneshot::Receiver</text>
+
+  <!-- Node 4: cancel_when_either -->
+  <rect x="280" y="268" width="160" height="124" rx="8" fill="#ffffff"/>
+  <rect x="280" y="268" width="160" height="124" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="360" y="296" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">cancel_when_either</text>
+  <text x="360" y="320" text-anchor="middle" font-size="11" fill="#334155" class="mono">external_cancel</text>
+  <text x="360" y="340" text-anchor="middle" font-size="11" fill="#334155" class="mono">+ history_reset</text>
+  <text x="360" y="364" text-anchor="middle" font-size="12" fill="#dc2626" class="sans">历史重置即刻中止陈旧审批</text>
+
+  <!-- Node 5: decide_approval (Focal) -->
+  <rect x="504" y="180" width="120" height="116" rx="8" fill="#ffffff"/>
+  <rect x="504" y="180" width="120" height="116" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="564" y="212" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">decide_</text>
+  <text x="564" y="232" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">approval</text>
+  <text x="564" y="256" text-anchor="middle" font-size="12" fill="#334155" class="sans">核心审查裁决</text>
+  <text x="564" y="276" text-anchor="middle" font-size="11" fill="#d9531e" class="mono">_cancel_on_drop</text>
+
+  <!-- Node 6: Some(ReviewDecision) -->
+  <rect x="684" y="108" width="236" height="108" rx="8" fill="#ffffff"/>
+  <rect x="684" y="108" width="236" height="108" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="802" y="138" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">Some(ReviewDecision)</text>
+  <text x="802" y="164" text-anchor="middle" font-size="12" fill="#334155" class="sans">返回显式放行或拒绝裁决</text>
+  <text x="802" y="188" text-anchor="middle" font-size="11" fill="#64748b" class="sans">受限于前置 is_current 校验</text>
+
+  <!-- Node 7: None -> Human Flow -->
+  <rect x="684" y="268" width="236" height="124" rx="8" fill="#ffffff"/>
+  <rect x="684" y="268" width="236" height="124" rx="8" fill="rgba(217,83,30,0.05)" stroke="#d9531e" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="802" y="298" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">None 回退人类审批流</text>
+  <text x="802" y="324" text-anchor="middle" font-size="12" fill="#334155" class="sans">超时 / 取消 / 异常 / 无贡献者</text>
+  <text x="802" y="348" text-anchor="middle" font-size="11" fill="#d9531e" class="sans">Fail-Closed 不变量：绝不隐式放行</text>
+  <text x="802" y="368" text-anchor="middle" font-size="11" fill="#64748b" class="mono">existing user approval flow</text>
+
+  <!-- ==================== 底部图例条 ==================== -->
+  <line x1="24" y1="436" x2="936" y2="436" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="24" y="464" font-size="11" font-weight="700" fill="#334155" class="mono">LEGEND</text>
+
+  <rect x="108" y="452" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="132" y="464" font-size="12" fill="#334155" class="sans">核心审查焦点</text>
+
+  <rect x="244" y="452" width="16" height="16" rx="4" fill="rgba(217,83,30,0.05)" stroke="#d9531e" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="268" y="464" font-size="12" fill="#334155" class="sans">Fail-Closed 安全边界</text>
+
+  <line x1="428" y1="460" x2="460" y2="460" stroke="#0284c7" stroke-width="2"/>
+  <text x="468" y="464" font-size="12" fill="#334155" class="sans">异步调度与任务派发</text>
+
+  <line x1="628" y1="460" x2="660" y2="460" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4"/>
+  <text x="668" y="464" font-size="12" fill="#334155" class="sans">取消与历史重置抢占</text>
+</svg>

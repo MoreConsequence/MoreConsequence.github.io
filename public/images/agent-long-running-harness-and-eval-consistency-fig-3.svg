@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 400" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">Pi Evals 配对一致性门禁与幸存者偏差拦截</title>
+  <desc id="fig3-desc">展示 resolvePair 如何校验对照组与实验组是否均达到 outcome === scored，将合格样本送入 eligiblePairs 与五类诊断旗标分析，并将单侧缺失或报错样本隔离至 blockedPairs。</desc>
+  <defs>
+    <marker id="arr3-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr3-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr3-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 1. 不透明画框底板 -->
+  <rect x="1" y="1" width="918" height="398" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 2. 左列：预期配对输入 -->
+  <rect x="24" y="34" width="224" height="332" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="136" y="64" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="sans">配对样本组 (PairGroup)</text>
+  <text x="136" y="84" text-anchor="middle" font-size="11" fill="#475569" class="mono">evalSet / caseId / runNumber</text>
+
+  <rect x="42" y="106" width="188" height="96" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="136" y="132" text-anchor="middle" font-size="14" font-weight="600" fill="#1D4ED8" class="sans">对照组 (Control)</text>
+  <text x="136" y="156" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">scored | errored</text>
+  <text x="136" y="176" text-anchor="middle" font-size="11" fill="#475569" class="mono">unscored | skipped</text>
+
+  <rect x="42" y="226" width="188" height="96" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="136" y="252" text-anchor="middle" font-size="14" font-weight="600" fill="#4338CA" class="sans">实验组 (Treatment)</text>
+  <text x="136" y="276" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">scored | errored</text>
+  <text x="136" y="296" text-anchor="middle" font-size="11" fill="#475569" class="mono">unscored | skipped</text>
+
+  <!-- 3. 中列：resolvePair 门禁 -->
+  <rect x="296" y="96" width="256" height="208" rx="8" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.75"/>
+  <text x="424" y="128" text-anchor="middle" font-size="15.5" font-weight="600" fill="#0F172A" class="mono">resolvePair(group)</text>
+  <text x="424" y="150" text-anchor="middle" font-size="12" fill="#475569" class="sans">双侧对称性硬门禁（缺一不可）</text>
+
+  <rect x="316" y="168" width="216" height="34" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="424" y="189" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">1. expected === 1</text>
+
+  <rect x="316" y="210" width="216" height="34" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="424" y="231" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">2. observed.length === 1</text>
+
+  <rect x="316" y="252" width="216" height="34" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="424" y="273" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">3. outcome === "scored"</text>
+
+  <!-- 输入 -> 门禁 连线 -->
+  <path d="M 230 154 L 266 154 L 266 185 L 296 185" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr3-slate)"/>
+  <path d="M 230 274 L 266 274 L 266 230 L 296 230" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr3-slate)"/>
+
+  <!-- 4. 右列上：eligiblePairs -->
+  <rect x="616" y="34" width="280" height="176" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="756" y="62" text-anchor="middle" font-size="15" font-weight="600" fill="#0F766E" class="mono">eligiblePairs (合格配对)</text>
+  <text x="756" y="84" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">双侧均 scored，计算公平均值差：</text>
+  <text x="756" y="106" text-anchor="middle" font-size="11" fill="#475569" class="mono">lift · tokens · toolCalls · ms</text>
+
+  <rect x="630" y="122" width="252" height="72" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>
+  <text x="756" y="144" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">5 类自动诊断旗标 (comparisonFlags)</text>
+  <text x="756" y="164" text-anchor="middle" font-size="11" fill="#475569" class="mono">no-lift · negative-delta · flaky</text>
+  <text x="756" y="182" text-anchor="middle" font-size="11" fill="#475569" class="mono">control/treatment-saturated</text>
+
+  <!-- 5. 右列下：blockedPairs -->
+  <rect x="616" y="232" width="280" height="134" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="756" y="260" text-anchor="middle" font-size="15" font-weight="600" fill="#B45309" class="mono">blockedPairs (隔离拦截)</text>
+  <text x="756" y="284" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">任一侧缺失、重复或未评分即打入</text>
+  <text x="756" y="306" text-anchor="middle" font-size="11.5" fill="#475569" class="mono">reasons: ["treatment: errored"]</text>
+  <text x="756" y="332" text-anchor="middle" font-size="12" font-weight="600" fill="#B45309" class="sans">拦截单侧失败静默丢弃导致的幸存者偏差</text>
+
+  <!-- 门禁 -> 输出 连线 -->
+  <path d="M 552 165 L 584 165 L 584 122 L 616 122" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arr3-teal)"/>
+  <rect x="556" y="132" width="56" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="584" y="147" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">全部满足</text>
+
+  <path d="M 552 245 L 584 245 L 584 298 L 616 298" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr3-amber)"/>
+  <rect x="556" y="260" width="56" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="584" y="275" text-anchor="middle" font-size="11" fill="#B45309" class="sans">任一失败</text>
+</svg>

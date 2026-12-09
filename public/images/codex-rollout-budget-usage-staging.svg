@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" width="1120" height="560" role="img" aria-labelledby="codex-rollout-budget-usage-staging-title codex-rollout-budget-usage-staging-desc" id="codex-rollout-budget-usage-staging-root">
+  <title id="codex-rollout-budget-usage-staging-title">用量折算、暂存校验与限额触发</title>
+  <desc id="codex-rollout-budget-usage-staging-desc">展示 record_usage 如何在 codex_rollout_budget_units 与采样、预填充 token 加权折算之间选择 provider_units，再用两次 checked_add 暂存，溢出时走 reject_overflow，提交后用 enforce_posted_limit 比较 limit_budget.next_up 并触发 stop_new_work。</desc>
+  <defs>
+    <style>
+      #codex-rollout-budget-usage-staging-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #codex-rollout-budget-usage-staging-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="crbu-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="crbu-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1118" height="558" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="560" y="40" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">用量折算、暂存校验与限额触发</text>
+
+  <!-- 连线先于节点绘制 -->
+  <path d="M 280 144 H 292 Q 300 144 300 152 V 192 Q 300 200 308 200 H 320" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbu-arrow-ink)"/>
+  <path d="M 280 300 H 292 Q 300 300 300 292 V 256 Q 300 248 308 248 H 320" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbu-arrow-ink)"/>
+  <path d="M 472 232 H 520" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbu-arrow-ink)"/>
+  <path d="M 760 152 H 800" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbu-arrow-ink)"/>
+  <path d="M 640 288 V 368" fill="none" stroke="#B45309" stroke-width="2" marker-end="url(#crbu-arrow-accent)"/>
+  <path d="M 940 216 V 264" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#crbu-arrow-ink)"/>
+
+  <!-- 用量来源 A -->
+  <rect x="24" y="96" width="256" height="96" rx="8" fill="#ffffff"/>
+  <rect x="24" y="96" width="256" height="96" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="152" y="124" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" class="mono">codex_rollout_budget_units</text>
+  <text x="152" y="148" text-anchor="middle" font-size="12" fill="#334155" class="sans">优先采用</text>
+  <text x="152" y="170" text-anchor="middle" font-size="12" fill="#64748b" class="sans">必须有限且非负</text>
+
+  <!-- 用量来源 B -->
+  <rect x="24" y="224" width="256" height="152" rx="8" fill="#ffffff"/>
+  <rect x="24" y="224" width="256" height="152" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="152" y="252" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="sans">token 加权折算</text>
+  <text x="152" y="276" text-anchor="middle" font-size="11" fill="#334155" class="mono">output_tokens.max(0)</text>
+  <text x="152" y="296" text-anchor="middle" font-size="11" fill="#334155" class="mono">× sampling_token_weight</text>
+  <text x="152" y="316" text-anchor="middle" font-size="11" fill="#334155" class="mono">+ non_cached_input()</text>
+  <text x="152" y="336" text-anchor="middle" font-size="11" fill="#334155" class="mono">× prefill_token_weight</text>
+  <text x="152" y="358" text-anchor="middle" font-size="11" fill="#64748b" class="sans">仅在优先字段不可用时回退</text>
+
+  <!-- provider_units -->
+  <rect x="320" y="168" width="152" height="128" rx="8" fill="#F8FAFC"/>
+  <rect x="320" y="168" width="152" height="128" rx="8" fill="#F8FAFC" stroke="#334155" stroke-width="1.5"/>
+  <text x="396" y="196" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a" class="mono">provider_units</text>
+  <text x="396" y="220" text-anchor="middle" font-size="12" fill="#334155" class="sans">二选一</text>
+  <text x="396" y="242" text-anchor="middle" font-size="12" fill="#334155" class="sans">有限且非负</text>
+  <text x="396" y="264" text-anchor="middle" font-size="12" fill="#334155" class="sans">才可作为来源</text>
+  <text x="396" y="286" text-anchor="middle" font-size="11" fill="#64748b" class="sans">否则走回退折算</text>
+
+  <!-- record_usage 暂存 -->
+  <rect x="520" y="104" width="240" height="184" rx="8" fill="rgba(180,83,9,0.08)"/>
+  <rect x="520" y="104" width="240" height="184" rx="8" fill="rgba(180,83,9,0.08)" stroke="#B45309" stroke-width="2"/>
+  <text x="640" y="132" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">record_usage()</text>
+  <text x="640" y="156" text-anchor="middle" font-size="11" fill="#334155" class="sans">hook_units 有限且非负</text>
+  <text x="640" y="180" text-anchor="middle" font-size="11" fill="#334155" class="mono">posted.checked_add(</text>
+  <text x="640" y="200" text-anchor="middle" font-size="11" fill="#334155" class="mono">provider_units)</text>
+  <text x="640" y="220" text-anchor="middle" font-size="11" fill="#334155" class="mono">.and_then(|sum|</text>
+  <text x="640" y="240" text-anchor="middle" font-size="11" fill="#334155" class="mono">sum.checked_add(</text>
+  <text x="640" y="260" text-anchor="middle" font-size="11" fill="#334155" class="mono">hook_units))</text>
+  <text x="640" y="280" text-anchor="middle" font-size="11" fill="#B45309" class="sans">失败不写回 posted</text>
+
+  <!-- 溢出分支标签 -->
+  <rect x="648" y="316" width="112" height="18" rx="2" fill="#F8FAFC"/>
+  <text x="704" y="329" text-anchor="middle" font-size="11" fill="#B45309" class="sans">溢出或非有限</text>
+
+  <!-- 提交成功 -->
+  <rect x="800" y="104" width="280" height="112" rx="8" fill="#ffffff"/>
+  <rect x="800" y="104" width="280" height="112" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="940" y="132" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">暂存通过</text>
+  <text x="940" y="156" text-anchor="middle" font-size="12" fill="#334155" class="mono">posted = staged</text>
+  <text x="940" y="178" text-anchor="middle" font-size="12" fill="#334155" class="sans">一次写入新余额</text>
+  <text x="940" y="200" text-anchor="middle" font-size="11" fill="#64748b" class="sans">失败分支不改写</text>
+
+  <!-- 越限检查标签 -->
+  <rect x="948" y="232" width="72" height="18" rx="2" fill="#F8FAFC"/>
+  <text x="984" y="245" text-anchor="middle" font-size="11" fill="#334155" class="sans">无溢出</text>
+
+  <!-- enforce_posted_limit -->
+  <rect x="800" y="264" width="280" height="136" rx="8" fill="#ffffff"/>
+  <rect x="800" y="264" width="280" height="136" rx="8" fill="#ffffff" stroke="#B45309" stroke-width="1.5"/>
+  <text x="940" y="292" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">enforce_posted_limit()</text>
+  <text x="940" y="316" text-anchor="middle" font-size="11" fill="#334155" class="mono">posted &gt; limit_budget.next_up()</text>
+  <text x="940" y="338" text-anchor="middle" font-size="12" fill="#334155" class="sans">且 enforce_limit 为真</text>
+  <text x="940" y="362" text-anchor="middle" font-size="12" fill="#334155" class="sans">才调用 stop_new_work()</text>
+  <text x="940" y="384" text-anchor="middle" font-size="11" fill="#64748b" class="sans">严格大于才触发</text>
+
+  <!-- 溢出处理 -->
+  <rect x="520" y="368" width="240" height="112" rx="8" fill="#ffffff"/>
+  <rect x="520" y="368" width="240" height="112" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="640" y="392" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">reject_overflow()</text>
+  <text x="640" y="416" text-anchor="middle" font-size="12" fill="#334155" class="sans">posted 保持原值</text>
+  <text x="640" y="438" text-anchor="middle" font-size="12" fill="#334155" class="sans">enforce_limit 为真时</text>
+  <text x="640" y="460" text-anchor="middle" font-size="12" font-weight="700" fill="#334155" class="mono">stop_on_overflow()</text>
+
+  <text x="560" y="524" text-anchor="middle" font-size="12" fill="#64748b" class="sans">算术溢出与策略越限是两条独立的停机路径，余额状态并不相同。</text>
+</svg>

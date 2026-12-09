@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">图 3 · 安全切分点搜索与 System-first 保护边界</title>
+  <desc id="fig3-desc">对比 Pi 的逆向累加切分与 Turn 内部分裂处理，以及 OpenHands 的 keep_first + SystemPromptEvent 前缀保护与二分后缀搜索。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="878" height="428" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="28" y="34" font-size="18" font-weight="700" fill="#0F172A" class="sans">安全切分点搜索：Pi 逆向 Turn 边界 vs OpenHands 二分前缀与头保护</text>
+
+  <!-- 上半部：Pi findCutPoint -->
+  <rect x="24" y="52" width="832" height="176" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="40" y="76" font-size="14" font-weight="600" fill="#1D4ED8" class="sans">Pi (findValidCutPoints / findCutPoint)：逆向累加 keepRecentTokens 与 Turn 内分裂</text>
+
+  <!-- 消息条带 -->
+  <rect x="40" y="96" width="110" height="54" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="95" y="119" text-anchor="middle" font-size="12" font-weight="600" fill="#475569" class="mono">user (T1)</text>
+  <text x="95" y="137" text-anchor="middle" font-size="11" fill="#475569" class="sans">被摘要</text>
+
+  <rect x="158" y="96" width="144" height="54" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="230" y="119" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">user (T2 起点)</text>
+  <text x="230" y="137" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">turnStartIndex</text>
+
+  <rect x="310" y="96" width="140" height="54" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="380" y="119" text-anchor="middle" font-size="12" font-weight="600" fill="#B45309" class="mono">toolResult (T2)</text>
+  <text x="380" y="137" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">禁止切分 (false)</text>
+
+  <!-- 切分线 -->
+  <line x1="466" y1="88" x2="466" y2="162" stroke="#1D4ED8" stroke-width="2.5" stroke-dasharray="5 3"/>
+
+  <rect x="482" y="96" width="170" height="54" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="567" y="119" text-anchor="middle" font-size="12" font-weight="600" fill="#1D4ED8" class="mono">assistant + toolCall</text>
+  <text x="567" y="137" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">firstKeptEntryIndex</text>
+
+  <rect x="660" y="96" width="176" height="54" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="748" y="119" text-anchor="middle" font-size="12" font-weight="600" fill="#0F766E" class="mono">toolResult ... 最新</text>
+  <text x="748" y="137" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">随 toolCall 完整保留</text>
+
+  <!-- 逆向扫描箭头 -->
+  <path d="M 830 174 L 474 174" fill="none" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arrow-primary)"/>
+  <rect x="576" y="162" width="172" height="22" rx="4" fill="#EFF6FF"/>
+  <text x="662" y="177" text-anchor="middle" font-size="11" font-weight="600" fill="#1D4ED8" class="sans">逆向累加 &gt;= keepRecentTokens</text>
+
+  <rect x="40" y="168" width="414" height="44" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="247" y="187" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">若切在 Turn 中段 assistant 处 → 标记 isSplitTurn = true</text>
+  <text x="247" y="203" text-anchor="middle" font-size="11" fill="#475569" class="sans">额外回溯 turnStartIndex，把该 Turn 前半段单独纳入摘要</text>
+
+  <!-- 下半部：OpenHands _get_forgotten_events -->
+  <rect x="24" y="242" width="832" height="164" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="40" y="266" font-size="14" font-weight="600" fill="#0F766E" class="sans">OpenHands (_get_forgotten_events)：头部 System-first 锁定 + 二分后缀长度 + 原子对齐</text>
+
+  <!-- 头部保护区 -->
+  <rect x="40" y="284" width="194" height="62" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="137" y="307" text-anchor="middle" font-size="12" font-weight="600" fill="#4338CA" class="mono">protected_prefix</text>
+  <text x="137" y="324" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">max(keep_first=2, sys+1)</text>
+  <text x="137" y="339" text-anchor="middle" font-size="11" fill="#475569" class="sans">SystemPrompt 永不遗忘</text>
+
+  <!-- 遗忘起点对齐 -->
+  <line x1="250" y1="278" x2="250" y2="354" stroke="#4338CA" stroke-width="2" stroke-dasharray="4 3"/>
+
+  <!-- 中段遗忘区 -->
+  <rect x="264" y="284" width="268" height="62" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="398" y="307" text-anchor="middle" font-size="12" font-weight="600" fill="#B45309" class="mono">forgotten_events [start : end]</text>
+  <text x="398" y="324" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">摘要插入 summary_offset 处 (start)</text>
+  <text x="398" y="339" text-anchor="middle" font-size="11" fill="#475569" class="sans">双端均对齐 manipulation_indices</text>
+
+  <!-- 遗忘终点对齐 -->
+  <line x1="548" y1="278" x2="548" y2="354" stroke="#0F766E" stroke-width="2" stroke-dasharray="4 3"/>
+
+  <!-- 尾部保留区 -->
+  <rect x="562" y="284" width="274" height="62" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="699" y="307" text-anchor="middle" font-size="12" font-weight="600" fill="#0F766E" class="mono">kept_suffix (events_from_tail)</text>
+  <text x="699" y="324" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">二分搜索压降半窗后保留的尾窗</text>
+  <text x="699" y="339" text-anchor="middle" font-size="11" fill="#475569" class="sans">原子工具调用块不被劈断</text>
+
+  <rect x="40" y="362" width="796" height="32" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="438" y="382" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">关键差异：Pi 从尾向头按估算 Token 步进找唯一 cutPoint；OpenHands 用二分查找压降一半 Token 预算，并经原子边界索引对齐</text>
+</svg>

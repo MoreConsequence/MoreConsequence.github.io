@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="codex-mcp-prewarm-coalescing-title codex-mcp-prewarm-coalescing-desc" id="codex-mcp-prewarm-coalescing-root">
+        <title id="codex-mcp-prewarm-coalescing-title">MCP 预热的有界合并与偏置轮询优先级</title>
+        <desc id="codex-mcp-prewarm-coalescing-desc">展示 Codex 的 MCP 预热链路：request_mcp_runtime_refresh 触发后，mcp_prewarm_tx.try_send 通过有界通道非阻塞地合并刷新请求，工作循环持有 Weak&lt;Self&gt;，并用 biased 的 tokio::select! 依次优先处理 shutdown.cancelled()、requests.recv() 与 auth_changes.changed()，关闭时立即取消 refresh_mcp_if_dirty()。</desc>
+        <defs>
+          <style>
+            #codex-mcp-prewarm-coalescing-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+            #codex-mcp-prewarm-coalescing-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+          </style>
+          <marker id="prewarm-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+          </marker>
+          <marker id="prewarm-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+          </marker>
+        </defs>
+
+        <rect x="0" y="0" width="960" height="640" fill="#ffffff"/>
+        <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">MCP 预热的有界合并与偏置轮询优先级</text>
+
+        <!-- 连接线先于节点绘制 -->
+        <path d="M 224 136 H 252" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#prewarm-arrow-ink)"/>
+        <path d="M 502 136 H 522" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#prewarm-arrow-ink)"/>
+        <path d="M 702 136 H 720" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#prewarm-arrow-ink)"/>
+        <path d="M 832 192 V 212 Q 832 220 824 220 H 708 Q 700 220 700 228 V 244" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#prewarm-arrow-ink)"/>
+        <rect x="690" y="198" width="116" height="16" rx="2" fill="#ffffff"/>
+        <text x="748" y="211" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">Weak 升级后执行</text>
+
+        <path d="M 700 312 H 756" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#prewarm-arrow-ink)"/>
+        <path d="M 700 384 H 732 Q 740 384 740 392 Q 740 400 748 400 H 756" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#prewarm-arrow-ink)"/>
+        <path d="M 700 452 H 732 Q 740 452 740 444 Q 740 436 748 436 H 756" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#prewarm-arrow-ink)"/>
+
+        <!-- 顶部：触发、通道、合并、工作循环 -->
+        <rect x="24" y="80" width="200" height="112" rx="8" fill="#ffffff"/>
+        <rect x="24" y="80" width="200" height="112" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="124" y="104" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">刷新触发</text>
+        <text x="124" y="126" text-anchor="middle" font-size="11" fill="#334155" class="mono">request_mcp_runtime_refresh</text>
+        <text x="124" y="146" text-anchor="middle" font-size="11" fill="#334155" class="mono">reason: McpRefreshReason</text>
+        <text x="124" y="168" text-anchor="middle" font-size="12" fill="#64748b" class="sans">置 dirty 后调度预热</text>
+
+        <rect x="252" y="80" width="250" height="112" rx="8" fill="#ffffff"/>
+        <rect x="252" y="80" width="250" height="112" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="377" y="104" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">有界预热通道</text>
+        <text x="377" y="126" text-anchor="middle" font-size="11" fill="#334155" class="mono">mcp_prewarm_tx.try_send(</text>
+        <text x="377" y="146" text-anchor="middle" font-size="11" fill="#334155" class="mono">current_span_w3c_trace_context()</text>
+        <text x="377" y="168" text-anchor="middle" font-size="12" fill="#64748b" class="sans">满载时 try_send 失败</text>
+
+        <rect x="522" y="80" width="180" height="112" rx="8" fill="rgba(217,83,30,0.08)"/>
+        <rect x="522" y="80" width="180" height="112" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+        <text x="612" y="104" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">合并后的刷新请求</text>
+        <text x="612" y="128" text-anchor="middle" font-size="12" fill="#334155" class="sans">只准备最新 thread 状态</text>
+        <text x="612" y="150" text-anchor="middle" font-size="12" fill="#64748b" class="sans">允许丢弃刷新信号</text>
+        <text x="612" y="172" text-anchor="middle" font-size="12" fill="#64748b" class="sans">预热不承担正确性</text>
+
+        <rect x="720" y="80" width="208" height="112" rx="8" fill="#ffffff"/>
+        <rect x="720" y="80" width="208" height="112" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="824" y="100" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">预热工作循环</text>
+        <text x="824" y="122" text-anchor="middle" font-size="11" fill="#334155" class="mono">start_mcp_prewarm_worker</text>
+        <text x="824" y="142" text-anchor="middle" font-size="11" fill="#334155" class="mono">Weak&lt;Self&gt;</text>
+        <text x="824" y="162" text-anchor="middle" font-size="11" fill="#334155" class="mono">Arc::downgrade(self)</text>
+        <text x="824" y="182" text-anchor="middle" font-size="12" fill="#64748b" class="sans">不延长会话生命周期</text>
+
+        <!-- 轮询容器 -->
+        <rect x="24" y="244" width="700" height="252" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+        <text x="40" y="270" font-size="13" font-weight="700" fill="#0f172a" class="sans">tokio::select! { biased; } · 自上而下轮询</text>
+        <text x="708" y="270" text-anchor="end" font-size="11" font-weight="600" fill="#64748b" class="mono">顺序即优先级</text>
+
+        <rect x="40" y="280" width="660" height="64" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+        <rect x="52" y="300" width="32" height="24" rx="4" fill="#d9531e" stroke="#d9531e" stroke-width="1.5"/>
+        <text x="68" y="317" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff" class="mono">1</text>
+        <text x="96" y="310" font-size="12" font-weight="700" fill="#0f172a" class="mono">shutdown.cancelled()</text>
+        <text x="96" y="332" font-size="12" fill="#334155" class="sans">立即取消 refresh_mcp_if_dirty() 并结束 worker</text>
+        <text x="688" y="316" text-anchor="end" font-size="11" font-weight="600" fill="#64748b" class="mono">P1 · 最高</text>
+
+        <rect x="40" y="352" width="660" height="64" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+        <rect x="52" y="372" width="32" height="24" rx="4" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/>
+        <text x="68" y="389" text-anchor="middle" font-size="14" font-weight="700" fill="#334155" class="mono">2</text>
+        <text x="96" y="382" font-size="12" font-weight="700" fill="#0f172a" class="mono">requests.recv()</text>
+        <text x="96" y="404" font-size="12" fill="#334155" class="sans">收到 trace context 后执行脏刷新，只准备最新状态</text>
+        <text x="688" y="388" text-anchor="end" font-size="11" font-weight="600" fill="#64748b" class="mono">P2 · 其次</text>
+
+        <rect x="40" y="424" width="660" height="64" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+        <rect x="52" y="444" width="32" height="24" rx="4" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/>
+        <text x="68" y="461" text-anchor="middle" font-size="14" font-weight="700" fill="#334155" class="mono">3</text>
+        <text x="96" y="454" font-size="12" font-weight="700" fill="#0f172a" class="mono">auth_changes.changed()</text>
+        <text x="96" y="476" font-size="12" fill="#334155" class="sans">auth_changed 写入 mcp.runtime.prewarm span 后执行脏刷新</text>
+        <text x="688" y="460" text-anchor="end" font-size="11" font-weight="600" fill="#64748b" class="mono">P3 · 最后</text>
+
+        <!-- 分支结果 -->
+        <rect x="756" y="260" width="180" height="92" rx="8" fill="#ffffff"/>
+        <rect x="756" y="260" width="180" height="92" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="846" y="292" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">取消在途刷新</text>
+        <text x="846" y="316" text-anchor="middle" font-size="11" fill="#334155" class="mono">shutdown.cancelled()</text>
+        <text x="846" y="336" text-anchor="middle" font-size="12" fill="#64748b" class="sans">立即结束 worker</text>
+
+        <rect x="756" y="384" width="180" height="92" rx="8" fill="#ffffff"/>
+        <rect x="756" y="384" width="180" height="92" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="846" y="416" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">执行脏刷新</text>
+        <text x="846" y="440" text-anchor="middle" font-size="11" fill="#334155" class="mono">refresh_mcp_if_dirty()</text>
+        <text x="846" y="460" text-anchor="middle" font-size="12" fill="#64748b" class="sans">只准备最新状态</text>
+
+        <!-- 图例 -->
+        <line x1="24" y1="552" x2="936" y2="552" stroke="#cbd5e1" stroke-width="1.2"/>
+        <text x="24" y="578" font-size="11" font-weight="700" fill="#334155" class="mono" letter-spacing="0.12em">LEGEND</text>
+        <rect x="110" y="564" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+        <text x="134" y="578" font-size="12" fill="#334155" class="sans">合并语义 / 关闭优先</text>
+        <rect x="330" y="564" width="16" height="16" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="354" y="578" font-size="12" fill="#334155" class="sans">执行步骤</text>
+        <rect x="520" y="564" width="16" height="16" rx="4" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+        <text x="544" y="578" font-size="12" fill="#334155" class="sans">轮询作用域</text>
+      </svg>

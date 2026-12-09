@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="orchestrator-denied-reads-branch-title orchestrator-denied-reads-branch-desc" id="orchestrator-denied-reads-branch-root">
+  <title id="orchestrator-denied-reads-branch-title">has_denied_reads 决定重试沙箱是否允许降级为 None</title>
+  <desc id="orchestrator-denied-reads-branch-desc">对比 SandboxErr::Denied 后构造 retry_attempt 的两条分支：当 !has_denied_reads 时，设置 RequireEscalated 与 SandboxType::None 允许完全无沙箱重试；当 has_denied_reads 为 true 时，保留 initial_attempt 并在网络审批重试后仍强制维持拒绝读取沙箱边界。</desc>
+  <defs>
+    <style>
+      #orchestrator-denied-reads-branch-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #orchestrator-denied-reads-branch-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="odb-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="odb-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="odb-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+  </defs>
+
+  <!-- 画布底板 -->
+  <rect x="0" y="0" width="960" height="400" fill="#ffffff"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="32" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">has_denied_reads 决定重试沙箱是否允许降级为 None</text>
+
+  <!-- 区域容器（先于连线与节点绘制） -->
+  <rect x="336" y="56" width="600" height="124" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="348" y="64" width="228" height="20" rx="4" fill="#ffffff"/>
+  <text x="462" y="78" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="mono">!has_denied_reads（无拒读限制）</text>
+
+  <rect x="336" y="200" width="600" height="124" rx="12" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+  <rect x="348" y="208" width="248" height="20" rx="4" fill="#ffffff"/>
+  <text x="472" y="222" text-anchor="middle" font-size="11" font-weight="600" fill="#9a3412" class="mono">has_denied_reads == true（存在拒读限制）</text>
+
+  <!-- ==================== 连线层（容器之后、节点之前，端点距节点边框 4px） ==================== -->
+  <!-- Node 1 (x=24..268, y=144..236) -> Top Branch Node 2 (x=356..624, y=88..164) -->
+  <path d="M 272 176 L 296 176 Q 304 176 304 168 L 304 134 Q 304 126 312 126 L 352 126" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#odb-arrow-link)"/>
+  <rect x="272" y="96" width="64" height="18" rx="4" fill="#ffffff"/>
+  <text x="304" y="109" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="mono">false</text>
+
+  <!-- Node 1 (x=24..268, y=144..236) -> Bottom Branch Node 4 (x=356..624, y=232..308) -->
+  <path d="M 272 204 L 296 204 Q 304 204 304 212 L 304 262 Q 304 270 312 270 L 352 270" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#odb-arrow-accent)"/>
+  <rect x="272" y="280" width="64" height="18" rx="4" fill="#ffffff"/>
+  <text x="304" y="293" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="mono">true</text>
+
+  <!-- Node 2 (x=624) -> Node 3 (x=680..916, y=88..164) -->
+  <path d="M 628 126 L 676 126" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#odb-arrow-link)"/>
+  <rect x="632" y="96" width="40" height="18" rx="4" fill="#ffffff"/>
+  <text x="652" y="109" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">提权</text>
+
+  <!-- Node 4 (x=624) -> Node 5 (x=680..916, y=232..308) -->
+  <path d="M 628 270 L 676 270" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#odb-arrow-accent)"/>
+  <rect x="632" y="240" width="40" height="18" rx="4" fill="#ffffff"/>
+  <text x="652" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="sans">锁定</text>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Node 1: retry_attempt branch check -->
+  <rect x="24" y="144" width="244" height="92" rx="8" fill="#ffffff"/>
+  <rect x="24" y="144" width="244" height="92" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="146" y="168" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">has_denied_reads 判定</text>
+  <text x="146" y="192" text-anchor="middle" font-size="12" fill="#334155" class="sans">检查文件系统策略拒读限制</text>
+  <text x="146" y="216" text-anchor="middle" font-size="11" fill="#475569" class="mono">构造 retry_attempt 与 Action</text>
+
+  <!-- Node 2: Explicit(SandboxType::None) -->
+  <rect x="356" y="88" width="268" height="76" rx="8" fill="#ffffff"/>
+  <rect x="356" y="88" width="268" height="76" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="490" y="112" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">SandboxType::None</text>
+  <text x="490" y="134" text-anchor="middle" font-size="12" fill="#334155" class="sans">设置 RequireEscalated 权限标记</text>
+  <text x="490" y="152" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">sandbox_requested: false</text>
+
+  <!-- Node 3: Full Unsandboxed Retry -->
+  <rect x="680" y="88" width="236" height="76" rx="8" fill="#ffffff"/>
+  <rect x="680" y="88" width="236" height="76" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="798" y="116" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">无沙箱提权执行</text>
+  <text x="798" y="140" text-anchor="middle" font-size="12" fill="#334155" class="sans">脱离文件沙箱直接跑二次尝试</text>
+
+  <!-- Node 4 (Focal Coral): Preserve initial_attempt -->
+  <rect x="356" y="232" width="268" height="76" rx="8" fill="#ffffff"/>
+  <rect x="356" y="232" width="268" height="76" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="490" y="256" text-anchor="middle" font-size="14" font-weight="700" fill="#9a3412" class="mono">保留 initial_attempt</text>
+  <text x="490" y="278" text-anchor="middle" font-size="12" fill="#334155" class="sans">禁止降级为 SandboxType::None</text>
+  <text x="490" y="296" text-anchor="middle" font-size="11" fill="#d9531e" class="mono">ensure_native_sandbox 持续生效</text>
+
+  <!-- Node 5: Denied-Read Boundary Preserved -->
+  <rect x="680" y="232" width="236" height="76" rx="8" fill="#ffffff"/>
+  <rect x="680" y="232" width="236" height="76" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="798" y="260" text-anchor="middle" font-size="14" font-weight="700" fill="#9a3412" class="sans">拒读沙箱边界不丢失</text>
+  <text x="798" y="284" text-anchor="middle" font-size="12" fill="#334155" class="sans">即使网络审批放行仍不可读敏感路径</text>
+
+  <!-- 底部图例栏 -->
+  <line x1="20" y1="344" x2="940" y2="344" stroke="#e2e8f0" stroke-width="1"/>
+  <rect x="24" y="360" width="16" height="16" rx="4" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="48" y="373" font-size="12" fill="#334155" class="sans">拒读约束不变量（阻断无沙箱逃逸）</text>
+
+  <rect x="336" y="360" width="16" height="16" rx="4" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="360" y="373" font-size="12" fill="#334155" class="sans">常规无拒读提权路径</text>
+
+  <text x="936" y="373" text-anchor="end" font-size="11" fill="#64748b" class="mono">orchestrator.rs</text>
+</svg>

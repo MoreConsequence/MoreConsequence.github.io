@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" role="img" aria-labelledby="acp-bridge-concurrency-redaction-title acp-bridge-concurrency-redaction-desc">
+  <title id="acp-bridge-concurrency-redaction-title">桥接层双锁两阶段把回调重入变成可判定的死锁边界</title>
+  <desc id="acp-bridge-concurrency-redaction-desc">Caller Thread 持有 ConversationState FIFOLock 并停泊在 portal.call(_prompt)，Portal Thread 在 session_update 中执行 _mask_tool_call_entry 与 on_event；若 on_event 再次获取线程绑定的 FIFOLock 就会死锁。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#334155"/>
+    </marker>
+    <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#0284c7"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-danger" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#dc2626"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1200" height="860" fill="#ffffff"/>
+  <text x="40" y="44" fill="#0f172a" font-size="22" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">桥接层双锁两阶段把回调重入变成可判定的死锁边界</text>
+  <text x="40" y="70" fill="#64748b" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">_OpenHandsACPBridge · LocalConversation.run ↔ AsyncExecutor portal</text>
+  <line x1="300" y1="170" x2="300" y2="768" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5,5"/>
+  <line x1="900" y1="170" x2="900" y2="768" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5,5"/>
+  <rect x="290" y="232" width="20" height="488" rx="4" fill="#f1f5f9" stroke="#0f172a" stroke-width="1.2"/>
+  <rect x="890" y="320" width="20" height="360" rx="4" fill="#f1f5f9" stroke="#0f172a" stroke-width="1.2"/>
+  <rect x="110" y="220" width="180" height="48" rx="6" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="126" y="240" fill="#0f172a" font-size="12" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">ConversationState</text>
+  <text x="126" y="256" fill="#b45309" font-size="11" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">FIFOLock · reentrant</text>
+  <line x1="310" y1="330" x2="890" y2="330" stroke="#0284c7" stroke-width="1.5" marker-end="url(#arrow-link)"/>
+  <rect x="476.663" y="302.16" width="246.674" height="20.48" rx="4" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+  <text x="600" y="316" fill="#0f172a" font-size="12" font-weight="600" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">portal.call(_prompt) · 线程停泊</text>
+  <path d="M 910,390 H 960 V 410 H 910" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="976" y="404" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">session_update 到达</text>
+  <path d="M 910,470 H 960 V 490 H 910" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="976" y="466" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">_mask_tool_call_entry(entry)</text>
+  <text x="976" y="490" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">→ on_event() 同步</text>
+  <line x1="890" y1="592" x2="310" y2="592" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="6,4" marker-end="url(#arrow-danger)"/>
+  <rect x="390" y="534" width="430" height="46" rx="4" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+  <text x="605" y="552" fill="#dc2626" font-size="12" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">违规：on_event 内 with conversation.state</text>
+  <text x="605" y="572" fill="#dc2626" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">FIFOLock 线程绑定 · 跨线程二次加锁会死锁</text>
+  <line x1="890" y1="660" x2="310" y2="660" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="459.338" y="632.16" width="281.324" height="20.48" rx="4" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+  <text x="600" y="646" fill="#334155" font-size="12" font-weight="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">prompt response · session_update 已排空</text>
+  <text x="120" y="716" fill="#334155" font-size="12" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">释放 FIFOLock</text>
+  <line x1="236" y1="708" x2="290" y2="708" stroke="#64748b" stroke-width="1.2"/>
+  <rect x="120" y="104" width="360" height="64" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="140" y="132" fill="#0f172a" font-size="15" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">Caller Thread</text>
+  <text x="140" y="152" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">LocalConversation.run()</text>
+  <rect x="720" y="104" width="360" height="64" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="740" y="132" fill="#0f172a" font-size="15" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">Portal Thread</text>
+  <text x="740" y="152" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">AsyncExecutor portal</text>
+  <line x1="40" y1="780" x2="1160" y2="780" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="40" y="808" fill="#334155" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">脱敏字段：title / raw_input / raw_output / content（在 session_update 入口遮蔽，累加器不持有明文）</text>
+  <text x="40" y="832" fill="#64748b" font-size="11" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">commit f0d5a3e · acp_agent.py L1374-1567, L1549-1563</text>
+</svg>

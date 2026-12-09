@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1200 580" width="1200" height="580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="openhands-lease-write-conflict-boundary-title openhands-lease-write-conflict-boundary-desc">
+<title id="openhands-lease-write-conflict-boundary-title">代际围栏把幽灵写收敛为 409 而不是 500</title>
+<desc id="openhands-lease-write-conflict-boundary-desc">对比两条 HTTP 失败路径：接管把 generation 从 41 推到 42 后，旧 server 携带 41 的受保护写被代际门禁拒绝，抛出 ConversationOwnershipLostError 并映射为 409 Conflict，客户端重新拉取所有权；与所有权无关的未映射异常落入兜底处理，返回 500 Internal Server Error 并触发告警。</desc>
+<defs>
+<marker id="olw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/></marker>
+</defs>
+
+<!-- 不透明画框底板 -->
+<rect x="1" y="1" width="1198" height="578" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+<!-- 标题与副标题 -->
+<text x="600" y="44" text-anchor="middle" font-size="22" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">代际围栏把幽灵写收敛为 409 而不是 500</text>
+<text x="600" y="70" text-anchor="middle" font-size="13" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">接管把 generation 推到新值后，旧 server 的受保护写是所有权冲突，不是服务端故障</text>
+<text x="600" y="102" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">前提：接管已完成，generation 从 41 推到 42</text>
+
+<!-- 箭头先于节点绘制 -->
+<path d="M 252 185 H 284" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olw-arrow)"/>
+<path d="M 524 185 H 556" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olw-arrow)"/>
+<path d="M 836 185 H 868" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olw-arrow)"/>
+<path d="M 252 415 H 284" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olw-arrow)"/>
+<path d="M 524 415 H 556" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olw-arrow)"/>
+<path d="M 836 415 H 868" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olw-arrow)"/>
+
+<!-- 冲突路径 -->
+<rect x="32" y="130" width="220" height="110" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="142" y="162" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">旧 server 的受保护写</text>
+<text x="142" y="186" text-anchor="middle" font-size="12" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">generation = 41</text>
+<text x="142" y="208" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">接管后仍持旧代际</text>
+
+<rect x="284" y="130" width="240" height="110" rx="6" fill="#F1F5F9" stroke="#334155" stroke-width="1.5"/>
+<text x="404" y="162" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">代际门禁</text>
+<text x="404" y="186" text-anchor="middle" font-size="11" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">current generation = 42</text>
+<text x="404" y="208" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">41 ≠ 42，拒绝写入</text>
+
+<rect x="556" y="130" width="280" height="110" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="696" y="162" text-anchor="middle" font-size="12" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">ConversationOwnershipLostError</text>
+<text x="696" y="186" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">继承 Conflict 与 RuntimeError</text>
+<text x="696" y="208" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">所有权丢失，不是崩溃</text>
+
+<rect x="868" y="130" width="308" height="110" rx="6" fill="rgba(180,83,9,0.06)" stroke="#B45309" stroke-width="2"/>
+<text x="1022" y="162" text-anchor="middle" font-size="15" font-weight="700" fill="#B45309" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">409 Conflict</text>
+<text x="1022" y="186" text-anchor="middle" font-size="12" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">客户端重新拉取租约</text>
+<text x="1022" y="208" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">再决定是否重试</text>
+
+<!-- 故障路径 -->
+<rect x="32" y="360" width="220" height="110" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="142" y="392" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">存储或代码异常</text>
+<text x="142" y="416" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">与所有权无关</text>
+<text x="142" y="438" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">任何未捕获错误</text>
+
+<rect x="284" y="360" width="240" height="110" rx="6" fill="#F1F5F9" stroke="#334155" stroke-width="1.5"/>
+<text x="404" y="392" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">未映射到 Conflict</text>
+<text x="404" y="416" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">没有代际语义</text>
+<text x="404" y="438" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">落入兜底处理</text>
+
+<rect x="556" y="360" width="280" height="110" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="696" y="392" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">兜底异常处理</text>
+<text x="696" y="416" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">记录堆栈与指标</text>
+<text x="696" y="438" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">按服务端故障上报</text>
+
+<rect x="868" y="360" width="308" height="110" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="1022" y="392" text-anchor="middle" font-size="13" font-weight="700" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">500 Internal Server Error</text>
+<text x="1022" y="416" text-anchor="middle" font-size="12" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">服务端故障</text>
+<text x="1022" y="438" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">触发告警与排障</text>
+
+<!-- 脚注 -->
+<line x1="32" y1="500" x2="1168" y2="500" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="600" y="530" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">判据：异常类型决定 HTTP 语义，所有权冲突可重试，服务端故障必须告警</text>
+</svg>

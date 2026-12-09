@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 340" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">Pi 会话 Fork 双策略文档拷贝与写隔离边界</title>
+  <desc id="fig2-desc">展示 prepareForkDocumentCopies 如何分别按 asOf(commitSeq) 与 current 扫描父会话文档，经 copiedAddresses 去重防冲突后写入独立子会话空间。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="858" height="338" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Left: Parent Sources -->
+  <rect x="24" y="24" width="236" height="292" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="142" y="50" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">父会话文档源 (Parent)</text>
+
+  <rect x="42" y="72" width="200" height="84" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="142" y="96" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">历史快照源 (asOf)</text>
+  <text x="142" y="117" text-anchor="middle" font-size="12" fill="#1D4ED8" class="mono">at: entry.commitSeq</text>
+  <text x="142" y="138" text-anchor="middle" font-size="11" fill="#475569" class="sans">仅匹配 source.fork === "asOf"</text>
+
+  <rect x="42" y="180" width="200" height="84" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="142" y="204" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">实时态文档源 (current)</text>
+  <text x="142" y="225" text-anchor="middle" font-size="12" fill="#0F766E" class="mono">at: "current"</text>
+  <text x="142" y="246" text-anchor="middle" font-size="11" fill="#475569" class="sans">仅匹配 source.fork === "current"</text>
+
+  <text x="142" y="294" text-anchor="middle" font-size="11" fill="#475569" class="mono">SCAN_PAGE_SIZE = 256</text>
+
+  <!-- Center: prepareForkDocumentCopies & Guard -->
+  <rect x="308" y="54" width="244" height="232" rx="8" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="430" y="82" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="mono">prepareForkDocumentCopies</text>
+  <text x="430" y="102" text-anchor="middle" font-size="12" fill="#475569" class="sans">为每份文档铸造新 DocumentId</text>
+
+  <rect x="326" y="122" width="208" height="84" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="430" y="146" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="mono">copiedAddresses: Set</text>
+  <text x="430" y="167" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">键：kind + key + childScope</text>
+  <text x="430" y="187" text-anchor="middle" font-size="11" fill="#B45309" class="sans">冲突即 throw Error，阻断双源覆盖</text>
+
+  <rect x="326" y="220" width="208" height="46" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="430" y="240" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">保留 history 属性</text>
+  <text x="430" y="256" text-anchor="middle" font-size="11" fill="#475569" class="mono">"latest" | "rewindable"</text>
+
+  <!-- Arrows Left -> Center -->
+  <path d="M 242 114 L 308 114" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-primary)"/>
+  <path d="M 242 222 L 308 222" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+
+  <!-- Right: Child Isolation & Transaction -->
+  <rect x="600" y="24" width="236" height="292" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="718" y="50" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">子会话写隔离域 (Child)</text>
+
+  <rect x="618" y="72" width="200" height="84" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="718" y="96" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">独立 Scope 副本</text>
+  <text x="718" y="117" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">scope: childConversationId</text>
+  <text x="718" y="138" text-anchor="middle" font-size="11" fill="#475569" class="sans">子会话写入绝不回溯污染父日志</text>
+
+  <rect x="618" y="180" width="200" height="106" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="718" y="204" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="mono">SubmissionChange</text>
+  <text x="718" y="226" text-anchor="middle" font-size="12" fill="#475569" class="mono">queued → placed → done</text>
+  <text x="718" y="246" text-anchor="middle" font-size="11" fill="#475569" class="sans">仅 placed input 可被应答</text>
+  <text x="718" y="266" text-anchor="middle" font-size="11" fill="#475569" class="sans">终态 (done/unanswered) 不可变</text>
+
+  <!-- Arrow Center -> Right -->
+  <path d="M 552 168 L 600 168" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+</svg>

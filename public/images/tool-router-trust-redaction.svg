@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" role="img" aria-labelledby="tool-router-trust-redaction-title tool-router-trust-redaction-desc">
+  <title id="tool-router-trust-redaction-title">信任边界防重名污染与明文参数脱敏机制</title>
+  <desc id="tool-router-trust-redaction-desc">展示 Codex 如何通过 is_third_party_tool 与 exposes_agent_model_lookup 隔离第三方重名工具污染，并通过 direct_source、tool_log_payload 与 finish_non_exhaustive 对协作明文参数进行日志脱敏。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#334155"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-danger" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  <!-- 1. Canvas Background -->
+  <rect x="0" y="0" width="1120" height="560" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="28" y="40" fill="#0f172a" font-size="22" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">信任边界防重名污染与明文参数脱敏机制</text>
+  <text x="28" y="64" fill="#64748b" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">is_third_party_tool · exposes_agent_model_lookup · ToolCall::tool_log_payload</text>
+
+  <!-- 2. Zone Containers (drawn BEFORE arrows) -->
+  <!-- Top Zone: Trust & Name-Collision Guard -->
+  <rect x="28" y="92" width="1064" height="176" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="44" y="84" width="264" height="20" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="176" y="98" fill="#334155" font-size="11" font-weight="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">可信边界与重名隔离 (Trust Guard)</text>
+
+  <!-- Bottom Zone: Redaction & Debug Protection -->
+  <rect x="28" y="292" width="1064" height="192" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="44" y="284" width="264" height="20" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="176" y="298" fill="#334155" font-size="11" font-weight="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">协作明文脱敏与 Debug 遮蔽</text>
+
+  <!-- 3. Connectors (drawn AFTER zones, BEFORE nodes, 8px outside target border for arrowhead) -->
+  <!-- Top Row: Built-in (x=48..380, y=120..176) -> Lookup (x=456..792, y=124..228) -->
+  <path d="M 380,148 H 410 Q 418,148 418,156 V 156 Q 418,164 426,164 H 448" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <!-- MCP / Client (x=48..380, y=192..248) -> Lookup (y=196) -->
+  <path d="M 380,220 H 410 Q 418,220 418,212 V 204 Q 418,196 426,196 H 448" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#arrow-danger)"/>
+  <!-- Lookup -> Result (x=840..1076, y=124..228) -->
+  <line x1="792" y1="176" x2="832" y2="176" stroke="#d9531e" stroke-width="2" marker-end="url(#arrow-accent)"/>
+
+  <!-- Bottom Row: ToolCall (x=48..380, y=320..464) -> direct_source (x=456..792, y=320..376) -->
+  <line x1="380" y1="348" x2="448" y2="348" stroke="#d9531e" stroke-width="2" marker-end="url(#arrow-accent)"/>
+  <!-- ToolCall -> Debug impl (x=456..792, y=392..464) -->
+  <line x1="380" y1="428" x2="448" y2="428" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <!-- direct_source -> Redacted log (x=840..1076, y=320..376) -->
+  <line x1="792" y1="348" x2="832" y2="348" stroke="#d9531e" stroke-width="2" marker-end="url(#arrow-accent)"/>
+  <!-- Debug impl -> Non-exhaustive output (x=840..1076, y=392..464) -->
+  <line x1="792" y1="428" x2="832" y2="428" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Arrow label masks -->
+  <rect x="384" y="228" width="68" height="20" rx="4" fill="#ffffff"/>
+  <text x="418" y="242" fill="#dc2626" font-size="11" font-weight="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">重名拦截</text>
+
+  <!-- 4. Node Boxes (drawn LAST, opaque fills) -->
+  <!-- Top Left 1: Built-in tool -->
+  <rect x="48" y="120" width="332" height="56" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="64" y="142" fill="#0f172a" font-size="13" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">内置系统工具 (Built-in)</text>
+  <text x="64" y="162" fill="#334155" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">is_third_party_tool() == false · is_trusted</text>
+
+  <!-- Top Left 2: Third-party / MCP tool -->
+  <rect x="48" y="192" width="332" height="56" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4"/>
+  <text x="64" y="214" fill="#991b1b" font-size="13" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">MCP / App / 客户端动态工具</text>
+  <text x="64" y="234" fill="#7f1d1d" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">is_third_party_tool() == true (同名不覆盖)</text>
+
+  <!-- Top Center: exposes_agent_model_lookup (Focal) -->
+  <rect x="456" y="124" width="336" height="104" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="472" y="150" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">双重条件可信查找门禁</text>
+  <text x="472" y="172" fill="#d9531e" font-size="11" font-weight="600" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">exposes_agent_model_lookup()</text>
+  <text x="472" y="194" fill="#334155" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">tool.is_trusted &amp;&amp; self.exposes_tool(&amp;name)</text>
+  <text x="472" y="214" fill="#64748b" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">拒绝非可信或未暴露工具越权查询</text>
+
+  <!-- Top Right: Trust Outcome -->
+  <rect x="840" y="124" width="236" height="104" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="856" y="152" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">防重名越权结果</text>
+  <text x="856" y="176" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">客户端同名工具无法冒充内置能力</text>
+  <text x="856" y="198" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">仅受信任且已暴露工具放行高敏查找</text>
+
+  <!-- Bottom Left: ToolCall struct -->
+  <rect x="48" y="320" width="332" height="144" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="64" y="348" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">ToolCall 调用载荷</text>
+  <text x="64" y="372" fill="#334155" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">tool_name, call_id, payload</text>
+  <text x="64" y="392" fill="#334155" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">encrypted_function_args, native_call</text>
+  <text x="64" y="420" fill="#64748b" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">collaboration 命名空间明文参数识别:</text>
+  <text x="64" y="440" fill="#64748b" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">spawn_agent / send_message / followup_task</text>
+
+  <!-- Bottom Center 1: direct_source / tool_log_payload (Focal) -->
+  <rect x="456" y="320" width="336" height="56" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="472" y="344" fill="#0f172a" font-size="12" font-weight="700" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">direct_source() → DirectPlaintextMessage</text>
+  <text x="472" y="364" fill="#334155" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">encrypted_function_args 为空时命中明文路径</text>
+
+  <!-- Bottom Center 2: Debug impl -->
+  <rect x="456" y="392" width="336" height="72" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="472" y="414" fill="#0f172a" font-size="13" font-weight="700" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">impl Debug for ToolCall</text>
+  <text x="472" y="434" fill="#334155" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">仅输出 tool_name / call_id</text>
+  <text x="472" y="452" fill="#334155" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">+ finish_non_exhaustive()</text>
+
+  <!-- Bottom Right 1: Redacted log -->
+  <rect x="840" y="320" width="236" height="56" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="856" y="344" fill="#0f172a" font-size="12" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">日志脱敏替换 (tool_log_payload)</text>
+  <text x="856" y="364" fill="#d9531e" font-size="12" font-weight="700" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">"[plaintext arguments]"</text>
+
+  <!-- Bottom Right 2: Debug protection -->
+  <rect x="840" y="392" width="236" height="72" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="856" y="422" fill="#0f172a" font-size="13" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">零敏感字段泄漏</text>
+  <text x="856" y="444" fill="#475569" font-size="11" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">隐藏 payload / native_call 等字段</text>
+
+  <!-- 5. Legend Strip -->
+  <line x1="28" y1="508" x2="1092" y2="508" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="28" y="536" fill="#334155" font-size="11" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">图例</text>
+
+  <rect x="84" y="524" width="16" height="16" rx="4" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="108" y="536" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">安全校验 / 明文脱敏焦点</text>
+
+  <rect x="292" y="524" width="16" height="16" rx="4" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="316" y="536" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">第三方非可信工具边界</text>
+
+  <rect x="492" y="524" width="16" height="16" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="516" y="536" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">内置可信路径与结构化输出</text>
+</svg>

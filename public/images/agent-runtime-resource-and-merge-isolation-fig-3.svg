@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">依赖与构建目录三策略对比：全量重装 vs 软链共享 vs CoW 克隆</title>
+  <desc id="fig3-desc">对比 Worktree 依赖目录的三种物理布局策略在磁盘占用、冷启动耗时与并发写锁竞争上的机制边界。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Opaque Framed Plate -->
+  <rect x="1" y="1" width="958" height="438" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Title -->
+  <text x="480" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A" class="sans">依赖与构建目录三策略：全量重装 vs 软链共享 vs CoW 克隆</text>
+
+  <!-- Row 1: Full Reinstall -->
+  <rect x="28" y="58" width="904" height="110" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="44" y="72" width="180" height="82" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="134" y="102" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">策略 1：独立全量重装</text>
+  <text x="134" y="126" text-anchor="middle" font-size="12" fill="#475569" class="mono">npm / pnpm install</text>
+  <text x="134" y="144" text-anchor="middle" font-size="11" fill="#475569" class="sans">每路各自执行依赖安装</text>
+
+  <rect x="256" y="74" width="170" height="34" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="341" y="96" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">WT-A / node_modules</text>
+  <rect x="256" y="118" width="170" height="34" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="341" y="140" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">WT-B / node_modules</text>
+
+  <rect x="460" y="74" width="210" height="34" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="565" y="96" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">物理块副本 A（独立占用）</text>
+  <rect x="460" y="118" width="210" height="34" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="565" y="140" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">物理块副本 B（独立占用）</text>
+
+  <path d="M 426 91 L 460 91" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow-muted)"/>
+  <path d="M 426 135 L 460 135" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow-muted)"/>
+
+  <rect x="700" y="72" width="216" height="82" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="808" y="98" text-anchor="middle" font-size="13" font-weight="700" fill="#B45309" class="sans">隔离彻底，但线性放大</text>
+  <text x="808" y="122" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">无写锁竞争，冷启稳定</text>
+  <text x="808" y="142" text-anchor="middle" font-size="11" fill="#B45309" class="sans">磁盘与安装时间 = N 倍放大</text>
+
+  <!-- Row 2: Symlink Shared Directories -->
+  <rect x="28" y="182" width="904" height="110" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="44" y="196" width="180" height="82" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="134" y="226" text-anchor="middle" font-size="14" font-weight="700" fill="#4338CA" class="sans">策略 2：软链共享目录</text>
+  <text x="134" y="250" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">Orca sharedDirectories</text>
+  <text x="134" y="268" text-anchor="middle" font-size="11" fill="#475569" class="sans">Symlink 指向主仓目录</text>
+
+  <rect x="256" y="198" width="170" height="34" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="341" y="220" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">WT-A symlink</text>
+  <rect x="256" y="242" width="170" height="34" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="341" y="264" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">WT-B symlink</text>
+
+  <rect x="476" y="206" width="194" height="62" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="573" y="232" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" class="sans">主仓单一物理目录</text>
+  <text x="573" y="254" text-anchor="middle" font-size="11" fill="#B45309" class="sans">并发写入触发写锁冲突</text>
+
+  <path d="M 426 215 L 451 215 L 451 230 L 476 230" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-alert)"/>
+  <path d="M 426 259 L 451 259 L 451 244 L 476 244" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-alert)"/>
+
+  <rect x="700" y="196" width="216" height="82" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="808" y="222" text-anchor="middle" font-size="13" font-weight="700" fill="#B45309" class="sans">零增量磁盘，但禁并发写</text>
+  <text x="808" y="246" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">仅适只读资产或带锁缓存</text>
+  <text x="808" y="266" text-anchor="middle" font-size="11" fill="#475569" class="sans">须 fail-open 与普通文件保护</text>
+
+  <!-- Row 3: OS CoW Clone -->
+  <rect x="28" y="306" width="904" height="114" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="44" y="320" width="180" height="86" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="134" y="350" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E" class="sans">策略 3：OS 级 CoW 克隆</text>
+  <text x="134" y="374" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">clonefile / FICLONE</text>
+  <text x="134" y="392" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">写时按块分裂物理副本</text>
+
+  <rect x="256" y="322" width="170" height="34" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="341" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">WT-A 独立目录树</text>
+  <rect x="256" y="368" width="170" height="34" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="341" y="390" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="mono">WT-B 独立目录树</text>
+
+  <rect x="476" y="322" width="194" height="44" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="573" y="348" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">共享只读 Extent（近零开销）</text>
+
+  <rect x="476" y="374" width="194" height="32" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="573" y="394" text-anchor="middle" font-size="11" font-weight="600" fill="#4338CA" class="sans">仅改动文件写时分裂新块</text>
+
+  <path d="M 426 339 L 476 339" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <path d="M 426 385 L 451 385 L 451 352 L 476 352" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <path d="M 426 392 L 476 392" fill="none" stroke="#4338CA" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-muted)"/>
+
+  <rect x="700" y="320" width="216" height="86" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="808" y="346" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E" class="sans">兼顾零写锁与省磁盘</text>
+  <text x="808" y="370" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">各路可独立跑 install/build</text>
+  <text x="808" y="390" text-anchor="middle" font-size="11" fill="#475569" class="sans">依赖 APFS / Btrfs / XFS 支持</text>
+</svg>

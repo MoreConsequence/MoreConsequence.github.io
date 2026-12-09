@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" role="img" aria-labelledby="guardian-toctou-revalidation-title guardian-toctou-revalidation-desc" id="guardian-toctou-revalidation-root">
+  <title id="guardian-toctou-revalidation-title">ScoreAuthorization 快照捕获与 is_current 防 TOCTOU 漂移校验</title>
+  <desc id="guardian-toctou-revalidation-desc">展示评估阶段 ServingAssessment 随工具单元捕获 ScoreAuthorization 快照，并在异步等待窗口结束后由 is_current 对照实时 CodexThread 重算 permissions、settings、environments、local、review_context_revision、root 与 model 七维状态以拦截 TOCTOU 漂移。</desc>
+  <defs>
+    <style>
+      #guardian-toctou-revalidation-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #guardian-toctou-revalidation-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="gtr-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="gtr-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="gtr-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="gtr-arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a"/>
+    </marker>
+  </defs>
+
+  <!-- 画布底板 -->
+  <rect x="0" y="0" width="960" height="480" fill="#ffffff"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">ScoreAuthorization 快照捕获与 is_current 防 TOCTOU 漂移校验</text>
+
+  <!-- ==================== 连线层（先于节点绘制） ==================== -->
+  <!-- 1. Node 1 -> Node 2 (Time of Check -> Async Window) -->
+  <path d="M 152 248 L 152 288" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#gtr-arrow-ink)"/>
+  <rect x="164" y="258" width="84" height="18" rx="4" fill="#ffffff"/>
+  <text x="206" y="271" text-anchor="middle" font-size="11" font-weight="600" fill="#64748b" class="sans">异步等待窗口</text>
+
+  <!-- 2. Node 1 -> Node 3 (携带快照) -->
+  <path d="M 272 176 L 304 176 Q 312 176 312 184 L 312 224 Q 312 232 320 232 L 344 232" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#gtr-arrow-link)"/>
+  <rect x="280" y="148" width="56" height="18" rx="4" fill="#ffffff"/>
+  <text x="308" y="161" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">携带快照</text>
+
+  <!-- 3. Node 2 -> Node 3 (窗口期结束触发重验) -->
+  <path d="M 272 340 L 304 340 Q 312 340 312 332 L 312 292 Q 312 284 320 284 L 344 284" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#gtr-arrow-ink)"/>
+  <rect x="280" y="348" width="56" height="18" rx="4" fill="#ffffff"/>
+  <text x="308" y="361" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">执行前重验</text>
+
+  <!-- 4. Node 4 (Live CodexThread) -> Node 3 -->
+  <path d="M 476 144 L 476 184" fill="none" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#gtr-arrow-link)"/>
+  <rect x="488" y="154" width="108" height="18" rx="4" fill="#ffffff"/>
+  <text x="542" y="167" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="mono">Self::current()</text>
+
+  <!-- 5. Node 3 -> Node 5 (Ok(true)) -->
+  <path d="M 608 232 L 640 232 Q 648 232 648 224 L 648 176 Q 648 168 656 168 L 680 168" fill="none" stroke="#16a34a" stroke-width="2" marker-end="url(#gtr-arrow-green)"/>
+  <rect x="616" y="140" width="56" height="18" rx="4" fill="#ffffff"/>
+  <text x="644" y="153" text-anchor="middle" font-size="11" font-weight="600" fill="#16a34a" class="mono">Ok(true)</text>
+
+  <!-- 6. Node 3 -> Node 6 (Ok(false)) -->
+  <path d="M 608 284 L 640 284 Q 648 284 648 292 L 648 328 Q 648 336 656 336 L 680 336" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#gtr-arrow-accent)"/>
+  <rect x="612" y="344" width="64" height="18" rx="4" fill="#ffffff"/>
+  <text x="644" y="357" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="mono">Ok(false)</text>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Node 1: ServingAssessment -->
+  <rect x="32" y="104" width="240" height="144" rx="8" fill="#ffffff"/>
+  <rect x="32" y="104" width="240" height="144" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="152" y="132" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">ServingAssessment</text>
+  <text x="152" y="156" text-anchor="middle" font-size="12" fill="#334155" class="sans">Time-of-Check 评估快照</text>
+  <text x="152" y="180" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">requires_review: bool</text>
+  <text x="152" y="200" text-anchor="middle" font-size="11" fill="#334155" class="mono">authorization: ScoreAuthorization</text>
+  <text x="152" y="224" text-anchor="middle" font-size="11" fill="#64748b" class="sans">随工具/代码单元共存，无独立缓存</text>
+
+  <!-- Node 2: Async Drift Window -->
+  <rect x="32" y="288" width="240" height="104" rx="8" fill="#ffffff"/>
+  <rect x="32" y="288" width="240" height="104" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="152" y="316" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">排队与推理并发窗口</text>
+  <text x="152" y="340" text-anchor="middle" font-size="12" fill="#334155" class="sans">权限、设置、模型或上下文版本</text>
+  <text x="152" y="360" text-anchor="middle" font-size="12" fill="#334155" class="sans">可能在裁决前发生中途变更</text>
+
+  <!-- Node 4: Live CodexThread 7-field state -->
+  <rect x="344" y="68" width="264" height="76" rx="8" fill="#ffffff"/>
+  <rect x="344" y="68" width="264" height="76" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="476" y="92" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="sans">实时线程 7 维安全状态</text>
+  <text x="476" y="112" text-anchor="middle" font-size="11" fill="#334155" class="mono">permissions · settings · environments</text>
+  <text x="476" y="128" text-anchor="middle" font-size="11" fill="#334155" class="mono">local · rev · root · model</text>
+
+  <!-- Node 3: ScoreAuthorization::is_current (Focal) -->
+  <rect x="344" y="184" width="264" height="148" rx="8" fill="#ffffff"/>
+  <rect x="344" y="184" width="264" height="148" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="476" y="216" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">ScoreAuthorization::</text>
+  <text x="476" y="236" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">is_current(&amp;thread)</text>
+  <text x="476" y="264" text-anchor="middle" font-size="12" fill="#334155" class="sans">Time-of-Use 精确等价校验</text>
+  <text x="476" y="288" text-anchor="middle" font-size="12" font-weight="600" fill="#d9531e" class="mono">self == &amp;current</text>
+  <text x="476" y="312" text-anchor="middle" font-size="11" fill="#64748b" class="sans">含 root 与 root_review_context_revision</text>
+
+  <!-- Node 5: Ok(true) -->
+  <rect x="680" y="112" width="248" height="112" rx="8" fill="#ffffff"/>
+  <rect x="680" y="112" width="248" height="112" rx="8" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="804" y="142" text-anchor="middle" font-size="14" font-weight="700" fill="#16a34a" class="sans">状态一致 · 授权有效</text>
+  <text x="804" y="168" text-anchor="middle" font-size="12" fill="#334155" class="sans">7 维指纹与评估期完全吻合</text>
+  <text x="804" y="192" text-anchor="middle" font-size="11" fill="#334155" class="sans">允许按 Guardian 评估结果继续执行</text>
+
+  <!-- Node 6: Ok(false) -->
+  <rect x="680" y="280" width="248" height="112" rx="8" fill="#ffffff"/>
+  <rect x="680" y="280" width="248" height="112" rx="8" fill="rgba(217,83,30,0.05)" stroke="#d9531e" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="804" y="310" text-anchor="middle" font-size="14" font-weight="700" fill="#d9531e" class="sans">检测到 TOCTOU 漂移 · 拒绝复用</text>
+  <text x="804" y="336" text-anchor="middle" font-size="12" fill="#334155" class="sans">任一配置或上下文版本不匹配</text>
+  <text x="804" y="360" text-anchor="middle" font-size="11" fill="#334155" class="sans">旧评分即刻作废，阻断过期放行</text>
+
+  <!-- ==================== 底部图例条 ==================== -->
+  <line x1="32" y1="424" x2="928" y2="424" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="32" y="452" font-size="11" font-weight="700" fill="#334155" class="mono">LEGEND</text>
+
+  <rect x="116" y="440" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="140" y="452" font-size="12" fill="#334155" class="sans">TOCTOU 门禁校验点</text>
+
+  <rect x="284" y="440" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="308" y="452" font-size="12" fill="#334155" class="sans">异步并发时间窗</text>
+
+  <line x1="444" y1="448" x2="476" y2="448" stroke="#16a34a" stroke-width="2"/>
+  <text x="484" y="452" font-size="12" fill="#334155" class="sans">状态一致放行</text>
+
+  <line x1="600" y1="448" x2="632" y2="448" stroke="#d9531e" stroke-width="2"/>
+  <text x="640" y="452" font-size="12" fill="#334155" class="sans">漂移拦截作废</text>
+</svg>

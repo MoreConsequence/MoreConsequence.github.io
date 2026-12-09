@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="codex-thread-registry-guardian-lock-title codex-thread-registry-guardian-lock-desc" id="codex-thread-registry-guardian-lock-root">
+  <title id="codex-thread-registry-guardian-lock-title">ThreadRegistry 的锁域切分与 Guardian 原子发布</title>
+  <desc id="codex-thread-registry-guardian-lock-desc">展示 ThreadRegistry 用一把 RwLock 同时保护线程成员表与 Guardian 发布状态，reserve_guardian_policy_revision 在锁内递增修订号，策略加载与会话更新在锁外完成，发布阶段只提交 published 修订；remove 在同一写锁内调用 forget_v2_residency 与 revoke_ema。</desc>
+  <defs>
+    <style>
+      #codex-thread-registry-guardian-lock-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #codex-thread-registry-guardian-lock-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="trg-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="640" fill="#ffffff"/>
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">ThreadRegistry 的锁域切分与 Guardian 原子发布</text>
+
+  <!-- 锁域分组（先绘制，作为背景） -->
+  <rect x="36" y="228" width="264" height="144" rx="12" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="48" y="220" font-size="11" font-weight="600" fill="#64748b" class="mono" letter-spacing="0.08em">写锁内</text>
+  <rect x="356" y="228" width="248" height="144" rx="12" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="368" y="220" font-size="11" font-weight="600" fill="#64748b" class="mono" letter-spacing="0.08em">锁外</text>
+  <rect x="660" y="228" width="264" height="144" rx="12" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="672" y="220" font-size="11" font-weight="600" fill="#64748b" class="mono" letter-spacing="0.08em">写锁内</text>
+  <rect x="36" y="408" width="888" height="140" rx="12" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="48" y="402" font-size="11" font-weight="600" fill="#64748b" class="mono">同一写锁 · 成员移除与两侧运行时清理</text>
+
+  <!-- 阶段推进箭头（先于节点绘制，置于底层） -->
+  <path d="M 288 302 L 368 302" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#trg-arrow-ink)"/>
+  <path d="M 592 302 L 672 302" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#trg-arrow-ink)"/>
+  <rect x="296" y="278" width="64" height="14" rx="2" fill="#ffffff"/>
+  <text x="328" y="289" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">释放写锁</text>
+  <rect x="600" y="278" width="64" height="14" rx="2" fill="#ffffff"/>
+  <text x="632" y="289" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">重新加锁</text>
+
+  <path d="M 300 478 L 332 478" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#trg-arrow-ink)"/>
+  <path d="M 584 478 L 616 478" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#trg-arrow-ink)"/>
+
+  <!-- 共享状态 -->
+  <rect x="48" y="64" width="864" height="124" rx="8" fill="#ffffff"/>
+  <rect x="48" y="64" width="864" height="124" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <line x1="470" y1="84" x2="470" y2="170" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="72" y="94" font-size="14" font-weight="700" fill="#0f172a" class="mono">RwLock&lt;ThreadRegistryState&gt;</text>
+  <text x="72" y="124" font-size="12" font-weight="700" fill="#0f172a" class="mono">threads: LiveThreads</text>
+  <text x="72" y="146" font-size="11" fill="#334155" class="mono">HashMap&lt;ThreadId, Arc&lt;CodexThread&gt;&gt;</text>
+  <text x="72" y="168" font-size="11" fill="#64748b" class="sans">线程成员与 Guardian 发布共用同一写锁</text>
+  <text x="500" y="124" font-size="11" fill="#334155" class="mono">last_guardian_revision: u64</text>
+  <text x="500" y="146" font-size="11" fill="#334155" class="mono">published_guardian_revision: u64</text>
+  <text x="500" y="168" font-size="11" fill="#334155" class="mono">guardian_refresh: Option&lt;watch::Receiver&lt;()&gt;&gt;</text>
+
+  <!-- 发布路径 -->
+  <rect x="48" y="248" width="240" height="108" rx="8" fill="#ffffff"/>
+  <rect x="48" y="248" width="240" height="108" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="168" y="282" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">reserve_guardian_</text>
+  <text x="168" y="302" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">policy_revision</text>
+  <text x="168" y="330" text-anchor="middle" font-size="12" fill="#334155" class="sans">锁内 · checked_add(1)</text>
+  <text x="168" y="350" text-anchor="middle" font-size="11" fill="#64748b" class="sans">溢出即失败</text>
+
+  <rect x="368" y="248" width="224" height="108" rx="8" fill="#ffffff"/>
+  <rect x="368" y="248" width="224" height="108" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="480" y="280" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">策略加载 / 会话更新</text>
+  <text x="480" y="308" text-anchor="middle" font-size="12" fill="#334155" class="sans">锁外 · 不持有 RwLock</text>
+  <text x="480" y="332" text-anchor="middle" font-size="11" fill="#64748b" class="sans">释放写锁后再执行</text>
+  <text x="480" y="350" text-anchor="middle" font-size="11" fill="#64748b" class="sans">锁外路径不占用写锁</text>
+
+  <rect x="672" y="248" width="240" height="108" rx="8" fill="#ffffff"/>
+  <rect x="672" y="248" width="240" height="108" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="792" y="280" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">原子发布提交点</text>
+  <text x="792" y="308" text-anchor="middle" font-size="11" fill="#334155" class="mono">published_guardian_revision</text>
+  <text x="792" y="332" text-anchor="middle" font-size="11" fill="#64748b" class="sans">guardian_refresh 刷新信号</text>
+  <text x="792" y="350" text-anchor="middle" font-size="11" fill="#64748b" class="sans">成员与发布同步可见</text>
+
+  <!-- 移除路径 -->
+  <rect x="48" y="428" width="252" height="100" rx="8" fill="#ffffff"/>
+  <rect x="48" y="428" width="252" height="100" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="174" y="460" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">ThreadRegistry::remove</text>
+  <text x="174" y="486" text-anchor="middle" font-size="12" fill="#334155" class="sans">成员移除</text>
+  <text x="174" y="508" text-anchor="middle" font-size="11" fill="#64748b" class="mono">独占写锁内</text>
+
+  <rect x="332" y="428" width="252" height="100" rx="8" fill="#ffffff"/>
+  <rect x="332" y="428" width="252" height="100" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="458" y="460" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">forget_v2_residency</text>
+  <text x="458" y="486" text-anchor="middle" font-size="12" fill="#334155" class="mono">local_agent_runtime</text>
+  <text x="458" y="508" text-anchor="middle" font-size="11" fill="#64748b" class="sans">清理 V2 驻留</text>
+
+  <rect x="616" y="428" width="296" height="100" rx="8" fill="#ffffff"/>
+  <rect x="616" y="428" width="296" height="100" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="764" y="460" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">revoke_ema</text>
+  <text x="764" y="486" text-anchor="middle" font-size="12" fill="#334155" class="mono">mcp_runtime</text>
+  <text x="764" y="508" text-anchor="middle" font-size="11" fill="#64748b" class="sans">撤销 EMA 状态</text>
+
+  <!-- 底部图例 -->
+  <line x1="36" y1="568" x2="924" y2="568" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="36" y="592" font-size="11" font-weight="700" fill="#334155" class="mono" letter-spacing="0.12em">LEGEND</text>
+  <rect x="112" y="580" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="136" y="592" font-size="12" fill="#334155" class="sans">锁外执行路径</text>
+  <rect x="260" y="580" width="16" height="16" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="284" y="592" font-size="12" fill="#334155" class="sans">锁内短临界区</text>
+  <rect x="420" y="580" width="16" height="16" rx="4" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="444" y="592" font-size="12" fill="#334155" class="sans">受保护的共享状态</text>
+  <text x="620" y="592" font-size="12" fill="#334155" class="sans">实线箭头 = 阶段推进</text>
+</svg>

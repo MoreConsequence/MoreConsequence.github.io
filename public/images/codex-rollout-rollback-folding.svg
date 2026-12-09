@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 600" width="1120" height="600" role="img" aria-labelledby="codex-rollout-rollback-folding-title codex-rollout-rollback-folding-desc" id="codex-rollout-rollback-folding-root">
+  <title id="codex-rollout-rollback-folding-title">回滚折叠后的有效用户消息索引</title>
+  <desc id="codex-rollout-rollback-folding-desc">展示 user_message_positions_in_rollout 如何扫描 ResponseItem、排除 realtime_session_end_input 并记录 user_positions，再把 ThreadRolledBack 折叠为 len.saturating_sub(num_turns)，使下游按回滚后的有效历史计数，而不是按原始事件流的条数计数。</desc>
+  <defs>
+    <style>
+      #codex-rollout-rollback-folding-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #codex-rollout-rollback-folding-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="rrf-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="rrf-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1118" height="598" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="560" y="40" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">回滚折叠后的有效用户消息索引</text>
+
+  <!-- 主链路箭头（先于节点绘制） -->
+  <path d="M 232 164 L 272 164" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#rrf-arrow-ink)"/>
+  <path d="M 512 164 L 552 164" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#rrf-arrow-ink)"/>
+  <path d="M 776 164 L 816 164" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#rrf-arrow-ink)"/>
+
+  <!-- 排除分支 -->
+  <path d="M 392 224 L 392 264" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6,4" marker-end="url(#rrf-arrow-muted)"/>
+
+  <!-- 主链路节点 -->
+  <rect x="32" y="104" width="200" height="120" rx="8" fill="#ffffff"/>
+  <rect x="32" y="104" width="200" height="120" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="132" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">RolloutItem 流</text>
+  <text x="132" y="166" text-anchor="middle" font-size="11" fill="#334155" class="mono">ResponseItem / EventMsg</text>
+  <text x="132" y="188" text-anchor="middle" font-size="12" fill="#64748b" class="sans">只追加，不回写</text>
+
+  <rect x="272" y="104" width="240" height="120" rx="8" fill="#ffffff"/>
+  <rect x="272" y="104" width="240" height="120" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="392" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">扫描 ResponseItem</text>
+  <text x="392" y="166" text-anchor="middle" font-size="11" fill="#334155" class="mono">parse_turn_item(&amp;item.item)</text>
+  <text x="392" y="188" text-anchor="middle" font-size="12" fill="#64748b" class="sans">命中 TurnItem::UserMessage</text>
+
+  <rect x="552" y="104" width="224" height="120" rx="8" fill="#ffffff"/>
+  <rect x="552" y="104" width="224" height="120" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="664" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">user_positions</text>
+  <text x="664" y="166" text-anchor="middle" font-size="11" fill="#334155" class="mono">Vec&lt;usize&gt; 有序位置表</text>
+  <text x="664" y="188" text-anchor="middle" font-size="12" fill="#64748b" class="sans">每条用户消息一项</text>
+
+  <rect x="816" y="104" width="272" height="120" rx="8" fill="#ffffff"/>
+  <rect x="816" y="104" width="272" height="120" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="952" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">ThreadRolledBack 折叠</text>
+  <text x="952" y="166" text-anchor="middle" font-size="11" fill="#334155" class="mono">len.saturating_sub(num_turns)</text>
+  <text x="952" y="188" text-anchor="middle" font-size="12" fill="#64748b" class="sans">改用回滚后的有效历史</text>
+
+  <!-- 排除分支节点 -->
+  <rect x="272" y="264" width="296" height="72" rx="8" fill="#ffffff"/>
+  <rect x="272" y="264" width="296" height="72" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="420" y="292" text-anchor="middle" font-size="12" font-weight="700" fill="#334155" class="mono">realtime_session_end_input</text>
+  <text x="420" y="314" text-anchor="middle" font-size="11" fill="#64748b" class="sans">解析为 UserMessage，但不计入位置</text>
+
+  <!-- 折叠示意面板 -->
+  <rect x="32" y="368" width="1056" height="184" rx="8" fill="#ffffff"/>
+  <rect x="32" y="368" width="1056" height="184" rx="8" fill="#F1F5F9" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- 折叠示意箭头（面板之后绘制，避免被底板遮盖） -->
+  <path d="M 240 460 L 360 460" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#rrf-arrow-ink)"/>
+  <path d="M 616 460 L 712 460" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#rrf-arrow-ink)"/>
+
+  <text x="52" y="400" font-size="14" font-weight="700" fill="#0f172a" class="sans">位置向量的折叠语义（示意）</text>
+
+  <rect x="52" y="424" width="188" height="72" rx="6" fill="#ffffff"/>
+  <rect x="52" y="424" width="188" height="72" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="146" y="448" text-anchor="middle" font-size="12" fill="#64748b" class="sans">折叠前</text>
+  <text x="146" y="476" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="mono">[1, 3, 5] · len = 3</text>
+
+  <rect x="360" y="424" width="256" height="72" rx="6" fill="#ffffff"/>
+  <rect x="360" y="424" width="256" height="72" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="488" y="448" text-anchor="middle" font-size="12" fill="#334155" class="mono">saturating_sub(num_turns)</text>
+  <text x="488" y="476" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="mono">len = 3 → 2</text>
+
+  <rect x="712" y="424" width="256" height="72" rx="6" fill="#ffffff"/>
+  <rect x="712" y="424" width="256" height="72" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="840" y="448" text-anchor="middle" font-size="12" fill="#64748b" class="sans">折叠后</text>
+  <text x="840" y="476" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a" class="mono">[1, 3] · len = 2</text>
+
+  <!-- 箭头标签：遮罩与线保持 6px 间距 -->
+  <rect x="252" y="440" width="96" height="14" rx="2" fill="#F1F5F9"/>
+  <text x="300" y="451" text-anchor="middle" font-size="11" fill="#64748b" class="mono">num_turns = 1</text>
+
+  <text x="52" y="524" font-size="12" fill="#334155" class="sans">截断只作用于位置向量，原始 RolloutItem 流不被重写。</text>
+  <text x="52" y="544" font-size="12" fill="#334155" class="sans">下游取第 n 条用户消息时，按折叠后的有效历史计数。</text>
+</svg>

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 570" role="img" aria-labelledby="f1-title f1-desc">
+  <title id="f1-title">图 1 · AI 内部自证闭环 vs Jepsen 外部对抗验证边界</title>
+  <desc id="f1-desc">对比 AI 辅助研发内部自证闭环（代码生成、误报修复与文档幻觉）与 Jepsen 外部对抗验证环（compare 对拍 PostgreSQL、internal-sim + 缩减器、rw / append 并发历史检查器），并标明单服务器单客户端无故障注入测试条件及未测功能与 1.1.19-rc.13 未复测边界。</desc>
+  <defs>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+      .ink { fill: #0F172A; }
+      .muted { fill: #475569; }
+    </style>
+  </defs>
+
+  <!-- 不透明画框底板 (clean-slate) -->
+  <rect x="1" y="1" width="998" height="568" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text class="sans ink" x="28" y="40" font-size="20" font-weight="700">图 1 · AI 内部自证闭环 vs Jepsen 外部对抗验证边界</text>
+
+  <!-- 左侧容器：AI 研发内部自证闭环 -->
+  <rect x="28" y="64" width="414" height="422" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans ink" x="48" y="92" font-size="15" font-weight="700">AI 辅助研发内部闭环（失真信号源）</text>
+
+  <!-- 左节点 1：LLM 代码生成 -->
+  <rect x="52" y="114" width="366" height="68" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text class="sans ink" x="235" y="140" text-anchor="middle" font-size="14" font-weight="700">LLM 驱动快速实现与版本迭代</text>
+  <text class="sans muted" x="235" y="162" text-anchor="middle" font-size="12">Rust 多模型库 · 无 changelog 凭空发布新 RC</text>
+
+  <!-- 左节点 2：AI 误报修复与测试委托 -->
+  <rect x="52" y="218" width="366" height="68" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans ink" x="235" y="244" text-anchor="middle" font-size="14" font-weight="700">LLM 工具链误报“已修复”与测试委托</text>
+  <text class="sans muted" x="235" y="266" text-anchor="middle" font-size="12">声称跑过 SQLancer / Jepsen 套；基础语义缺失</text>
+
+  <!-- 左节点 3：表面成熟度与文档幻觉 -->
+  <rect x="52" y="322" width="366" height="68" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans ink" x="235" y="348" text-anchor="middle" font-size="14" font-weight="700">表面成熟度包装与文档幻觉</text>
+  <text class="sans muted" x="235" y="370" text-anchor="middle" font-size="12">1087x 宣称 · TLA+ 声明 · 13 种 SDK 虚构坐标</text>
+
+  <!-- 左侧内部连线 -->
+  <path d="M 235 182 L 235 218" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#arr-slate)"/>
+  <path d="M 235 286 L 235 322" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#arr-slate)"/>
+
+  <!-- 左侧底部理解黑洞条 -->
+  <rect x="52" y="414" width="366" height="52" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="235" y="436" text-anchor="middle" font-size="13" font-weight="700" fill="#B45309">理解黑洞：团队无法解释根因与修复机理</text>
+  <text class="sans muted" x="235" y="454" text-anchor="middle" font-size="11">如字符串退化为整数为何出现、又为何在 rc-1 消失</text>
+
+  <!-- 右侧容器：Jepsen 外部对抗验证环 -->
+  <rect x="526" y="64" width="446" height="422" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans ink" x="546" y="92" font-size="15" font-weight="700">Jepsen 外部对抗验证环（1.1.4 → 1.1.18.11.rc-22）</text>
+
+  <!-- 右侧前提横幅 -->
+  <rect x="546" y="108" width="406" height="36" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="749" y="131" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E">极简触发前提：单服务器 · 单客户端 · 无故障注入 (no faults)</text>
+
+  <!-- 右节点 1：compare workload -->
+  <rect x="546" y="166" width="212" height="84" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans ink" x="652" y="192" text-anchor="middle" font-size="14" font-weight="700">compare 对拍测试</text>
+  <text class="sans muted" x="652" y="213" text-anchor="middle" font-size="12">~2000 行 test.check</text>
+  <text class="sans muted" x="652" y="231" text-anchor="middle" font-size="12">生成随机 Schema 与 SQL</text>
+
+  <!-- 右节点 2：PostgreSQL 参考实现 -->
+  <rect x="784" y="166" width="168" height="84" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans ink" x="868" y="196" text-anchor="middle" font-size="14" font-weight="700">PostgreSQL</text>
+  <text class="sans muted" x="868" y="217" text-anchor="middle" font-size="12">参考行为基线</text>
+  <text class="sans muted" x="868" y="235" text-anchor="middle" font-size="12">同构输入双端执行</text>
+
+  <!-- compare <-> PostgreSQL 双向对比线 -->
+  <path d="M 758 208 L 784 208" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-start="url(#arr-blue)" marker-end="url(#arr-blue)"/>
+
+  <!-- 右节点 3a：internal-sim + 缩减器 -->
+  <rect x="546" y="286" width="196" height="76" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text class="sans ink" x="644" y="310" text-anchor="middle" font-size="13" font-weight="700">internal-sim + 缩减器</text>
+  <text class="sans muted" x="644" y="330" text-anchor="middle" font-size="12">单事务自洽与最小复现序列</text>
+  <text class="sans muted" x="644" y="348" text-anchor="middle" font-size="11">后期易被次要语义差异阻断</text>
+
+  <!-- 右节点 3b：rw / append 并发历史检查器 -->
+  <rect x="756" y="286" width="196" height="76" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans ink" x="854" y="310" text-anchor="middle" font-size="13" font-weight="700">rw / append 历史检查器</text>
+  <text class="sans muted" x="854" y="330" text-anchor="middle" font-size="12">Elle 依赖环与并发历史分析</text>
+  <text class="sans muted" x="854" y="348" text-anchor="middle" font-size="11">捕获 #73 / #107 / #110</text>
+
+  <!-- compare -> internal-sim 连线 -->
+  <path d="M 652 250 L 652 286" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arr-blue)"/>
+  <rect x="662" y="257" width="114" height="20" rx="4" fill="#FFFFFF"/>
+  <text class="mono muted" x="719" y="271" text-anchor="middle" font-size="11">结果不一致触发</text>
+
+  <!-- 右节点 4：96 个问题输出 -->
+  <rect x="546" y="394" width="406" height="72" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="749" y="421" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309">实证发现 96 个问题（rc-22 仍留 10 个未解）</text>
+  <text class="sans muted" x="749" y="443" text-anchor="middle" font-size="12">occ 正常操作丢失已提交写 · serializable 仍见 Lost Update</text>
+
+  <!-- 子框 -> 96 问题 连线 -->
+  <path d="M 644 362 L 644 394" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-amber)"/>
+  <path d="M 854 362 L 854 394" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-amber)"/>
+
+  <!-- 跨界连线：左 -> 右（发布构建交付审计） -->
+  <path d="M 418 148 L 484 148 L 484 208 L 546 208" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arr-blue)"/>
+  <rect x="444" y="162" width="80" height="34" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text class="sans ink" x="484" y="176" text-anchor="middle" font-size="11" font-weight="700">待测构建</text>
+  <text class="mono muted" x="484" y="191" text-anchor="middle" font-size="11">1.1.4+</text>
+
+  <!-- 跨界连线：右 -> 左（最小反例回流） -->
+  <path d="M 546 430 L 484 430 L 484 252 L 418 252" fill="none" stroke="#B45309" stroke-width="1.75" stroke-dasharray="5 4" marker-end="url(#arr-amber)"/>
+  <rect x="442" y="324" width="84" height="34" rx="4" fill="#F8FAFC" stroke="#B45309" stroke-width="1"/>
+  <text class="sans" x="484" y="338" text-anchor="middle" font-size="11" font-weight="700" fill="#B45309">最小反例</text>
+  <text class="mono muted" x="484" y="353" text-anchor="middle" font-size="11">#18 4=5</text>
+
+  <!-- 底部审计与声明边界栏 -->
+  <rect x="28" y="504" width="944" height="44" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans ink" x="44" y="531" font-size="12" font-weight="700">审计与声明边界：</text>
+  <text class="sans muted" x="156" y="531" font-size="12">未测多节点复制 / 向量检索 / Redis &amp; HTTP API / Particles UDF  |  1.1.19-rc.13 为 Orkes 单方面声明修复，未经 Jepsen 复测</text>
+</svg>

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1200 580" width="1200" height="580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="openhands-pid-reuse-proc-stat-title openhands-pid-reuse-proc-stat-desc">
+<title id="openhands-pid-reuse-proc-stat-title">为什么 PID 存活检查要同时比对主机、进程状态与启动时钟</title>
+<desc id="openhands-pid-reuse-proc-stat-desc">展示 _owner_is_dead 的判定路径：缺少 owner_host 或 owner_pid 的旧租约与跨主机租约直接返回 False，沿用 TTL-only 语义；同主机时依次检查 /proc/&lt;pid&gt;/stat 的 Z 与 X 状态、os.kill(pid, 0) 的 ProcessLookupError 与 PermissionError，以及 owner_started_at 是否等于启动时钟，从而识别容器重启后的 PID 复用。</desc>
+<defs>
+<marker id="ops-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/></marker>
+<marker id="ops-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/></marker>
+</defs>
+
+<!-- 不透明画框底板 -->
+<rect x="1" y="1" width="1198" height="578" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+<!-- 标题与副标题 -->
+<text x="600" y="44" text-anchor="middle" font-size="22" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">为什么 PID 存活检查要同时比对主机、进程状态与启动时钟</text>
+<text x="600" y="70" text-anchor="middle" font-size="13" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">PID 号会被容器复用，只有主机、进程状态与启动时钟合起来才标识一次进程化身</text>
+
+<!-- 箭头先于节点绘制 -->
+<path d="M 242 315 H 274" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#ops-arrow)"/>
+<path d="M 394 250 V 212" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#ops-arrow)"/>
+<path d="M 514 315 H 580" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#ops-arrow)"/>
+<path d="M 1020 245 H 1056" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#ops-arrow)"/>
+<path d="M 1020 395 H 1056" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#ops-arrow)"/>
+
+<!-- 同主机分支的标注 -->
+<rect x="521" y="293" width="52" height="14" rx="2" fill="#F8FAFC"/>
+<text x="547" y="304" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">同主机</text>
+
+<!-- 判定入口与闸门 -->
+<rect x="32" y="250" width="210" height="130" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="137" y="292" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">判定入口</text>
+<text x="137" y="318" text-anchor="middle" font-size="12" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">_owner_is_dead</text>
+<text x="137" y="342" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">payload: LeasePayload</text>
+
+<rect x="274" y="250" width="240" height="130" rx="6" fill="#F1F5F9" stroke="#334155" stroke-width="1.5"/>
+<text x="394" y="292" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">主机与字段闸门</text>
+<text x="394" y="318" text-anchor="middle" font-size="11" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">owner_host == 本机？</text>
+<text x="394" y="342" text-anchor="middle" font-size="11" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">owner_pid 存在？</text>
+
+<!-- 早退分支 -->
+<rect x="274" y="92" width="280" height="120" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="414" y="120" text-anchor="middle" font-size="11" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">缺 owner_host / owner_pid</text>
+<text x="414" y="144" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">→ False：沿用 TTL-only</text>
+<line x1="294" y1="158" x2="534" y2="158" stroke="#E2E8F0" stroke-width="1"/>
+<text x="414" y="180" text-anchor="middle" font-size="11" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">owner_host ≠ _current_host()</text>
+<text x="414" y="200" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">→ False：不跨主机查 PID</text>
+
+<!-- 同主机证据链 -->
+<rect x="580" y="172" width="440" height="298" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="604" y="212" text-anchor="start" font-size="15" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">同主机证据链</text>
+<text x="604" y="250" text-anchor="start" font-size="12" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">/proc/&lt;pid&gt;/stat</text>
+<text x="604" y="272" text-anchor="start" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">state ∈ {Z, X} → 视为已死</text>
+<line x1="604" y1="300" x2="996" y2="300" stroke="#E2E8F0" stroke-width="1"/>
+<text x="604" y="330" text-anchor="start" font-size="12" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">os.kill(pid, 0)</text>
+<text x="604" y="352" text-anchor="start" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">ESRCH → 已死；EPERM / 未知 OSError → 视为存活</text>
+<line x1="604" y1="380" x2="996" y2="380" stroke="#E2E8F0" stroke-width="1"/>
+<text x="604" y="410" text-anchor="start" font-size="12" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">owner_started_at</text>
+<text x="604" y="432" text-anchor="start" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">与 start_time 不一致 → PID 被复用</text>
+
+<!-- 判定出口 -->
+<rect x="1056" y="200" width="120" height="110" rx="6" fill="rgba(180,83,9,0.06)" stroke="#B45309" stroke-width="2"/>
+<text x="1116" y="236" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">True</text>
+<text x="1116" y="262" text-anchor="middle" font-size="12" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">视为已死</text>
+<text x="1116" y="284" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">可接管</text>
+
+<rect x="1056" y="350" width="120" height="110" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="1116" y="386" text-anchor="middle" font-size="14" font-weight="700" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">False</text>
+<text x="1116" y="412" text-anchor="middle" font-size="12" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">视为存活</text>
+<text x="1116" y="434" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">拒绝抢占</text>
+
+<!-- 脚注 -->
+<text x="32" y="540" text-anchor="start" font-size="12" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">DEFAULT_LEASE_TTL_SECONDS = 45.0：进程判据不可用时，接管只能等租约自然过期。</text>
+</svg>

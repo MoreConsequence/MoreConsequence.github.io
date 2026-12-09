@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="depth-guard-title depth-guard-desc">
+  <title id="depth-guard-title">有界包装器递归与 Fail-Closed 熔断机制</title>
+  <desc id="depth-guard-desc">展示 dangerous_command_match_with_depth 如何在检查 dangerous_command_match_for_exec 后，通过 parse_shell_lc_literal_commands 递归解包嵌套 Shell 包装器，并在 wrapper_depth 超过 MAX_DANGEROUS_COMMAND_WRAPPER_DEPTH = 8 时 Fail-Closed 返回 DangerousCommandMatch::Other。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arrow-danger" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="960" height="520" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="32" y="40" font-size="20" font-weight="700" fill="#0f172a" class="sans">有界包装器递归与 Fail-Closed 熔断：dangerous_command_match_with_depth</text>
+  <text x="32" y="64" font-size="12" fill="#334155" class="sans">针对多层嵌套 Shell 包装，在深度 ≤ 8 时逐层剥壳提取静态词；一旦越界立即 Fail-Closed 返回危险信号</text>
+
+  <!-- Row 1: Entry -> Depth Guard -> Fail-Closed Output -->
+  <rect x="32" y="96" width="228" height="104" rx="8" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="146" y="124" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">危险检测入口</text>
+  <text x="146" y="146" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">dangerous_command_match_with_depth</text>
+  <text x="146" y="168" text-anchor="middle" font-size="11" fill="#334155" class="mono">(command, wrapper_depth, platform)</text>
+  <text x="146" y="188" text-anchor="middle" font-size="11" fill="#334155" class="sans">platform: Posix | Windows</text>
+
+  <rect x="344" y="96" width="268" height="104" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="478" y="124" text-anchor="middle" font-size="14" font-weight="700" fill="#111111" class="sans">递归深度守卫 (Fail-Closed)</text>
+  <text x="478" y="148" text-anchor="middle" font-size="12" font-weight="600" fill="#d9531e" class="mono">wrapper_depth &gt; 8 ?</text>
+  <text x="478" y="170" text-anchor="middle" font-size="11" fill="#334155" class="mono">MAX_DANGEROUS_COMMAND_WRAPPER_DEPTH</text>
+  <text x="478" y="190" text-anchor="middle" font-size="11" fill="#334155" class="sans">防深层嵌套绕过与栈耗尽</text>
+
+  <rect x="692" y="96" width="236" height="104" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+  <text x="810" y="126" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">越界熔断：默认判危</text>
+  <text x="810" y="152" text-anchor="middle" font-size="11" font-weight="600" fill="#dc2626" class="mono">Some(DangerousCommandMatch::Other)</text>
+  <text x="810" y="178" text-anchor="middle" font-size="12" fill="#334155" class="sans">宁可误拦深层包装，绝不放行</text>
+
+  <!-- Row 2: Direct Exec Match -> Match Hit Output -->
+  <rect x="344" y="244" width="268" height="100" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="478" y="274" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">当前层直接规则匹配</text>
+  <text x="478" y="298" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">dangerous_command_match_for_exec</text>
+  <text x="478" y="322" text-anchor="middle" font-size="12" fill="#334155" class="sans">校验顶层命令是否命中高危模式</text>
+
+  <rect x="692" y="244" width="236" height="100" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="810" y="274" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">命中高危指令拦截</text>
+  <text x="810" y="298" text-anchor="middle" font-size="12" font-weight="600" fill="#dc2626" class="mono">Some(ForcedRm | Other)</text>
+  <text x="810" y="322" text-anchor="middle" font-size="12" fill="#334155" class="sans">立即短路返回，触发安全审批</text>
+
+  <!-- Row 3: Nested Literal Extraction -> Safe Output -->
+  <rect x="344" y="388" width="268" height="104" rx="8" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="478" y="418" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">内层包装器 AST 拆解</text>
+  <text x="478" y="442" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">parse_shell_lc_literal_commands</text>
+  <text x="478" y="466" text-anchor="middle" font-size="12" fill="#334155" class="sans">提取控制流 / 子命令中的静态字面量</text>
+
+  <rect x="692" y="388" width="236" height="104" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="810" y="418" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">全层扫描无高危命中</text>
+  <text x="810" y="444" text-anchor="middle" font-size="12" font-weight="600" fill="#16a34a" class="mono">None (Not Dangerous)</text>
+  <text x="810" y="468" text-anchor="middle" font-size="12" fill="#334155" class="sans">当前深度内未发现危险模式</text>
+
+  <!-- Orthogonal Connectors (drawn AFTER nodes, terminating 4px outside borders) -->
+  <!-- Entry -> Guard -->
+  <line x1="260" y1="148" x2="340" y2="148" stroke="#334155" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+
+  <!-- Guard -> Fail-Closed (Yes) -->
+  <line x1="612" y1="148" x2="688" y2="148" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-danger)"/>
+  <rect x="626" y="122" width="50" height="20" rx="4" fill="#ffffff"/>
+  <text x="651" y="136" text-anchor="middle" font-size="12" font-weight="600" fill="#dc2626" class="sans">超限</text>
+
+  <!-- Guard -> Exec Match (No) -->
+  <line x1="478" y1="200" x2="478" y2="240" stroke="#334155" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+  <rect x="488" y="210" width="44" height="20" rx="4" fill="#ffffff"/>
+  <text x="510" y="224" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">≤ 8</text>
+
+  <!-- Exec Match -> Hit -->
+  <line x1="612" y1="294" x2="688" y2="294" stroke="#dc2626" stroke-width="1.75" marker-end="url(#arrow-danger)"/>
+  <rect x="626" y="268" width="50" height="20" rx="4" fill="#ffffff"/>
+  <text x="651" y="282" text-anchor="middle" font-size="12" font-weight="600" fill="#dc2626" class="sans">命中</text>
+
+  <!-- Exec Match -> Nested Extraction -->
+  <line x1="478" y1="344" x2="478" y2="384" stroke="#334155" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+  <rect x="488" y="354" width="56" height="20" rx="4" fill="#ffffff"/>
+  <text x="516" y="368" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">未命中</text>
+
+  <!-- Nested Extraction -> None -->
+  <line x1="612" y1="440" x2="688" y2="440" stroke="#334155" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+  <rect x="622" y="414" width="58" height="20" rx="4" fill="#ffffff"/>
+  <text x="651" y="428" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">无子串</text>
+
+  <!-- Recursion Loop: Nested Extraction left (344, 440) -> left to x=146 -> up to Guard/Entry? Let's route to Entry bottom (146, 204) -->
+  <path d="M 344 440 L 154 440 Q 146 440 146 432 L 146 204" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#arrow-link)"/>
+  <rect x="86" y="308" width="120" height="24" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="146" y="324" text-anchor="middle" font-size="12" font-weight="600" fill="#0284c7" class="mono">wrapper_depth + 1</text>
+</svg>

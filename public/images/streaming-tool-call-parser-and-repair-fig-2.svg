@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">图 2 · repairJson 字符状态机与 parseStreamingJson 4 级降级链</title>
+  <desc id="fig2-desc">展示 repairJson 在字符串内外的状态切换、控制字符与非法转义修复规则，以及 parseStreamingJson 的四级降级解析路径。</desc>
+  <defs>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 画框底板 -->
+  <rect x="1" y="1" width="878" height="438" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 上半区：repairJson 字符状态机 -->
+  <rect x="24" y="20" width="832" height="224" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="440" y="46" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="sans">A. repairJson(json) 单趟字符扫描状态机</text>
+
+  <!-- 状态 1: !inString -->
+  <rect x="44" y="74" width="166" height="146" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="127" y="102" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="mono">!inString</text>
+  <text x="127" y="128" text-anchor="middle" font-size="12" fill="#475569" class="sans">原样透传结构符号</text>
+  <text x="127" y="148" text-anchor="middle" font-size="12" fill="#475569" class="mono">{ } [ ] : , 空白</text>
+  <text x="127" y="182" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">遇 '"' 切换至 inString</text>
+  <text x="127" y="202" text-anchor="middle" font-size="11" fill="#475569" class="sans">不改写结构层换行</text>
+
+  <!-- 状态切换箭头 -->
+  <path d="M 210 124 L 270 124" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+  <rect x="220" y="102" width="40" height="18" rx="3" fill="#FFFFFF"/>
+  <text x="240" y="115" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">'"'</text>
+
+  <path d="M 270 172 L 210 172" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-slate)"/>
+  <rect x="218" y="176" width="44" height="18" rx="3" fill="#FFFFFF"/>
+  <text x="240" y="189" text-anchor="middle" font-size="11" fill="#475569" class="sans">闭合 '"'</text>
+
+  <!-- 状态 2: inString 容器 -->
+  <rect x="270" y="64" width="566" height="164" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="553" y="88" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="mono">inString = true（字符串字面量内部修复）</text>
+
+  <!-- 子分支 1: 反斜杠校验 -->
+  <rect x="288" y="104" width="262" height="108" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="419" y="126" text-anchor="middle" font-size="13" font-weight="600" fill="#1D4ED8" class="sans">分支 1：遇反斜杠 '\'</text>
+  <text x="302" y="148" font-size="12" fill="#0F172A" class="sans">• 末尾孤立 (nextChar 无)：补为 \\</text>
+  <text x="302" y="168" font-size="12" fill="#0F172A" class="sans">• \u 后校验 4 位 Hex：^[0-9a-fA-F]{4}$</text>
+  <text x="302" y="188" font-size="12" fill="#0F172A" class="sans">• 合法集 "/\bfnrt 放行，否则双写 \\</text>
+
+  <!-- 子分支 2: 裸控制字符 -->
+  <rect x="564" y="104" width="254" height="108" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="691" y="126" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="sans">分支 2：裸控制符 (0x00–0x1F)</text>
+  <text x="578" y="148" font-size="12" fill="#0F172A" class="sans">• \b \f \n \r \t → 映射标准转义</text>
+  <text x="578" y="168" font-size="12" fill="#0F172A" class="sans">• 其余控制符 → \uXXXX 四位补零</text>
+  <text x="578" y="188" font-size="12" fill="#475569" class="sans">• 普通字符 → 原样追加至 repaired</text>
+
+  <!-- 下半区：parseStreamingJson 4 级降级链 -->
+  <rect x="24" y="264" width="832" height="156" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="440" y="290" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="sans">B. parseStreamingJson(partialJson) 4 级降级链（仅限 UI 预览）</text>
+
+  <!-- L1 -->
+  <rect x="42" y="314" width="142" height="82" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="113" y="340" text-anchor="middle" font-size="13" font-weight="600" fill="#0F766E" class="sans">L1 原生解析</text>
+  <text x="113" y="362" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">JSON.parse(raw)</text>
+  <text x="113" y="382" text-anchor="middle" font-size="11" fill="#475569" class="sans">零修复直通路径</text>
+
+  <path d="M 184 355 L 210 355" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-amber)"/>
+
+  <!-- L2 -->
+  <rect x="212" y="314" width="148" height="82" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="286" y="340" text-anchor="middle" font-size="13" font-weight="600" fill="#1D4ED8" class="sans">L2 修复后解析</text>
+  <text x="286" y="362" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">JSON.parse(repair)</text>
+  <text x="286" y="382" text-anchor="middle" font-size="11" fill="#475569" class="sans">修复控制符与转义</text>
+
+  <path d="M 360 355 L 386 355" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-amber)"/>
+
+  <!-- L3 -->
+  <rect x="388" y="314" width="148" height="82" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="462" y="340" text-anchor="middle" font-size="13" font-weight="600" fill="#4338CA" class="sans">L3 半截解析</text>
+  <text x="462" y="362" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">partialParse(raw)</text>
+  <text x="462" y="382" text-anchor="middle" font-size="11" fill="#475569" class="sans">闭合未完成括号</text>
+
+  <path d="M 536 355 L 562 355" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-amber)"/>
+
+  <!-- L4 -->
+  <rect x="564" y="314" width="164" height="82" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="646" y="340" text-anchor="middle" font-size="13" font-weight="600" fill="#4338CA" class="sans">L4 修复 + 半截</text>
+  <text x="646" y="362" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">partialParse(repair)</text>
+  <text x="646" y="382" text-anchor="middle" font-size="11" fill="#475569" class="sans">双重脏数据兜底</text>
+
+  <path d="M 728 355 L 754 355" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-amber)"/>
+
+  <!-- 兜底 -->
+  <rect x="756" y="314" width="84" height="82" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="798" y="346" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="sans">终极兜底</text>
+  <text x="798" y="370" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="mono">{}</text>
+</svg>

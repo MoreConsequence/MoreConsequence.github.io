@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="orchestrator-approval-store-cache-title orchestrator-approval-store-cache-desc" id="orchestrator-approval-store-cache-root">
+  <title id="orchestrator-approval-store-cache-title">with_cached_approval 按键粒度缓存与子集命中机制</title>
+  <desc id="orchestrator-approval-store-cache-desc">展示 sandboxing.rs 中 ApprovalStore 与 with_cached_approval 的缓存机制：输入多键列表通过 serde_json::to_string 序列化后查询 services.tool_approvals；全部命中 ApprovedForSession 时直接跳过弹窗，任一键缺失则调用 fetch 并在返回 ApprovedForSession 时逐键写入 HashMap，使后续如 apply_patch 子集文件请求直接命中缓存。</desc>
+  <defs>
+    <style>
+      #orchestrator-approval-store-cache-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #orchestrator-approval-store-cache-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="oac-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="oac-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="oac-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+  </defs>
+
+  <!-- 画布底板 -->
+  <rect x="0" y="0" width="960" height="400" fill="#ffffff"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="32" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">with_cached_approval 按键粒度缓存与子集命中机制</text>
+
+  <!-- 区域容器（先于连线与节点绘制） -->
+  <rect x="336" y="56" width="600" height="120" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="348" y="64" width="212" height="20" rx="4" fill="#ffffff"/>
+  <text x="454" y="78" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">全键命中 · 免弹窗快速通道</text>
+
+  <rect x="336" y="200" width="600" height="124" rx="12" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+  <rect x="348" y="208" width="228" height="20" rx="4" fill="#ffffff"/>
+  <text x="462" y="222" text-anchor="middle" font-size="11" font-weight="600" fill="#9a3412" class="sans">未命中 · fetch() 审查与逐键回填</text>
+
+  <!-- ==================== 连线层（容器之后、节点之前，端点距节点边框 4px） ==================== -->
+  <!-- Node 1 (x=24..272, y=144..236) -> Top Node 2 (x=356..612, y=88..164) -->
+  <path d="M 276 176 L 300 176 Q 308 176 308 168 L 308 134 Q 308 126 316 126 L 352 126" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#oac-arrow-link)"/>
+  <rect x="272" y="96" width="72" height="18" rx="4" fill="#ffffff"/>
+  <text x="308" y="109" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="mono">all 命中</text>
+
+  <!-- Node 1 (x=24..272, y=144..236) -> Bottom Node 3 (x=356..612, y=232..308) -->
+  <path d="M 276 204 L 300 204 Q 308 204 308 212 L 308 262 Q 308 270 316 270 L 352 270" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#oac-arrow-accent)"/>
+  <rect x="272" y="280" width="72" height="18" rx="4" fill="#ffffff"/>
+  <text x="308" y="293" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="mono">任一键缺失</text>
+
+  <!-- Node 3 (x=612) -> Node 4 (x=668..916, y=232..308) -->
+  <path d="M 616 270 L 664 270" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#oac-arrow-accent)"/>
+  <rect x="618" y="240" width="44" height="18" rx="4" fill="#ffffff"/>
+  <text x="640" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="sans">拆键</text>
+
+  <!-- Node 4 (x=792, y=232) -> Node 5 (x=668..916, y=88..164) -->
+  <path d="M 792 228 L 792 168" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#oac-arrow-ink)"/>
+  <rect x="802" y="188" width="124" height="18" rx="4" fill="#ffffff"/>
+  <text x="864" y="201" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">后续子集命中</text>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Node 1: keys serialization & ApprovalStore check -->
+  <rect x="24" y="144" width="248" height="92" rx="8" fill="#ffffff"/>
+  <rect x="24" y="144" width="248" height="92" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="148" y="168" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">with_cached_approval</text>
+  <text x="148" y="192" text-anchor="middle" font-size="12" fill="#334155" class="sans">serde_json::to_string 序列化 keys</text>
+  <text x="148" y="216" text-anchor="middle" font-size="11" fill="#475569" class="mono">all == ApprovedForSession</text>
+
+  <!-- Node 2: Cache Hit -->
+  <rect x="356" y="88" width="256" height="76" rx="8" fill="#ffffff"/>
+  <rect x="356" y="88" width="256" height="76" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="484" y="114" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">跳过 fetch() 直接放行</text>
+  <text x="484" y="138" text-anchor="middle" font-size="12" fill="#334155" class="sans">返回 ApprovedForSession</text>
+
+  <!-- Node 5: Subset Hit Example -->
+  <rect x="668" y="88" width="248" height="76" rx="8" fill="#ffffff"/>
+  <rect x="668" y="88" width="248" height="76" rx="8" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="792" y="114" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">apply_patch([file_A])</text>
+  <text x="792" y="138" text-anchor="middle" font-size="12" fill="#334155" class="sans">单文件子集请求免重复审批</text>
+
+  <!-- Node 3: Invoke fetch() -->
+  <rect x="356" y="232" width="256" height="76" rx="8" fill="#ffffff"/>
+  <rect x="356" y="232" width="256" height="76" rx="8" fill="#ffffff" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="484" y="258" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">fetch() 触发审批</text>
+  <text x="484" y="282" text-anchor="middle" font-size="12" fill="#334155" class="sans">如 apply_patch([file_A, file_B])</text>
+
+  <!-- Node 4 (Focal Coral): Per-key insert -->
+  <rect x="668" y="232" width="248" height="76" rx="8" fill="#ffffff"/>
+  <rect x="668" y="232" width="248" height="76" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="792" y="256" text-anchor="middle" font-size="14" font-weight="700" fill="#9a3412" class="mono">逐键写入 ApprovalStore</text>
+  <text x="792" y="278" text-anchor="middle" font-size="12" fill="#334155" class="sans">file_A 与 file_B 各自独立落表</text>
+  <text x="792" y="296" text-anchor="middle" font-size="11" fill="#d9531e" class="mono">HashMap&lt;String, ReviewDecision&gt;</text>
+
+  <!-- 底部图例栏 -->
+  <line x1="20" y1="344" x2="940" y2="344" stroke="#e2e8f0" stroke-width="1"/>
+  <rect x="24" y="360" width="16" height="16" rx="4" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="48" y="373" font-size="12" fill="#334155" class="sans">按键独立落表（子集复用关键）</text>
+
+  <rect x="300" y="360" width="16" height="16" rx="4" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="324" y="373" font-size="12" fill="#334155" class="sans">缓存命中路径</text>
+
+  <line x1="452" y1="368" x2="484" y2="368" stroke="#0f172a" stroke-width="1.5" stroke-dasharray="5,4"/>
+  <text x="492" y="373" font-size="12" fill="#334155" class="sans">跨轮次子集复用效果</text>
+
+  <text x="936" y="373" text-anchor="end" font-size="11" fill="#64748b" class="mono">sandboxing.rs</text>
+</svg>

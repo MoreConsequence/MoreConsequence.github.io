@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="fig1-title fig1-desc" id="execpolicy-lattice-pipeline-root">
+  <title id="fig1-title">ExecPolicy 命令拆解与四值格（Lattice）裁决管线</title>
+  <desc id="fig1-desc">展示复合 Shell 命令经由 check_multiple_with_options 拆解后，分别经过 Policy 精确规则匹配与 heuristics_fallback 启发式兜底，再由 Evaluation::from_matches 按 Allow &lt; Prompt &lt; PromptUser &lt; Forbidden 四值格取最严决策并映射至 ExecApprovalRequirement 与 bypass_sandbox 边界。</desc>
+  <defs>
+      <style>#execpolicy-lattice-pipeline-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #execpolicy-lattice-pipeline-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }</style>
+    <marker id="execpolicy-lattice-pipeline-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="execpolicy-lattice-pipeline-arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="execpolicy-lattice-pipeline-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="execpolicy-lattice-pipeline-arrow-ctrl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <marker id="execpolicy-lattice-pipeline-arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="execpolicy-lattice-pipeline-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 画框底板 -->
+  <rect x="1" y="1" width="958" height="518" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A" class="sans">ExecPolicy 命令拆解与四值格（Lattice）裁决管线</text>
+
+  <!-- ==================== 连线层（先绘制，保证在节点下层） ==================== -->
+  <!-- Box1 -> Box2 -->
+  <path d="M 136 168 L 136 212" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#execpolicy-lattice-pipeline-arrow-muted)"/>
+
+  <!-- Box2 -> Box3 (命中规则) -->
+  <path d="M 240 244 L 268 244 Q 276 244 276 236 L 276 140 Q 276 132 284 132 L 304 132" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#execpolicy-lattice-pipeline-arrow-primary)"/>
+  <rect x="248" y="106" width="52" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="274" y="119" text-anchor="middle" font-size="11" font-weight="600" fill="#1D4ED8" class="sans">策略匹配</text>
+
+  <!-- Box2 -> Box4 (未命中兜底) -->
+  <path d="M 240 276 L 304 276" fill="none" stroke="#B45309" stroke-width="1.75" stroke-dasharray="5 4" marker-end="url(#execpolicy-lattice-pipeline-arrow-amber)"/>
+  <rect x="246" y="250" width="52" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="272" y="263" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="sans">未命中</text>
+
+  <!-- Box3 -> Box5 -->
+  <path d="M 560 132 L 584 132 Q 592 132 592 140 L 592 172 Q 592 180 600 180 L 624 180" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#execpolicy-lattice-pipeline-arrow-primary)"/>
+  <rect x="560" y="106" width="60" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="590" y="119" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">RuleMatch</text>
+
+  <!-- Box4 -> Box5 -->
+  <path d="M 560 276 L 584 276 Q 592 276 592 268 L 592 236 Q 592 228 600 228 L 624 228" fill="none" stroke="#B45309" stroke-width="1.75" stroke-dasharray="5 4" marker-end="url(#execpolicy-lattice-pipeline-arrow-amber)"/>
+  <rect x="556" y="284" width="68" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="590" y="297" text-anchor="middle" font-size="11" fill="#B45309" class="mono">Heuristics</text>
+
+  <!-- Box5 -> 底部四态输出总线 -->
+  <path d="M 776 272 L 776 320" fill="none" stroke="#4338CA" stroke-width="1.75"/>
+  <!-- 分支 1: Allow -->
+  <path d="M 776 320 L 776 328 Q 776 336 768 336 L 144 336 Q 136 336 136 344 L 136 372" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#execpolicy-lattice-pipeline-arrow-pass)"/>
+  <!-- 分支 2: Prompt -->
+  <path d="M 776 320 L 776 328 Q 776 336 768 336 L 372 336 Q 364 336 364 344 L 364 372" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#execpolicy-lattice-pipeline-arrow-amber)"/>
+  <!-- 分支 3: PromptUser -->
+  <path d="M 776 320 L 776 328 Q 776 336 768 336 L 600 336 Q 592 336 592 344 L 592 372" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#execpolicy-lattice-pipeline-arrow-ctrl)"/>
+  <!-- 分支 4: Forbidden -->
+  <path d="M 776 320 L 776 328 Q 776 336 784 336 L 812 336 Q 820 336 820 344 L 820 372" fill="none" stroke="#DC2626" stroke-width="1.75" marker-end="url(#execpolicy-lattice-pipeline-arrow-red)"/>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Box 1: 复合命令输入 -->
+  <rect x="32" y="80" width="208" height="88" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="136" y="108" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">复合 Shell 命令输入</text>
+  <text x="136" y="130" text-anchor="middle" font-size="12" fill="#475569" class="mono">bash -lc "cmd1 &amp;&amp; cmd2"</text>
+  <text x="136" y="150" text-anchor="middle" font-size="11" fill="#475569" class="sans">包含管道、逻辑串联与包装器</text>
+
+  <!-- Box 2: Shell 解析与拆解 -->
+  <rect x="32" y="212" width="208" height="100" rx="6" fill="#F1F5F9" stroke="#64748B" stroke-width="1.5"/>
+  <text x="136" y="240" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">子命令解析与逐段展开</text>
+  <text x="136" y="262" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">check_multiple_with_options</text>
+  <text x="136" y="282" text-anchor="middle" font-size="12" fill="#475569" class="sans">提取全部子命令与宿主可执行体</text>
+  <text x="136" y="300" text-anchor="middle" font-size="11" fill="#475569" class="sans">任一段不可忽略，逐一送审</text>
+
+  <!-- Box 3: Policy 精确规则匹配 -->
+  <rect x="304" y="80" width="256" height="104" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="432" y="108" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">Policy 规则精确匹配</text>
+  <text x="432" y="130" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">match_exact_rules / host_executables</text>
+  <text x="432" y="150" text-anchor="middle" font-size="12" fill="#475569" class="sans">前缀模式匹配与规范化大小写折叠</text>
+  <text x="432" y="168" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">唯一可授予 bypass_sandbox 的通道</text>
+
+  <!-- Box 4: 启发式兜底匹配 -->
+  <rect x="304" y="224" width="256" height="100" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="432" y="252" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">启发式兜底匹配</text>
+  <text x="432" y="274" text-anchor="middle" font-size="11" fill="#B45309" class="mono">heuristics_fallback</text>
+  <text x="432" y="294" text-anchor="middle" font-size="12" fill="#475569" class="sans">仅当无任何 Policy 规则命中时触发</text>
+  <text x="432" y="312" text-anchor="middle" font-size="11" fill="#B45309" class="sans">产出的 Allow 绝不解锁沙箱绕过</text>
+
+  <!-- Box 5: 四值格最严合并 (Focal) -->
+  <rect x="624" y="132" width="304" height="140" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="2"/>
+  <text x="776" y="162" text-anchor="middle" font-size="16" font-weight="700" fill="#0F172A" class="sans">四值格最严合并（Ord Lattice）</text>
+  <text x="776" y="186" text-anchor="middle" font-size="12" font-weight="600" fill="#4338CA" class="mono">Evaluation::from_matches</text>
+  <rect x="644" y="200" width="264" height="28" rx="4" fill="#FFFFFF" stroke="#4338CA" stroke-width="1"/>
+  <text x="776" y="219" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A" class="mono">Allow &lt; Prompt &lt; PromptUser &lt; Forbidden</text>
+  <text x="776" y="252" text-anchor="middle" font-size="12" fill="#475569" class="sans">所有子命令取 max(Decision)，严禁宽松覆盖</text>
+
+  <!-- ==================== 底部 4 个输出卡片 ==================== -->
+  <!-- Card 1: Allow -->
+  <rect x="32" y="372" width="208" height="120" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="136" y="398" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E" class="mono">Decision::Allow</text>
+  <text x="136" y="420" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">免审批放行</text>
+  <text x="136" y="442" text-anchor="middle" font-size="11" fill="#475569" class="sans">仅当全段命中 Policy Allow 时</text>
+  <text x="136" y="460" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">bypass_sandbox = true</text>
+  <text x="136" y="478" text-anchor="middle" font-size="11" fill="#475569" class="sans">启发式放行仍受沙箱约束</text>
+
+  <!-- Card 2: Prompt -->
+  <rect x="260" y="372" width="208" height="120" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="364" y="398" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309" class="mono">Decision::Prompt</text>
+  <text x="364" y="420" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">请求已配置审批器</text>
+  <text x="364" y="442" text-anchor="middle" font-size="11" fill="#475569" class="sans">approval_policy="never" 时拒绝</text>
+  <text x="364" y="460" text-anchor="middle" font-size="11" fill="#B45309" class="mono">prompt_is_rule 免疫 Granular</text>
+  <text x="364" y="478" text-anchor="middle" font-size="11" fill="#475569" class="sans">显式规则不可被启发式豁免</text>
+
+  <!-- Card 3: PromptUser -->
+  <rect x="488" y="372" width="208" height="120" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="592" y="398" text-anchor="middle" font-size="14" font-weight="700" fill="#4338CA" class="mono">Decision::PromptUser</text>
+  <text x="592" y="420" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">强制新鲜人类确认</text>
+  <text x="592" y="442" text-anchor="middle" font-size="11" fill="#475569" class="sans">独立于自动审批器/守卫器</text>
+  <text x="592" y="460" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">绕过 Configured Reviewer</text>
+  <text x="592" y="478" text-anchor="middle" font-size="11" fill="#475569" class="sans">高危操作直达人类交互门</text>
+
+  <!-- Card 4: Forbidden -->
+  <rect x="716" y="372" width="212" height="120" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="822" y="398" text-anchor="middle" font-size="14" font-weight="700" fill="#DC2626" class="mono">Decision::Forbidden</text>
+  <text x="822" y="420" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">硬阻断执行</text>
+  <text x="822" y="442" text-anchor="middle" font-size="11" fill="#475569" class="sans">无需进一步考量即刻拒绝</text>
+  <text x="822" y="460" text-anchor="middle" font-size="11" fill="#DC2626" class="mono">直接返回 Forbidden</text>
+  <text x="822" y="478" text-anchor="middle" font-size="11" fill="#475569" class="sans">压倒任何同批 Allow 子命令</text>
+</svg>

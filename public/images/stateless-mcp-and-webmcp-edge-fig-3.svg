@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 520" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">MCP 运行时与边缘部署模式定性选型边界象限</title>
+  <desc id="fig3-desc">按“工具状态局部性 / 长程会话依赖”与“服务端独立扩缩容与跨端网关治理需求”两个定性约束，划定 Local Stdio、Workers createMcpHandler、Agents SDK / Durable Objects 与 WebMCP 的适用工作区与反模式禁区，不设虚假数值刻度。</desc>
+  <defs>
+    <marker id="axis-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 1. 不透明画框底板 (clean-slate #F8FAFC) -->
+  <rect x="1" y="1" width="918" height="518" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="460" y="38" text-anchor="middle" font-size="21" font-weight="700" fill="#0F172A" class="sans">MCP 运行时与边缘部署定性选型象限</text>
+
+  <!-- 2. 四象限底色区 (x: 110..870, y: 64..444, 中线 x=490, y=254) -->
+  <!-- 左上: 高扩展/高治理 + 低状态依赖 -> Workers 无状态最优区 -->
+  <rect x="110" y="64" width="380" height="190" fill="#F0FDFA"/>
+  <!-- 右上: 高扩展/高治理 + 高状态依赖 -> Agents SDK / Durable Objects 区 -->
+  <rect x="490" y="64" width="380" height="190" fill="#EEF2FF"/>
+  <!-- 左下: 低扩展/低治理 + 低状态依赖 -> WebMCP / 轻量 CLI 区 -->
+  <rect x="110" y="254" width="380" height="190" fill="#EFF6FF"/>
+  <!-- 右下: 低扩展/低治理 + 高状态依赖 -> Local Stdio / 伪无状态禁区 -->
+  <rect x="490" y="254" width="380" height="190" fill="#FFFBEB"/>
+
+  <!-- 象限分隔虚线 -->
+  <line x1="490" y1="64" x2="490" y2="444" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <line x1="110" y1="254" x2="870" y2="254" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 5"/>
+
+  <!-- 正交双轴 -->
+  <line x1="110" y1="444" x2="886" y2="444" stroke="#475569" stroke-width="2" marker-end="url(#axis-arrow)"/>
+  <line x1="110" y1="444" x2="110" y2="52" stroke="#475569" stroke-width="2" marker-end="url(#axis-arrow)"/>
+
+  <!-- 象限角标文字 -->
+  <text x="128" y="88" font-size="13" font-weight="700" fill="#0F766E" class="sans">象限 I：无状态水平扩展区</text>
+  <text x="508" y="88" font-size="13" font-weight="700" fill="#4338CA" class="sans">象限 II：有状态长程编排区</text>
+  <text x="128" y="278" font-size="13" font-weight="700" fill="#1D4ED8" class="sans">象限 III：浏览器原生交互区</text>
+  <text x="508" y="278" font-size="13" font-weight="700" fill="#B45309" class="sans">象限 IV：单机物理锚定区 / 迁移禁区</text>
+
+  <!-- 卡片 1: Workers createMcpHandler -->
+  <rect x="136" y="106" width="328" height="126" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="300" y="132" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">Workers createMcpHandler (2026-07-28)</text>
+  <text x="300" y="156" text-anchor="middle" font-size="12" fill="#475569" class="sans">每请求独立实例，零粘性路由开销</text>
+  <text x="300" y="178" text-anchor="middle" font-size="12" fill="#475569" class="sans">Gateway 凭请求头实现免解包审计</text>
+  <text x="300" y="200" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">适用：无状态工具、只读查询、短耗时 API</text>
+  <text x="300" y="218" text-anchor="middle" font-size="11" fill="#475569" class="sans">反模式：依赖进程内全局缓存或跨步内存</text>
+
+  <!-- 卡片 2: Agents SDK / Durable Objects -->
+  <rect x="516" y="106" width="328" height="126" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="680" y="132" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">Agents SDK / Durable Objects + Mesh</text>
+  <text x="680" y="156" text-anchor="middle" font-size="12" fill="#475569" class="sans">单实例 SQLite 持久化 + 可恢复流</text>
+  <text x="680" y="178" text-anchor="middle" font-size="12" fill="#475569" class="mono">subscriptions/listen + env.MESH.fetch</text>
+  <text x="680" y="200" text-anchor="middle" font-size="11" fill="#4338CA" class="sans">适用：长程任务、服务端主动推送、内网穿透</text>
+  <text x="680" y="218" text-anchor="middle" font-size="11" fill="#475569" class="sans">代价：引入单点状态协调与持久化存储</text>
+
+  <!-- 卡片 3: WebMCP -->
+  <rect x="136" y="296" width="328" height="126" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="300" y="322" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">WebMCP（边缘零改造站点注入）</text>
+  <text x="300" y="346" text-anchor="middle" font-size="12" fill="#475569" class="sans">状态天然寄宿在用户浏览器会话中</text>
+  <text x="300" y="368" text-anchor="middle" font-size="12" fill="#475569" class="sans">结构化工具契约替代截图与 DOM 抓取</text>
+  <text x="300" y="390" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">适用：面向既有一方 Web 页面的浏览器 Agent</text>
+  <text x="300" y="408" text-anchor="middle" font-size="11" fill="#475569" class="sans">边界：受限于浏览器同源与用户当前页面上下文</text>
+
+  <!-- 卡片 4: Local Stdio & 反模式禁区 -->
+  <rect x="516" y="296" width="328" height="126" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5"/>
+  <text x="680" y="322" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">Local Stdio（本地进程树）</text>
+  <text x="680" y="346" text-anchor="middle" font-size="12" fill="#475569" class="sans">依赖本机文件系统、子进程树与 8 MiB 管道</text>
+  <text x="680" y="368" text-anchor="middle" font-size="12" fill="#475569" class="sans">不重试、断连即杀进程组 (-pid)</text>
+  <text x="680" y="390" text-anchor="middle" font-size="11" fill="#B45309" class="sans">禁区：将 2025 有状态粘性强行塞入无状态 Workers</text>
+  <text x="680" y="408" text-anchor="middle" font-size="11" fill="#B45309" class="sans">或代理层缓冲/截断 SSE 导致误触发断流取消</text>
+
+  <!-- 坐标轴标签 -->
+  <text x="490" y="484" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">工具状态局部性与长程会话依赖（低 → 高）</text>
+  <text x="48" y="254" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" transform="rotate(-90 48 254)" class="sans">服务端独立扩缩容与跨端网关治理需求（低 → 高）</text>
+</svg>

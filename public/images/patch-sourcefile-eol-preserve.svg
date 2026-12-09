@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="eol-title eol-desc">
+  <title id="eol-title">SourceFile 混合换行符保真与尾部空串哨兵重试流程</title>
+  <desc id="eol-desc">展示 SourceFile::parse 解析并记录每行独立 LineEnding 与 preferred_ending，compute_replacements 处理 change_context 锚点及尾部空串哨兵重试，最后由 apply_replacements 在不重叠单调断言下完成混合换行符保真拼接。</desc>
+  <defs>
+    <marker id="arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect x="0" y="0" width="960" height="560" fill="#ffffff"/>
+  <rect x="4" y="4" width="952" height="552" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="32" y="40" class="sans" font-size="20" font-weight="700" fill="#0f172a">SourceFile 混合换行符保真与尾部空串哨兵重试</text>
+  <text x="32" y="64" class="sans" font-size="13" fill="#334155">行终止符随原行持久化存储；仅对新增行与无终止末行注入 preferred_ending</text>
+
+  <!-- Zone 1: SourceFile::parse -->
+  <rect x="32" y="96" width="256" height="384" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="48" y="120" class="mono" font-size="12" font-weight="700" fill="#334155">1. SourceFile::parse</text>
+
+  <!-- Zone 2: compute_replacements -->
+  <rect x="320" y="96" width="304" height="384" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="336" y="120" class="mono" font-size="12" font-weight="700" fill="#334155">2. compute_replacements</text>
+
+  <!-- Zone 3: apply_replacements -->
+  <rect x="652" y="96" width="280" height="384" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="668" y="120" class="mono" font-size="12" font-weight="700" fill="#334155">3. apply_replacements</text>
+
+  <!-- Connectors (drawn BEFORE boxes) -->
+  <!-- RawText -> SourceLines -->
+  <line x1="160" y1="220" x2="160" y2="256" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+
+  <!-- SourceLines -> PrefEol -->
+  <line x1="160" y1="356" x2="160" y2="388" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+
+  <!-- SourceLines -> ContextSeek -->
+  <path d="M 272 288 L 304 288 Q 312 288 312 280 L 312 192 Q 312 184 320 184 L 332 184" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrow-link)"/>
+  <rect x="276" y="220" width="56" height="20" rx="4" fill="#ffffff"/>
+  <text x="304" y="234" class="mono" font-size="11" font-weight="600" fill="#0284c7" text-anchor="middle">lines[]</text>
+
+  <!-- ContextSeek -> SentinelRetry -->
+  <line x1="472" y1="228" x2="472" y2="260" stroke="#d9531e" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+  <rect x="480" y="232" width="124" height="20" rx="4" fill="#f8fafc"/>
+  <text x="542" y="246" class="sans" font-size="11" font-weight="600" fill="#d9531e" text-anchor="middle">seek 失败触发重试</text>
+
+  <!-- SentinelRetry -> Replacements -->
+  <line x1="472" y1="364" x2="472" y2="396" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+
+  <!-- Replacements -> NonOverlap -->
+  <path d="M 608 428 L 632 428 Q 640 428 640 420 L 640 192 Q 640 184 648 184 L 656 184" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+
+  <!-- NonOverlap -> MixedEol -->
+  <line x1="792" y1="224" x2="792" y2="260" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrow-link)"/>
+
+  <!-- PrefEol -> MixedEol (bottom dashed routing below boxes) -->
+  <path d="M 160 452 L 160 468 Q 160 472 168 472 L 784 472 Q 792 472 792 464 L 792 456" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+  <rect x="384" y="460" width="192" height="20" rx="4" fill="#ffffff"/>
+  <text x="480" y="474" class="mono" font-size="11" font-weight="600" fill="#0284c7" text-anchor="middle">注入 preferred_ending</text>
+
+  <!-- Zone 1 Nodes -->
+  <rect x="48" y="144" width="224" height="76" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="160" y="172" class="sans" font-size="14" font-weight="700" fill="#0f172a" text-anchor="middle">原始文件内容输入</text>
+  <text x="160" y="196" class="mono" font-size="11" fill="#334155" text-anchor="middle">混合 LF (\n) / CRLF (\r\n) / CR</text>
+
+  <rect x="48" y="260" width="224" height="96" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="160" y="288" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">SourceLine 序列</text>
+  <text x="160" y="312" class="mono" font-size="11" fill="#0284c7" text-anchor="middle">ending: Option&lt;LineEnding&gt;</text>
+  <text x="160" y="336" class="sans" font-size="12" fill="#334155" text-anchor="middle">每行独立锁存原始终止符</text>
+
+  <rect x="48" y="392" width="224" height="60" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="160" y="416" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">preferred_ending</text>
+  <text x="160" y="436" class="sans" font-size="12" fill="#334155" text-anchor="middle">捕获首个换行符 (默认 Lf)</text>
+
+  <!-- Zone 2 Nodes -->
+  <rect x="336" y="144" width="272" height="84" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="472" y="172" class="sans" font-size="14" font-weight="700" fill="#0f172a" text-anchor="middle">change_context 锚点定位</text>
+  <text x="472" y="194" class="mono" font-size="11" fill="#334155" text-anchor="middle">seek_sequence() → line_index = idx + 1</text>
+  <text x="472" y="214" class="sans" font-size="12" fill="#64748b" text-anchor="middle">缩窄后续 hunk 搜索窗口</text>
+
+  <!-- Focal Node -->
+  <rect x="336" y="264" width="272" height="100" rx="8" fill="#ffffff"/>
+  <rect x="336" y="264" width="272" height="100" rx="8" fill="#fdf2ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="472" y="292" class="sans" font-size="14" font-weight="700" fill="#111111" text-anchor="middle">尾部空串哨兵重试</text>
+  <text x="472" y="314" class="mono" font-size="11" fill="#d9531e" text-anchor="middle">pattern.last().is_some_and(is_empty)</text>
+  <text x="472" y="336" class="sans" font-size="12" fill="#334155" text-anchor="middle">剥离 pattern 与 new_slice 末尾 "" 重试</text>
+  <text x="472" y="354" class="sans" font-size="11" fill="#64748b" text-anchor="middle">因 SourceFile 将换行符附着于前一行</text>
+
+  <rect x="336" y="400" width="272" height="56" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="472" y="424" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">Vec&lt;Replacement&gt;</text>
+  <text x="472" y="444" class="mono" font-size="11" fill="#334155" text-anchor="middle">保留 context_line_indices 原行索引</text>
+
+  <!-- Zone 3 Nodes -->
+  <rect x="660" y="144" width="264" height="80" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="792" y="172" class="sans" font-size="14" font-weight="700" fill="#0f172a" text-anchor="middle">单调不重叠门禁</text>
+  <text x="792" y="196" class="mono" font-size="11" fill="#d9531e" text-anchor="middle">debug_assert!(*start_idx &gt;= source_index)</text>
+  <text x="792" y="214" class="sans" font-size="11" fill="#64748b" text-anchor="middle">禁止乱序或区间交叉覆盖</text>
+
+  <rect x="660" y="264" width="264" height="188" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="792" y="292" class="sans" font-size="14" font-weight="700" fill="#0f172a" text-anchor="middle">三路换行符保真拼装</text>
+  <text x="792" y="324" class="sans" font-size="12" font-weight="600" fill="#0f172a" text-anchor="middle">1. 未改行 / 上下文行</text>
+  <text x="792" y="342" class="mono" font-size="11" fill="#334155" text-anchor="middle">原样保留 SourceLine.ending</text>
+  <text x="792" y="372" class="sans" font-size="12" font-weight="600" fill="#0284c7" text-anchor="middle">2. 补丁新增插入行</text>
+  <text x="792" y="390" class="mono" font-size="11" fill="#0284c7" text-anchor="middle">统一赋予 preferred_ending</text>
+  <text x="792" y="420" class="sans" font-size="12" font-weight="600" fill="#d9531e" text-anchor="middle">3. 无终止符末行 (取舍边界)</text>
+  <text x="792" y="438" class="mono" font-size="11" fill="#d9531e" text-anchor="middle">自动补齐 preferred_ending</text>
+
+  <!-- Legend Strip -->
+  <line x1="32" y1="504" x2="928" y2="504" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="32" y="528" class="mono" font-size="11" font-weight="700" fill="#334155">LEGEND</text>
+  <rect x="104" y="516" width="16" height="14" rx="3" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="128" y="528" class="sans" font-size="12" fill="#334155">替换规划与校验节点</text>
+  <rect x="280" y="516" width="16" height="14" rx="3" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="304" y="528" class="sans" font-size="12" fill="#334155">行模型与 EOL 保真状态</text>
+  <rect x="472" y="516" width="16" height="14" rx="3" fill="#fdf2ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="496" y="528" class="sans" font-size="12" fill="#334155">尾部空串哨兵重试机制</text>
+  <line x1="672" y1="524" x2="704" y2="524" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="5,4"/>
+  <text x="712" y="528" class="sans" font-size="12" fill="#334155">默认换行符注入路径</text>
+</svg>

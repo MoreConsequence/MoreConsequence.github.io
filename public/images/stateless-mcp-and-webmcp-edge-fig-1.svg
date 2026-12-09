@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">本地 stdio 进程组与边缘无状态 MCP / WebMCP 控制面与数据面拓扑对比</title>
+  <desc id="fig1-desc">对比单机 stdio 进程组边界与边缘无状态 Streamable HTTP（含 Gateway 头部镜像识别、MCP Portal、Workers、Mesh 内网通道与 WebMCP 浏览器侧工具面）的控制面与数据面边界。</desc>
+  <defs>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-control" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 1. 不透明画框底板 (clean-slate #F8FAFC) -->
+  <rect x="1" y="1" width="1118" height="618" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 2. 主标题栏 -->
+  <text x="560" y="38" text-anchor="middle" font-size="21" font-weight="700" fill="#0F172A" class="sans">MCP 传输与治理边界演化：单机进程组 vs 边缘无状态与 WebMCP</text>
+
+  <!-- ==================== 上半区：单机 stdio 进程组边界 ==================== -->
+  <rect x="28" y="58" width="1064" height="172" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="48" y="84" font-size="15" font-weight="700" fill="#0F172A" class="sans">A. 单机进程组边界（连接即会话，跨进程重启即失态）</text>
+
+  <!-- 节点 A1: 本地客户端 -->
+  <rect x="52" y="102" width="260" height="106" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="182" y="130" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">本地宿主客户端 (Host)</text>
+  <text x="182" y="154" text-anchor="middle" font-size="12" fill="#475569" class="mono">BoundedStdioTransport</text>
+  <text x="182" y="176" text-anchor="middle" font-size="12" fill="#475569" class="sans">8 MiB 行帧上限 + Mutex 写锁</text>
+  <text x="182" y="196" text-anchor="middle" font-size="11" fill="#475569" class="sans">退出钩子按 -pid 清理进程组</text>
+
+  <!-- 节点 A2: 本地子进程 -->
+  <rect x="440" y="102" width="280" height="106" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="580" y="130" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">本地 MCP 子进程树</text>
+  <text x="580" y="154" text-anchor="middle" font-size="12" fill="#475569" class="mono">stdin / stdout (NDJSON)</text>
+  <text x="580" y="176" text-anchor="middle" font-size="12" fill="#475569" class="sans">内存持有会话与工具状态</text>
+  <text x="580" y="196" text-anchor="middle" font-size="11" fill="#475569" class="sans">探测失败需 kill 并重启重握手</text>
+
+  <!-- 节点 A3: OS 隔离边界 / 盲区 -->
+  <rect x="816" y="102" width="252" height="106" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="942" y="130" text-anchor="middle" font-size="15" font-weight="700" fill="#B45309" class="sans">单机物理隔离与盲区</text>
+  <text x="942" y="154" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">无网络协议头与集中审计</text>
+  <text x="942" y="176" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">直连远端易成 Shadow MCP</text>
+  <text x="942" y="196" text-anchor="middle" font-size="11" fill="#475569" class="sans">无法水平扩展或跨请求调度</text>
+
+  <!-- 上半区连线 -->
+  <path d="M 312 155 L 440 155" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-primary)"/>
+  <rect x="330" y="143" width="92" height="24" rx="4" fill="#F1F5F9"/>
+  <text x="376" y="159" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">pipe 读写</text>
+
+  <path d="M 720 155 L 816 155" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-alert)"/>
+  <rect x="734" y="143" width="68" height="24" rx="4" fill="#F1F5F9"/>
+  <text x="768" y="159" text-anchor="middle" font-size="11" fill="#B45309" class="sans">进程边界</text>
+
+  <!-- ==================== 下半区：边缘无状态 + Gateway + WebMCP ==================== -->
+  <rect x="28" y="250" width="1064" height="342" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="48" y="276" font-size="15" font-weight="700" fill="#0F172A" class="sans">B. 边缘无状态拓扑与 WebMCP 浏览器侧工具面（2026-07-28 协议边界上移）</text>
+
+  <!-- 左侧列：两类调用入口 -->
+  <!-- B1: 远端 Agent / 客户端 -->
+  <rect x="52" y="298" width="236" height="120" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="170" y="324" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">远端 Agent / 客户端</text>
+  <text x="170" y="348" text-anchor="middle" font-size="12" fill="#475569" class="mono">params._meta 携带上下文</text>
+  <text x="170" y="370" text-anchor="middle" font-size="12" fill="#475569" class="sans">无 Mcp-Session-Id 粘性</text>
+  <text x="170" y="392" text-anchor="middle" font-size="11" fill="#475569" class="sans">断流即取消 / subscriptions/listen</text>
+
+  <!-- B2: 浏览器端 Agent (WebMCP) -->
+  <rect x="52" y="446" width="236" height="120" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="170" y="472" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">浏览器端 Agent (WebMCP)</text>
+  <text x="170" y="496" text-anchor="middle" font-size="12" fill="#475569" class="sans">边缘单开关零改造注入脚本</text>
+  <text x="170" y="518" text-anchor="middle" font-size="12" fill="#475569" class="sans">暴露结构化 Site MCP 工具</text>
+  <text x="170" y="540" text-anchor="middle" font-size="11" fill="#475569" class="sans">替代脆弱截图与 DOM 猜测</text>
+
+  <!-- 中间列：边缘安全与协议网关 -->
+  <rect x="386" y="298" width="290" height="268" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="531" y="328" text-anchor="middle" font-size="16" font-weight="700" fill="#0F172A" class="sans">零信任边缘网关 (Gateway)</text>
+  <text x="531" y="352" text-anchor="middle" font-size="12" fill="#4338CA" class="mono">experimental.is_mcp == true</text>
+
+  <!-- 网关内部子卡片 1: 头部镜像检测 -->
+  <rect x="406" y="370" width="250" height="82" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="531" y="394" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" class="sans">L7 头部镜像免解包识别</text>
+  <text x="531" y="416" text-anchor="middle" font-size="11" fill="#475569" class="mono">MCP-Protocol-Version</text>
+  <text x="531" y="434" text-anchor="middle" font-size="11" fill="#475569" class="mono">Mcp-Method / Mcp-Name</text>
+
+  <!-- 网关内部子卡片 2: MCP Portal 收口 -->
+  <rect x="406" y="466" width="250" height="80" rx="5" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="531" y="490" text-anchor="middle" font-size="13" font-weight="700" fill="#B45309" class="sans">MCP Server Portals 收口</text>
+  <text x="531" y="512" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">Access 鉴权 + DLP 策略校验</text>
+  <text x="531" y="532" text-anchor="middle" font-size="11" fill="#475569" class="sans">拦截非受控 Shadow MCP 直连</text>
+
+  <!-- 右侧列：无状态执行 vs 有状态/私有内网 -->
+  <!-- B3: 无状态 Workers 执行面 -->
+  <rect x="782" y="298" width="286" height="120" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="925" y="324" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">Workers 无状态执行面</text>
+  <text x="925" y="348" text-anchor="middle" font-size="12" fill="#0F766E" class="mono">createMcpHandler (每请求新实例)</text>
+  <text x="925" y="370" text-anchor="middle" font-size="12" fill="#475569" class="sans">标准轮询负载均衡，无粘性路由</text>
+  <text x="925" y="392" text-anchor="middle" font-size="11" fill="#475569" class="sans">兼容 server/discover 能力探测</text>
+
+  <!-- B4: 有状态持久化与 Mesh 私有通道 -->
+  <rect x="782" y="446" width="286" height="120" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="925" y="472" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">长程状态与内网通道</text>
+  <text x="925" y="496" text-anchor="middle" font-size="12" fill="#1D4ED8" class="mono">Agents SDK / Durable Objects</text>
+  <text x="925" y="518" text-anchor="middle" font-size="12" fill="#475569" class="sans">SQLite 持久化 + 可恢复流</text>
+  <text x="925" y="540" text-anchor="middle" font-size="11" fill="#475569" class="mono">Cloudflare Mesh (env.MESH.fetch)</text>
+
+  <!-- 下半区连线 (严格 90° 正交 + 圆角遮罩标签) -->
+  <!-- B1 -> Gateway (同步 POST) -->
+  <path d="M 288 358 L 386 358" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrow-primary)"/>
+  <rect x="298" y="346" width="76" height="24" rx="4" fill="#F1F5F9"/>
+  <text x="336" y="362" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">POST + 头</text>
+
+  <!-- Gateway <-> B2 (WebMCP 边缘注入脚本 & 浏览器侧调用) -->
+  <path d="M 386 486 L 288 486" fill="none" stroke="#0F766E" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-pass)"/>
+  <rect x="297" y="474" width="80" height="24" rx="4" fill="#F1F5F9"/>
+  <text x="337" y="490" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">边缘注入脚本</text>
+
+  <path d="M 288 526 L 386 526" fill="none" stroke="#1D4ED8" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-primary)"/>
+  <rect x="297" y="514" width="80" height="24" rx="4" fill="#F1F5F9"/>
+  <text x="337" y="530" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">浏览器侧调用</text>
+
+  <!-- Gateway -> B3 (同步 POST 无状态转发) -->
+  <path d="M 676 358 L 782 358" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-pass)"/>
+  <rect x="690" y="346" width="78" height="24" rx="4" fill="#F1F5F9"/>
+  <text x="729" y="362" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">轮询路由</text>
+
+  <!-- Gateway -> B4 (长程 SSE / Mesh 旁路) -->
+  <path d="M 676 506 L 782 506" fill="none" stroke="#1D4ED8" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-primary)"/>
+  <rect x="686" y="494" width="86" height="24" rx="4" fill="#F1F5F9"/>
+  <text x="729" y="510" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">长流 / Mesh</text>
+
+  <!-- 底部图例栏 -->
+  <line x1="52" y1="578" x2="92" y2="578" stroke="#1D4ED8" stroke-width="2"/>
+  <text x="100" y="582" font-size="11" fill="#475569" class="sans">实线：同步请求 / 确定性路由</text>
+  <line x1="300" y1="578" x2="340" y2="578" stroke="#475569" stroke-width="1.75" stroke-dasharray="4 4"/>
+  <text x="348" y="582" font-size="11" fill="#475569" class="sans">虚线：异步订阅 / 边缘注入 / 私有通道</text>
+  <rect x="620" y="571" width="14" height="14" rx="3" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="642" y="582" font-size="11" fill="#475569" class="sans">橙色边界：Shadow MCP 盲区 / Portal 门禁</text>
+</svg>

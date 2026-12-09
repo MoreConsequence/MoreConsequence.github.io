@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="codex-agent-tree-shutdown-report-title codex-agent-tree-shutdown-report-desc" id="codex-agent-tree-shutdown-report-root">
+  <title id="codex-agent-tree-shutdown-report-title">Agent 树关闭报告的有界失败收口</title>
+  <desc id="codex-agent-tree-shutdown-report-desc">展示 shutdown.rs 卸载本地可控的空闲 MAv2 子节点，并把结果写入 AgentTreeShutdownReport：tree_id 关联运行时实例而非线程，failures 按记录顺序保留，达到上限后由 omitted_failures 计数；单条失败以 OperationFailed 的 phase 与 error_kind 稳定分类。</desc>
+  <defs>
+    <style>
+      #codex-agent-tree-shutdown-report-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #codex-agent-tree-shutdown-report-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="ats-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="640" fill="#ffffff"/>
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">Agent 树关闭报告的有界失败收口</text>
+
+  <!-- 左侧树容器（先绘制，作为背景） -->
+  <rect x="40" y="80" width="300" height="392" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="56" y="104" font-size="12" font-weight="700" fill="#334155" class="sans">本地受控 Agent 树</text>
+
+  <!-- 连接线（先于节点绘制） -->
+  <path d="M 316 276 L 400 276" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#ats-arrow-ink)"/>
+  <rect x="330" y="252" width="56" height="14" rx="2" fill="#ffffff"/>
+  <text x="358" y="263" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">关闭</text>
+
+  <path d="M 576 276 L 632 276" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#ats-arrow-ink)"/>
+  <rect x="586" y="252" width="40" height="14" rx="2" fill="#ffffff"/>
+  <text x="606" y="263" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">汇总</text>
+
+  <path d="M 776 336 L 776 392" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#ats-arrow-ink)"/>
+  <rect x="784" y="352" width="64" height="14" rx="2" fill="#ffffff"/>
+  <text x="816" y="363" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">单条失败</text>
+
+  <!-- 父运行时 -->
+  <rect x="64" y="124" width="252" height="80" rx="8" fill="#ffffff"/>
+  <rect x="64" y="124" width="252" height="80" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="190" y="152" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">父运行时</text>
+  <text x="190" y="176" text-anchor="middle" font-size="11" fill="#334155" class="mono">Agent tree teardown</text>
+
+  <!-- 空闲子节点 -->
+  <rect x="64" y="236" width="252" height="80" rx="8" fill="#ffffff"/>
+  <rect x="64" y="236" width="252" height="80" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="190" y="264" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">idle MAv2 children</text>
+  <text x="190" y="288" text-anchor="middle" font-size="12" fill="#334155" class="sans">本地可控 · 进入卸载</text>
+
+  <!-- 非空闲子节点 -->
+  <rect x="64" y="348" width="252" height="80" rx="8" fill="#f8fafc"/>
+  <rect x="64" y="348" width="252" height="80" rx="8" fill="#f8fafc" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="190" y="376" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">非 idle 子节点</text>
+  <text x="190" y="400" text-anchor="middle" font-size="11" fill="#64748b" class="sans">不满足卸载条件</text>
+
+  <!-- 卸载动作 -->
+  <rect x="400" y="236" width="176" height="80" rx="8" fill="#ffffff"/>
+  <rect x="400" y="236" width="176" height="80" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="488" y="264" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">卸载空闲子节点</text>
+  <text x="488" y="288" text-anchor="middle" font-size="11" fill="#334155" class="mono">locally controlled</text>
+
+  <!-- 关闭报告 -->
+  <rect x="632" y="112" width="288" height="224" rx="8" fill="#ffffff"/>
+  <rect x="632" y="112" width="288" height="224" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="776" y="142" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">AgentTreeShutdownReport</text>
+  <text x="648" y="170" font-size="12" font-weight="700" fill="#0f172a" class="mono">tree_id: Uuid</text>
+  <text x="648" y="190" font-size="11" fill="#64748b" class="sans">运行时实例关联 ID，非 ThreadId</text>
+  <line x1="648" y1="202" x2="904" y2="202" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="648" y="224" font-size="12" font-weight="700" fill="#0f172a" class="mono">failures:</text>
+  <text x="648" y="244" font-size="11" fill="#334155" class="mono">Vec&lt;AgentTreeShutdownFailure&gt;</text>
+  <text x="648" y="262" font-size="11" fill="#64748b" class="sans">按记录顺序保留</text>
+  <line x1="648" y1="274" x2="904" y2="274" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="648" y="296" font-size="12" font-weight="700" fill="#0f172a" class="mono">omitted_failures: usize</text>
+  <text x="648" y="314" font-size="11" fill="#64748b" class="sans">达到保留上限后的省略计数</text>
+
+  <!-- 单条失败原因 -->
+  <rect x="632" y="392" width="288" height="120" rx="8" fill="#ffffff"/>
+  <rect x="632" y="392" width="288" height="120" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="776" y="420" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">OperationFailed</text>
+  <text x="776" y="442" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">{ phase, error_kind }</text>
+  <text x="776" y="470" text-anchor="middle" font-size="11" fill="#64748b" class="sans">phase 标记失败阶段</text>
+  <text x="776" y="490" text-anchor="middle" font-size="11" fill="#64748b" class="sans">error_kind 是稳定、无 payload 的类别</text>
+
+  <!-- 有界保留说明 -->
+  <rect x="400" y="360" width="176" height="144" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="488" y="386" text-anchor="middle" font-size="13" font-weight="700" fill="#334155" class="sans">有界保留</text>
+  <text x="416" y="412" font-size="11" fill="#334155" class="sans">达到上限后</text>
+  <text x="416" y="432" font-size="11" fill="#334155" class="sans">failures 不再追加</text>
+  <text x="416" y="452" font-size="11" fill="#334155" class="sans">仅累加</text>
+  <text x="416" y="472" font-size="11" fill="#334155" class="mono">omitted_failures</text>
+
+  <!-- 底部图例 -->
+  <line x1="36" y1="568" x2="924" y2="568" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="36" y="592" font-size="11" font-weight="700" fill="#334155" class="mono" letter-spacing="0.12em">LEGEND</text>
+  <rect x="112" y="580" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="136" y="592" font-size="12" fill="#334155" class="sans">树级关闭报告</text>
+  <rect x="300" y="580" width="16" height="16" rx="4" fill="#f8fafc" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="324" y="592" font-size="12" fill="#334155" class="sans">不在本次卸载范围</text>
+  <rect x="500" y="580" width="16" height="16" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="524" y="592" font-size="12" fill="#334155" class="sans">有界失败结构</text>
+  <text x="660" y="592" font-size="11" fill="#334155" class="mono">error_kind = 稳定类别</text>
+</svg>

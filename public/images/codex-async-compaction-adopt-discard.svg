@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 760" width="1500" height="760" role="img" aria-labelledby="async-compaction-adopt-title async-compaction-adopt-desc">
+  <title id="async-compaction-adopt-title">候选采纳与丢弃：oneshot 三态与代际栅栏</title>
+  <desc id="async-compaction-adopt-desc">展示 take_ready 对 oneshot 执行 try_recv 的三种结果：Empty 回填等待下一轮，Closed 直接返回避免 panic，Ok 候选再经 generation 与 history_version 比对后采纳或静默丢弃，而 usage 已计费。</desc>
+  <defs>
+    <marker id="adopt-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="adopt-arrow-loop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+    <marker id="adopt-arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="adopt-arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 不透明画框底板 -->
+  <rect x="1" y="1" width="1498" height="758" rx="8" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 标题 -->
+  <text x="40" y="40" font-size="22" font-weight="700" fill="#0F172A" class="sans">候选采纳与丢弃：oneshot 三态与代际栅栏</text>
+  <text x="40" y="62" font-size="13" fill="#475569" class="sans">try_recv 不阻塞：Empty 回填、Closed 直接返回，Ok 候选才进入代际校验</text>
+
+  <!-- 连接线先画 -->
+  <path d="M 360 344 H 600" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#adopt-arrow-muted)"/>
+  <path d="M 360 328 H 472 Q 480 328 480 320 V 152 Q 480 144 488 144 H 600" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#adopt-arrow-muted)"/>
+  <path d="M 360 360 H 488 Q 496 360 496 368 V 536 Q 496 544 504 544 H 600" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#adopt-arrow-muted)"/>
+
+  <path d="M 840 144 H 920" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#adopt-arrow-muted)"/>
+  <path d="M 840 344 H 920" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#adopt-arrow-muted)"/>
+  <path d="M 840 544 H 900" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#adopt-arrow-muted)"/>
+
+  <!-- Empty 回环 -->
+  <path d="M 1080 100 V 96 Q 1080 88 1072 88 H 148 Q 140 88 140 96 V 296" fill="none" stroke="#0284C7" stroke-width="1.75" stroke-dasharray="5 4" marker-end="url(#adopt-arrow-loop)"/>
+
+  <!-- 代际分支 -->
+  <path d="M 1040 468 V 448 Q 1040 440 1048 440 H 1240" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#adopt-arrow-pass)"/>
+  <path d="M 1040 620 V 648 Q 1040 656 1048 656 H 1240" fill="none" stroke="#B45309" stroke-width="2" marker-end="url(#adopt-arrow-alert)"/>
+
+  <!-- 分支与回环标签 -->
+  <rect x="400" y="94" width="80" height="18" rx="3" fill="#ffffff"/>
+  <text x="440" y="108" text-anchor="middle" font-size="11" fill="#0284C7" class="sans">下一次轮询</text>
+
+  <rect x="1090" y="416" width="40" height="18" rx="3" fill="#ffffff"/>
+  <text x="1110" y="430" text-anchor="middle" font-size="11" font-weight="600" fill="#0F766E" class="mono">true</text>
+
+  <rect x="1090" y="632" width="44" height="18" rx="3" fill="#ffffff"/>
+  <text x="1112" y="646" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="mono">false</text>
+
+  <!-- 入口 -->
+  <rect x="60" y="296" width="300" height="96" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="210" y="324" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="mono">take_ready()</text>
+  <text x="210" y="346" text-anchor="middle" font-size="13" fill="#0F172A" class="mono">result.try_recv()</text>
+  <text x="210" y="368" text-anchor="middle" font-size="12" fill="#475569" class="sans">oneshot 非阻塞探测</text>
+
+  <!-- 三态 -->
+  <rect x="600" y="100" width="240" height="88" rx="8" fill="#F8FAFC" stroke="#64748B" stroke-width="1.5"/>
+  <text x="720" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="mono">Empty</text>
+  <text x="720" y="160" text-anchor="middle" font-size="12" fill="#475569" class="sans">通道尚无结果</text>
+
+  <rect x="600" y="300" width="240" height="88" rx="8" fill="#F8FAFC" stroke="#64748B" stroke-width="1.5"/>
+  <text x="720" y="336" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="mono">Closed</text>
+  <text x="720" y="360" text-anchor="middle" font-size="12" fill="#475569" class="sans">发送端已关闭</text>
+
+  <rect x="600" y="500" width="240" height="88" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="720" y="536" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="mono">Ok(candidate)</text>
+  <text x="720" y="560" text-anchor="middle" font-size="12" fill="#475569" class="sans">收到后台候选</text>
+
+  <!-- Empty 与 Closed 的处置 -->
+  <rect x="920" y="100" width="320" height="88" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="1080" y="136" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" class="sans">receiver 放回 result</text>
+  <text x="1080" y="160" text-anchor="middle" font-size="12" fill="#475569" class="sans">等待下一次轮询再试</text>
+
+  <rect x="920" y="300" width="320" height="88" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="1080" y="336" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="mono">return None</text>
+  <text x="1080" y="360" text-anchor="middle" font-size="12" fill="#475569" class="sans">不 await 已关闭通道，避免 panic</text>
+
+  <!-- 代际栅栏 -->
+  <polygon points="1040,468 1180,544 1040,620 900,544" fill="rgba(217,83,30,0.08)" stroke="#D9531E" stroke-width="2"/>
+  <text x="1040" y="538" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">prefix.generation ==</text>
+  <text x="1040" y="560" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">history_version()?</text>
+
+  <!-- 采纳与丢弃 -->
+  <rect x="1240" y="396" width="232" height="88" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="1356" y="432" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E" class="mono">adopt</text>
+  <text x="1356" y="456" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">候选成为新历史</text>
+
+  <rect x="1240" y="612" width="232" height="88" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="1356" y="648" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309" class="mono">discard</text>
+  <text x="1356" y="672" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">静默丢弃，usage 已计费</text>
+
+  <!-- 计费提示 -->
+  <rect x="600" y="612" width="240" height="80" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <text x="620" y="636" font-size="12" font-weight="700" fill="#B45309" class="sans">计费事实</text>
+  <text x="620" y="660" font-size="11.5" fill="#0F172A" class="sans">后台请求完成即计入 usage</text>
+  <text x="620" y="682" font-size="11.5" fill="#475569" class="sans">丢弃候选不退还额度</text>
+
+  <!-- 图例 -->
+  <line x1="40" y1="716" x2="1460" y2="716" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="40" y="740" font-size="11" font-weight="600" fill="#475569" class="sans">图例</text>
+  <line x1="100" y1="736" x2="136" y2="736" stroke="#334155" stroke-width="1.75" marker-end="url(#adopt-arrow-muted)"/>
+  <text x="144" y="740" font-size="11" fill="#475569" class="sans">实线：状态分支</text>
+  <line x1="280" y1="736" x2="316" y2="736" stroke="#0284C7" stroke-width="1.75" stroke-dasharray="5 4" marker-end="url(#adopt-arrow-loop)"/>
+  <text x="324" y="740" font-size="11" fill="#475569" class="sans">虚线：回环等待</text>
+  <line x1="460" y1="736" x2="496" y2="736" stroke="#0F766E" stroke-width="2" marker-end="url(#adopt-arrow-pass)"/>
+  <text x="504" y="740" font-size="11" fill="#475569" class="sans">绿色：代际一致，采纳</text>
+  <line x1="660" y1="736" x2="696" y2="736" stroke="#B45309" stroke-width="2" marker-end="url(#adopt-arrow-alert)"/>
+  <text x="704" y="740" font-size="11" fill="#475569" class="sans">琥珀：代际不一致，丢弃</text>
+</svg>

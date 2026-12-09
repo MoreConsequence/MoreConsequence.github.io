@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" width="920" height="420" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">图 1：Prompt Cache 前缀稳定性布局与思考预算反噬链路</title>
+  <desc id="fig1-desc">展示 system-prompt.ts 如何通过稳定分段与剥离 hiddenTools 锁定前缀，以及非自适应思考模型下 maxTokens=1 保活重放如何改写 budget_tokens 导致缓存全量失效。</desc>
+  <defs>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas Plate -->
+  <rect x="1" y="1" width="918" height="418" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" font-size="18" font-weight="700" fill="#0F172A" class="sans">Prompt Cache 前缀确定性边界：正常命中路径 vs 保活重放反噬路径</text>
+  <text x="28" y="54" font-size="12" fill="#475569" class="sans">Anthropic / LLM KV Cache 对前缀字节与推理参数执行严格哈希匹配，任意隐式字段漂移都会击穿整条前缀</text>
+
+  <!-- Track 1: Stable Prefix Construction (Pass) -->
+  <rect x="28" y="74" width="864" height="150" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="28" y="74" width="864" height="30" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="44" y="94" font-size="13" font-weight="600" fill="#0F172A" class="sans">路径 A · 前缀构造锁死（system-prompt.ts）— 保证多轮增量命中</text>
+
+  <rect x="48" y="122" width="210" height="82" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="153" y="146" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">有序分段 sections</text>
+  <text x="153" y="166" text-anchor="middle" font-size="12" fill="#475569" class="mono">^[a-z][a-z0-9_-]*$</text>
+  <text x="153" y="186" text-anchor="middle" font-size="12" fill="#475569" class="sans">固定标签顺序，拒绝动态抖动</text>
+
+  <path d="M 258 163 L 296 163" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#arr-slate)"/>
+
+  <rect x="296" y="122" width="220" height="82" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="406" y="146" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">剥离 hiddenTools</text>
+  <text x="406" y="166" text-anchor="middle" font-size="12" fill="#475569" class="mono">prepareLoadout 隐藏声明</text>
+  <text x="406" y="186" text-anchor="middle" font-size="12" fill="#475569" class="sans">工具列表与规则同步剔除</text>
+
+  <path d="M 516 163 L 554 163" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arr-pass)"/>
+
+  <rect x="554" y="122" width="318" height="82" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="713" y="146" text-anchor="middle" font-size="14" font-weight="600" fill="#0F766E" class="sans">前缀哈希一致 → cacheRead 命中</text>
+  <text x="713" y="166" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">仅增量追加本轮消息，免重复写缓存</text>
+  <text x="713" y="186" text-anchor="middle" font-size="11" fill="#475569" class="mono">thinking.budget_tokens 与原请求相同</text>
+
+  <!-- Track 2: Cache Warmer Replay Pitfall (Alert) -->
+  <rect x="28" y="242" width="864" height="152" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="28" y="242" width="864" height="30" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="44" y="262" font-size="13" font-weight="600" fill="#B45309" class="sans">路径 B · 盲目保活重放反噬（cache-warmer.ts · isReplayable 拦截场景）</text>
+
+  <rect x="48" y="290" width="210" height="84" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="153" y="314" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">保活重放请求</text>
+  <text x="153" y="334" text-anchor="middle" font-size="12" fill="#475569" class="mono">maxTokens: 1</text>
+  <text x="153" y="354" text-anchor="middle" font-size="12" fill="#475569" class="sans">意图：最小输出成本续期 TTL</text>
+
+  <path d="M 258 332 L 296 332" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-alert)"/>
+
+  <rect x="296" y="290" width="240" height="84" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="416" y="314" text-anchor="middle" font-size="14" font-weight="600" fill="#B45309" class="sans">非自适应思考模型派生预算</text>
+  <text x="416" y="334" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">budget_tokens = f(max_tokens)</text>
+  <text x="416" y="354" text-anchor="middle" font-size="12" fill="#475569" class="sans">参数变更直接改写上游缓存 Key</text>
+
+  <path d="M 536 332 L 574 332" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-alert)"/>
+
+  <rect x="574" y="290" width="298" height="84" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="723" y="314" text-anchor="middle" font-size="14" font-weight="600" fill="#B45309" class="sans">缓存全量失效 + 思考消耗</text>
+  <text x="723" y="334" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">cacheRead 归零，触发全额 cacheWrite</text>
+  <text x="723" y="354" text-anchor="middle" font-size="11" fill="#475569" class="sans">守卫：isReplayable() 检查 forceAdaptiveThinking</text>
+</svg>

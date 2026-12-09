@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 340" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">Codex AgentGraphStore 单父图谱与 Some(Open) 整枝剪除</title>
+  <desc id="fig3-desc">展示 AgentGraphStore 的单父约束如何防止成环，以及 list_thread_spawn_descendants 在 Some(Open) 过滤下如何整枝剪除已关闭子树。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="858" height="338" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Left: Tree Graph -->
+  <rect x="24" y="24" width="440" height="292" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="244" y="50" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">持久化线程派生图 (单父约束防成环)</text>
+
+  <!-- Root T0 -->
+  <rect x="164" y="72" width="160" height="46" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="244" y="99" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">Root Thread (T0)</text>
+
+  <!-- T0 -> T1 (Open) -->
+  <path d="M 204 118 L 204 142 L 128 142 L 128 172" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <rect x="92" y="131" width="60" height="20" rx="4" fill="#F0FDFA"/>
+  <text x="122" y="145" text-anchor="middle" font-size="11" font-weight="600" fill="#0F766E" class="mono">Open</text>
+
+  <!-- T0 -> T2 (Closed) -->
+  <path d="M 284 118 L 284 142 L 360 142 L 360 172" fill="none" stroke="#B45309" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-alert)"/>
+  <rect x="326" y="131" width="66" height="20" rx="4" fill="#FFFBEB"/>
+  <text x="359" y="145" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="mono">Closed</text>
+
+  <!-- T1 Node -->
+  <rect x="58" y="172" width="140" height="44" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="128" y="198" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">Child T1 (活跃)</text>
+
+  <!-- T2 Node -->
+  <rect x="290" y="172" width="140" height="44" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="360" y="198" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="sans">Child T2 (已关闭)</text>
+
+  <!-- T1 -> T3 (Open) -->
+  <path d="M 128 216 L 128 254" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <rect x="98" y="224" width="60" height="18" rx="4" fill="#FFFFFF"/>
+  <text x="128" y="237" text-anchor="middle" font-size="11" font-weight="600" fill="#0F766E" class="mono">Open</text>
+
+  <!-- T2 -> T4 (Open, but pruned!) -->
+  <path d="M 360 216 L 360 254" fill="none" stroke="#CBD5E1" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-muted)"/>
+  <rect x="330" y="224" width="60" height="18" rx="4" fill="#FFFFFF"/>
+  <text x="360" y="237" text-anchor="middle" font-size="11" fill="#475569" class="mono">Open</text>
+
+  <!-- T3 Node -->
+  <rect x="58" y="254" width="140" height="44" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="128" y="280" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">Grandchild T3 (保留)</text>
+
+  <!-- T4 Node -->
+  <rect x="290" y="254" width="140" height="44" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="360" y="280" text-anchor="middle" font-size="13" fill="#475569" class="sans">Grandchild T4 (被剪除)</text>
+
+  <!-- Right: Invariants -->
+  <rect x="488" y="24" width="348" height="292" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="662" y="50" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">AgentGraphStore 核心不变量 (E-01)</text>
+
+  <rect x="508" y="72" width="308" height="96" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="662" y="96" text-anchor="middle" font-size="13" font-weight="600" fill="#1D4ED8" class="mono">upsert_thread_spawn_edge</text>
+  <text x="522" y="118" font-size="12" fill="#0F172A" class="sans">1. 单父约束：child_thread_id 至多 1 个父节点</text>
+  <text x="522" y="138" font-size="12" fill="#0F172A" class="sans">2. 边可先于子历史落盘，写入立即可发现</text>
+  <text x="522" y="156" font-size="11" fill="#475569" class="sans">避免“子进程已启动但控制面看不见”的竞态窗口</text>
+
+  <rect x="508" y="188" width="308" height="108" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="662" y="212" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="mono">list_thread_spawn_descendants</text>
+  <text x="522" y="234" font-size="12" fill="#0F172A" class="sans">按深度 BFS 遍历（同层按 thread_id 稳定排序）</text>
+  <text x="522" y="254" font-size="12" fill="#0F172A" class="sans">status_filter = Some(Open) 作用到每条边：</text>
+  <text x="522" y="274" font-size="12" font-weight="600" fill="#B45309" class="sans">T2 已关闭 → 整枝跳过，T4 即使 Open 也不返回</text>
+</svg>

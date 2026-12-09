@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="fsm-title fsm-desc">
+  <title id="fsm-title">StreamingPatchParser 流式状态机与 Hunk 前缀校验门禁</title>
+  <desc id="fsm-desc">展示 StreamingPatchParser 在 line_buffer 逐行切分下，如何在 NotStarted、StartedPatch、AddFile、DeleteFile、UpdateFile 与 EndedPatch 之间流转，并拦截重复 Environment ID、空更新 hunk 与非法行前缀。</desc>
+  <defs>
+    <marker id="arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect x="0" y="0" width="960" height="560" fill="#ffffff"/>
+  <rect x="4" y="4" width="952" height="552" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="32" y="40" class="sans" font-size="20" font-weight="700" fill="#0f172a">StreamingPatchParser 状态机与逐行合法性门禁</text>
+  <text x="32" y="64" class="sans" font-size="13" fill="#334155">按 line_buffer 逐行驱动 StreamingParserMode 流转，在流式到达阶段即拦截畸形补丁</text>
+
+  <!-- Connectors (drawn BEFORE boxes) -->
+  <!-- Start dot -> NotStarted -->
+  <line x1="48" y1="212" x2="68" y2="212" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+
+  <!-- NotStarted -> StartedPatch -->
+  <line x1="216" y1="212" x2="260" y2="212" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+  <rect x="216" y="184" width="48" height="20" rx="4" fill="#ffffff"/>
+  <text x="240" y="198" class="mono" font-size="11" font-weight="600" fill="#0f172a" text-anchor="middle">Begin</text>
+
+  <!-- StartedPatch self-loop (Environment ID) -->
+  <path d="M 328 176 L 328 136 Q 328 128 336 128 L 376 128 Q 384 128 384 136 L 384 172" fill="none" stroke="#0284c7" stroke-width="1.6" marker-end="url(#arrow-link)"/>
+  <rect x="272" y="100" width="168" height="20" rx="4" fill="#ffffff"/>
+  <text x="356" y="114" class="mono" font-size="11" font-weight="600" fill="#0284c7" text-anchor="middle">*** Environment ID:</text>
+
+  <!-- StartedPatch -> AddFile (attach y=192) -->
+  <path d="M 448 192 L 476 192 Q 484 192 484 184 L 484 144 Q 484 136 492 136 L 532 136" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+  <rect x="460" y="108" width="64" height="20" rx="4" fill="#ffffff"/>
+  <text x="492" y="122" class="mono" font-size="11" font-weight="600" fill="#0f172a" text-anchor="middle">Add File</text>
+
+  <!-- StartedPatch -> DeleteFile (attach y=212) -->
+  <line x1="448" y1="212" x2="532" y2="212" stroke="#334155" stroke-width="1.8" marker-end="url(#arrow-muted)"/>
+  <rect x="456" y="184" width="68" height="20" rx="4" fill="#ffffff"/>
+  <text x="490" y="198" class="mono" font-size="11" font-weight="600" fill="#334155" text-anchor="middle">Del File</text>
+
+  <!-- StartedPatch -> UpdateFile (attach y=232) -->
+  <path d="M 448 232 L 476 232 Q 484 232 484 240 L 484 312 Q 484 320 492 320 L 532 320" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#arrow-accent)"/>
+  <rect x="448" y="328" width="80" height="20" rx="4" fill="#ffffff"/>
+  <text x="488" y="342" class="mono" font-size="11" font-weight="600" fill="#d9531e" text-anchor="middle">Update File</text>
+
+  <!-- AddFile -> EndedPatch (attach y=192) -->
+  <path d="M 720 136 L 748 136 Q 756 136 756 144 L 756 184 Q 756 192 764 192 L 780 192" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+
+  <!-- DeleteFile -> EndedPatch (attach y=212) -->
+  <line x1="720" y1="212" x2="780" y2="212" stroke="#334155" stroke-width="1.8" marker-end="url(#arrow-muted)"/>
+
+  <!-- UpdateFile -> EndedPatch (attach y=232) -->
+  <path d="M 720 320 L 748 320 Q 756 320 756 312 L 756 240 Q 756 232 764 232 L 780 232" fill="none" stroke="#0284c7" stroke-width="1.8" marker-end="url(#arrow-link)"/>
+  <rect x="724" y="328" width="56" height="20" rx="4" fill="#ffffff"/>
+  <text x="752" y="342" class="mono" font-size="11" font-weight="600" fill="#0284c7" text-anchor="middle">End Patch</text>
+
+  <!-- EndedPatch -> End dot -->
+  <line x1="856" y1="248" x2="856" y2="280" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+
+  <!-- Reject paths down to Validation Bar -->
+  <line x1="356" y1="248" x2="356" y2="396" stroke="#d9531e" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+  <rect x="268" y="308" width="176" height="20" rx="4" fill="#ffffff"/>
+  <text x="356" y="322" class="sans" font-size="11" font-weight="600" fill="#d9531e" text-anchor="middle">重复或空 Environment ID</text>
+
+  <line x1="628" y1="368" x2="628" y2="396" stroke="#d9531e" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+  <rect x="636" y="372" width="160" height="20" rx="4" fill="#ffffff"/>
+  <text x="716" y="386" class="sans" font-size="11" font-weight="600" fill="#d9531e" text-anchor="middle">空 hunk / 非法行前缀拦截</text>
+
+  <!-- Start & End Symbols -->
+  <circle cx="40" cy="212" r="8" fill="#0f172a"/>
+  <circle cx="856" cy="296" r="10" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
+  <circle cx="856" cy="296" r="5" fill="#0f172a"/>
+
+  <!-- State Nodes -->
+  <!-- NotStarted -->
+  <rect x="72" y="176" width="144" height="72" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="144" y="204" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">NotStarted</text>
+  <text x="144" y="226" class="sans" font-size="12" fill="#334155" text-anchor="middle">等待 Begin Patch</text>
+
+  <!-- StartedPatch -->
+  <rect x="264" y="176" width="184" height="72" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="356" y="204" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">StartedPatch</text>
+  <text x="356" y="226" class="sans" font-size="12" fill="#334155" text-anchor="middle">解析头信息与文件指令</text>
+
+  <!-- AddFile -->
+  <rect x="536" y="104" width="184" height="64" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="628" y="130" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">AddFile</text>
+  <text x="628" y="150" class="sans" font-size="12" fill="#334155" text-anchor="middle">收集 + 前缀新增行</text>
+
+  <!-- DeleteFile -->
+  <rect x="536" y="180" width="184" height="64" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="628" y="206" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">DeleteFile</text>
+  <text x="628" y="226" class="sans" font-size="12" fill="#334155" text-anchor="middle">登记待删除目标路径</text>
+
+  <!-- UpdateFile (Focal Coral) -->
+  <rect x="536" y="268" width="184" height="100" rx="8" fill="#ffffff"/>
+  <rect x="536" y="268" width="184" height="100" rx="8" fill="#fdf2ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="628" y="294" class="mono" font-size="13" font-weight="700" fill="#111111" text-anchor="middle">UpdateFile</text>
+  <text x="628" y="314" class="mono" font-size="11" fill="#d9531e" text-anchor="middle">hunk_line_number</text>
+  <text x="628" y="334" class="sans" font-size="12" fill="#334155" text-anchor="middle">逐行校验 ' ' / '+' / '-'</text>
+  <text x="628" y="354" class="mono" font-size="11" fill="#334155" text-anchor="middle">校验非空 UpdateFile hunk</text>
+
+  <!-- EndedPatch -->
+  <rect x="784" y="176" width="144" height="72" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="856" y="204" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">EndedPatch</text>
+  <text x="856" y="226" class="sans" font-size="12" fill="#334155" text-anchor="middle">补丁流完整闭合</text>
+
+  <!-- Validation / Error Zone -->
+  <rect x="32" y="400" width="896" height="76" rx="8" fill="#fdf2ed" stroke="#d9531e" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="480" y="428" class="sans" font-size="14" font-weight="700" fill="#d9531e" text-anchor="middle">快速失败拒绝路径 (Fail-Fast Rejection · 附带精确 line_number)</text>
+  <text x="480" y="454" class="sans" font-size="12" fill="#334155" text-anchor="middle">禁止未闭合补丁静默落盘：任何重复 Environment ID、空 UpdateFile hunk 或无前缀畸形行立即返回 ParseError</text>
+
+  <!-- Legend Strip -->
+  <line x1="32" y1="504" x2="928" y2="504" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="32" y="528" class="mono" font-size="11" font-weight="700" fill="#334155">LEGEND</text>
+  <rect x="104" y="516" width="16" height="14" rx="3" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="128" y="528" class="sans" font-size="12" fill="#334155">常规解析状态</text>
+  <rect x="240" y="516" width="16" height="14" rx="3" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="264" y="528" class="sans" font-size="12" fill="#334155">头信息校验状态</text>
+  <rect x="392" y="516" width="16" height="14" rx="3" fill="#fdf2ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="416" y="528" class="sans" font-size="12" fill="#334155">核心修改状态 (Hunk 门禁)</text>
+  <line x1="600" y1="524" x2="632" y2="524" stroke="#d9531e" stroke-width="1.6" stroke-dasharray="5,4"/>
+  <text x="640" y="528" class="sans" font-size="12" fill="#334155">流式异常拦截路径</text>
+</svg>

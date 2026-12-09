@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 510" role="img" aria-labelledby="f2-title f2-desc">
+  <title id="f2-title">图 2 · OpenHands #6174 损坏日志恢复前后对照</title>
+  <desc id="f2-desc">上下两行并列陈述、不做列对齐，版面上行并不与下行逐列对应。上行为 #6174 记录的故障形态（警示色）：丢失一个事件文件（半同步 / 误删 / #6160 脱敏重写）即令整段会话不可加载——扫描在缺口停摆（「把序号当连续性承诺」为本文推断）、叶节点解析到未知 id、重启后全部事件路由 500 Unknown event_id。下行为现行恢复规格的四项确定性动作：幸存事件全部索引、祖先桥接、HEAD 只在加载时移动一次，这三项发生在加载与读路径；系统提示以幸存历史为根、在续跑初始化（生产代码 Agent.init_state）阶段写回事件文件，原 id 不变。四项同属恢复规格、同时成立，不是序列。四张恢复卡底部标注各自闭合的断裂类别（顺序断裂 / 身份悬空）：全量索引同时补顺序断裂与身份悬空，祖先桥接、HEAD 重指与系统提示重建补身份悬空；该标签体系是本文对 §4 两类断裂的归类。四项修复的括号在下方向心汇入箭头，接入结果节点：会话可加载、事件级确定性读回。恢复行为逐条固化于 tests/sdk/conversation/test_state_damaged_event_log.py:L1-L11——恢复测试即规格。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+      .ink { fill: #0F172A; }
+      .muted { fill: #475569; }
+    </style>
+    <marker id="c2-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#B45309"/>
+    </marker>
+    <marker id="c2-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0F766E"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="998" height="508" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text class="sans ink" x="28" y="44" font-size="20" font-weight="700">图 2 · OpenHands #6174 损坏日志恢复前后对照</text>
+
+  <!-- 修复前：一处损坏 → 整段不可加载 -->
+  <rect x="32" y="64" width="190" height="26" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="127" y="82" text-anchor="middle" font-size="13" font-weight="700" fill="#B45309">修复前 · #6174 故障形态</text>
+
+  <g class="sans">
+    <rect x="32" y="104" width="430" height="96" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+    <text class="ink" x="46" y="130" font-size="14" font-weight="700">丢失一个事件文件</text>
+    <text class="muted" x="46" y="154" font-size="12">半同步 / 误删 / #6160 脱敏重写</text>
+    <text class="muted" x="46" y="172" font-size="12">一个文件丢失 → 整段会话读不回</text>
+
+    <rect x="484" y="104" width="462" height="96" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+    <text x="498" y="130" font-size="14" font-weight="700" fill="#B45309">整段会话不可加载</text>
+    <text class="muted" x="498" y="154" font-size="12">扫描在缺口停摆（把序号当连续性承诺，本文推断）</text>
+    <text class="muted" x="498" y="172" font-size="12">叶节点解析到未知 id（id→文件映射断裂）</text>
+    <text class="mono muted" x="498" y="190" font-size="12">重启后全部事件路由 500 Unknown event_id</text>
+  </g>
+  <line x1="462" y1="152" x2="484" y2="152" stroke="#B45309" stroke-width="2" marker-end="url(#c2-alert)"/>
+
+  <!-- 修复后：四项恢复动作同时成立 -->
+  <rect x="32" y="232" width="190" height="26" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="127" y="250" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E">修复后（现状）</text>
+
+  <g class="sans">
+    <rect x="32" y="272" width="212" height="110" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+    <text class="ink" x="46" y="298" font-size="14" font-weight="700">幸存事件全部索引</text>
+    <text class="muted" x="46" y="322" font-size="12">id→文件映射重建</text>
+    <text class="muted" x="46" y="340" font-size="12">叶节点可重新解析</text>
+    <text x="46" y="360" font-size="11" font-weight="600" fill="#0F766E">顺序断裂 + 身份悬空</text>
+
+    <rect x="266" y="272" width="212" height="110" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+    <text class="ink" x="280" y="298" font-size="14" font-weight="700">祖先桥接</text>
+    <text class="muted" x="280" y="322" font-size="12">分支保留系统提示</text>
+    <text x="280" y="360" font-size="11" font-weight="600" fill="#0F766E">身份悬空：祖先</text>
+
+    <rect x="500" y="272" width="212" height="110" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+    <text class="ink" x="514" y="298" font-size="14" font-weight="700">HEAD 移动一次</text>
+    <text class="muted" x="514" y="322" font-size="12">只在加载时发生</text>
+    <text class="muted" x="514" y="340" font-size="12">身份指向显式变更</text>
+    <text x="514" y="360" font-size="11" font-weight="600" fill="#0F766E">身份悬空：叶指针</text>
+
+    <rect x="734" y="272" width="212" height="110" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+    <text class="ink" x="748" y="298" font-size="14" font-weight="700">系统提示重建</text>
+    <text class="muted" x="748" y="322" font-size="12">以幸存历史为根</text>
+    <text class="muted" x="748" y="340" font-size="12">续跑初始化写回</text>
+    <text x="748" y="360" font-size="11" font-weight="600" fill="#0F766E">身份悬空：根提示</text>
+  </g>
+  <!-- 括线：四项动作同时成立，不画序列箭头 -->
+  <path d="M 40 392 L 40 406 L 938 406 L 938 392" fill="none" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="40" y="424" font-size="12.5" font-weight="600" fill="#0F766E">四项同属恢复规格，同时成立</text>
+  <text class="sans" x="40" y="441" font-size="12" fill="#0F766E">前三项在加载路径，系统提示重建在续跑初始化；标签为闭合的断裂类别</text>
+
+  <!-- 括线向心汇入结果节点 -->
+  <line x1="489" y1="406" x2="489" y2="453" stroke="#0F766E" stroke-width="1.5" marker-end="url(#c2-ok)"/>
+  <rect x="300" y="454" width="378" height="42" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="489" y="480" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E">会话可加载：事件级确定性读回</text>
+</svg>

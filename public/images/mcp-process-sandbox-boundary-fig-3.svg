@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 660" role="img" aria-labelledby="d3-title d3-desc">
+  <title id="d3-title">图 3 · 审批 × 隔离：按执行路径定位，而非按产品打分</title>
+  <desc id="d3-desc">两轴分别是调用流审批强度（横轴：左端为无检查点，右端为逐调用审批）与进程能力隔离强度（纵轴：下端为无能力裁剪，上端为有沙箱），四个象限按机制组合定位具体执行路径，定位单位是路径，不是产品总分。左上象限有沙箱、无审批：Pi 的 sandbox 示例扩展用 sandbox-runtime 包裹 bash 命令，不涉 MCP 进程，属 bash 侧旁证，以虚线框标出。右上象限有沙箱、审批只做失败升级：Codex shell 在沙箱拒绝后经审批升级重试，审批只能解除沙箱（RequireEscalated），不能反向增加隔离。左下象限无沙箱、无默认审批：Pi 的 MCP stdio 默认路径，beforeToolCall dispatcher 已安装，内置 MCP 扩展注册的 tool_call 处理器只等待 server 就绪、不含审批决定，env 全量继承，无沙箱参数位。右下象限无沙箱、审批内置或可插拔：Codex 的 MCP stdio 生成路径走内置审批管线；Pi 的 MCP stdio 只有扩展注册审批处理器后才有人工闸门；Pi 的 tool_call 示例扩展只拦截 bash 的三类危险模式，属 bash 路径旁证，以虚线框标出，不是 MCP 审批的默认证据。Pi 的移动是从左下进入右下，靠扩展注册，由配置决定，不由产品默认值决定。server 声明式的 codex/sandbox-state 与 codex/network-policy-meta 属于协作式元数据通道，不改变象限位置。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+      .ink { fill: #0F172A; }
+      .muted { fill: #475569; }
+      .blue { fill: #1D4ED8; }
+    </style>
+    <marker id="d3-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="998" height="658" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text class="sans ink" x="32" y="44" font-size="20" font-weight="700">图 3 · 审批 × 隔离：按执行路径定位，而非按产品打分</text>
+  <text class="sans muted" x="32" y="68" font-size="12">横轴：调用流审批强度　纵轴：进程能力隔离强度　定位单位是路径，不是产品</text>
+
+  <!-- 象限底板 -->
+  <rect x="200" y="110" width="365" height="215" fill="#FFFFFF"/>
+  <rect x="565" y="110" width="365" height="215" fill="#FFFFFF"/>
+  <rect x="200" y="325" width="365" height="215" fill="#FFFFFF"/>
+  <rect x="565" y="325" width="365" height="215" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+
+  <!-- 坐标轴与分隔线 -->
+  <line x1="200" y1="540" x2="200" y2="110" stroke="#475569" stroke-width="1.5" marker-end="url(#d3-arr)"/>
+  <line x1="200" y1="540" x2="930" y2="540" stroke="#475569" stroke-width="1.5" marker-end="url(#d3-arr)"/>
+  <line x1="565" y1="110" x2="565" y2="540" stroke="#CBD5E1" stroke-width="1.5"/>
+  <line x1="200" y1="325" x2="930" y2="325" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 轴标 -->
+  <text class="sans ink" x="200" y="96" font-size="13" font-weight="700">进程能力隔离强度 ↑</text>
+  <text class="sans muted" x="190" y="122" font-size="11" text-anchor="end">有沙箱</text>
+  <text class="sans muted" x="190" y="534" font-size="11" text-anchor="end">无能力裁剪</text>
+  <text class="sans ink" x="565" y="580" font-size="13" font-weight="700" text-anchor="middle">调用流审批强度 →</text>
+  <text class="sans muted" x="210" y="560" font-size="11">无检查点</text>
+  <text class="sans muted" x="920" y="560" font-size="11" text-anchor="end">逐调用审批</text>
+
+  <!-- 左上：有隔离无审批 -->
+  <text class="sans ink" x="220" y="148" font-size="14" font-weight="700">有沙箱 · 无审批</text>
+  <text class="sans muted" x="220" y="172" font-size="12">隔离约束进程，但调用不经过检查点</text>
+  <rect x="220" y="186" width="300" height="32" rx="4" fill="#F1F5F9" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text class="sans ink" x="234" y="207" font-size="12">Pi sandbox 示例：包裹 bash（只有隔离）</text>
+  <text class="sans muted" x="220" y="242" font-size="11">不涉 MCP 进程</text>
+  <text class="sans muted" x="220" y="264" font-size="11">本文未在 MCP 路径上定位到此类</text>
+
+  <!-- 右上：审批 + 沙箱 -->
+  <text class="sans ink" x="585" y="148" font-size="14" font-weight="700">有沙箱 · 失败升级审批</text>
+  <text class="sans muted" x="585" y="172" font-size="12">审批是沙箱拒绝后的升级通道，非常态检查点</text>
+  <rect x="585" y="186" width="300" height="32" rx="4" fill="#F1F5F9" stroke="#64748B" stroke-width="1.5"/>
+  <text class="sans ink" x="599" y="207" font-size="12">Codex shell：沙箱拒绝后经审批升级</text>
+  <text class="sans muted" x="585" y="242" font-size="11">审批只能解除沙箱（RequireEscalated），</text>
+  <text class="sans muted" x="585" y="264" font-size="11">不能反向增加隔离</text>
+
+  <!-- 左下：两者皆无（Pi MCP stdio 默认） -->
+  <text class="sans ink" x="220" y="362" font-size="14" font-weight="700">无沙箱 · 无默认审批</text>
+  <text class="sans muted" x="220" y="386" font-size="12">dispatcher 已装，默认无审批 handler</text>
+  <rect x="220" y="400" width="330" height="32" rx="4" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5"/>
+  <text class="sans ink" x="234" y="421" font-size="12">Pi MCP stdio 默认：全量 env + crossSpawn</text>
+  <text class="sans muted" x="220" y="452" font-size="11">tool_call handler 只管就绪，不是审批</text>
+  <text class="sans muted" x="220" y="474" font-size="11">无沙箱槽位；env 全量继承不构成能力裁剪</text>
+
+  <!-- 右下：本文对象 -->
+  <text class="sans blue" x="585" y="362" font-size="16" font-weight="700">无沙箱 · 审批内置或可插拔</text>
+  <text class="sans blue" x="585" y="388" font-size="13" font-weight="700">Codex 内置管线；Pi 须注册审批扩展</text>
+  <rect x="585" y="400" width="326" height="32" rx="4" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans ink" x="599" y="421" font-size="12">Codex MCP stdio：白名单 env + Command，无沙箱</text>
+  <rect x="585" y="440" width="326" height="32" rx="4" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans ink" x="599" y="461" font-size="12">Pi MCP stdio + 扩展：注册审批 handler 后有闸门</text>
+  <rect x="585" y="480" width="326" height="32" rx="4" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text class="sans ink" x="599" y="501" font-size="12">Pi tool_call 示例：只拦 bash（非 MCP 路径）</text>
+
+  <text class="sans muted" x="32" y="610" font-size="12">两轴独立：审批约束「这一次调用」，隔离约束「承载执行的进程」；同一产品可因路径不同跨象限。</text>
+  <text class="sans muted" x="32" y="630" font-size="12">Pi MCP stdio 默认落在左下，注册审批扩展后进入右下；审批可插拔不等于默认开启，虚线框为 bash 侧旁证。</text>
+  <text class="sans muted" x="32" y="648" font-size="11">源码：pi-mono @1402973 · codex @42248f5　规范：MCP 2025-11-25（沙箱与 egress 均为 SHOULD）</text>
+</svg>

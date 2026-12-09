@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" width="980" height="560" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">宿主机控制面与 QuickJS-WASM 沙箱双路径隔离拓扑</title>
+  <desc id="fig1-desc">展示 CodemodeSandboxBase 如何将工具表、调用审计、结果校验与超时门禁留在宿主机控制面，并通过 Node/Bun Worker 线程或 Cloudflare 独立 Worker DO 两条隔离路径运行受限 QuickJS-WASM 沙箱，同时在 VM prelude 内冻结原型并执行 16M chars 输出门禁、在宿主侧用 BridgeError 校验回传数据。</desc>
+  <defs>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-control" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Opaque clean-slate canvas -->
+  <rect x="1" y="1" width="978" height="558" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="32" y="38" font-size="20" font-weight="700" fill="#0F172A" class="sans">宿主机控制面与 QuickJS-WASM 沙箱双路径隔离拓扑</text>
+  <text x="32" y="60" font-size="12" fill="#475569" class="sans">控制状态与审计留宿主，非信任代码进独立线程或跨 Worker DO；VM 内冻结原型，宿主侧 BridgeError 兜底解码</text>
+
+  <!-- Left Container: Host Control Plane -->
+  <rect x="32" y="84" width="276" height="444" rx="8" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="170" y="112" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">宿主机控制面 (Host)</text>
+  <text x="170" y="131" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">CodemodeSandboxBase</text>
+
+  <!-- Host Sub-card 1 -->
+  <rect x="48" y="148" width="244" height="96" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="170" y="172" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">工具契约与声明裁剪</text>
+  <text x="170" y="194" text-anchor="middle" font-size="12" fill="#475569" class="mono">renderDeclarations()</text>
+  <text x="170" y="214" text-anchor="middle" font-size="11" fill="#475569" class="sans">Schema 上限 16,000 字符 / 32 Ref</text>
+  <text x="170" y="232" text-anchor="middle" font-size="11" fill="#475569" class="sans">超限剥离标签或降级为 unknown</text>
+
+  <!-- Host Sub-card 2 -->
+  <rect x="48" y="260" width="244" height="96" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="170" y="284" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">调用审计与结果校验</text>
+  <text x="170" y="306" text-anchor="middle" font-size="12" fill="#475569" class="mono">CodemodeCall[] + output[]</text>
+  <text x="170" y="326" text-anchor="middle" font-size="11" fill="#475569" class="sans">工具表与执行轨迹不进沙箱内存</text>
+  <text x="170" y="344" text-anchor="middle" font-size="11" fill="#475569" class="sans">沙箱强杀后仍完整保留已达记录</text>
+
+  <!-- Host Sub-card 3 -->
+  <rect x="48" y="372" width="244" height="138" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="170" y="396" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">超时中止与桥接防污染</text>
+  <text x="170" y="418" text-anchor="middle" font-size="12" fill="#475569" class="mono">AbortSignal + BridgeError</text>
+  <text x="170" y="439" text-anchor="middle" font-size="11" fill="#475569" class="sans">对回传 storeWrites 做严格解码</text>
+  <text x="170" y="458" text-anchor="middle" font-size="11" fill="#475569" class="sans">隔离 Array.prototype.toJSON 等</text>
+  <text x="170" y="477" text-anchor="middle" font-size="11" fill="#475569" class="sans">共享内建原型污染风险</text>
+
+  <!-- Right Top Container: Path A (Node/Bun Worker) -->
+  <rect x="408" y="84" width="540" height="210" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="424" y="109" font-size="14" font-weight="700" fill="#0F172A" class="sans">路径 A：Node / Bun 本地线程隔离 (CodemodeSandbox)</text>
+
+  <!-- Path A Left Box -->
+  <rect x="424" y="124" width="212" height="154" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="530" y="148" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">workerLauncher</text>
+  <text x="530" y="167" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">src/runtime/host.ts</text>
+  <text x="530" y="190" text-anchor="middle" font-size="12" fill="#475569" class="sans">分配 SharedArrayBuffer(4)</text>
+  <text x="530" y="210" text-anchor="middle" font-size="11" fill="#475569" class="mono">stop(): Atomics.store(0,1)</text>
+  <text x="530" y="230" text-anchor="middle" font-size="11" fill="#475569" class="mono">worker.terminate()</text>
+  <text x="530" y="250" text-anchor="middle" font-size="11" fill="#B45309" class="sans">worker.unref() 防 Bun 阻塞退出</text>
+
+  <!-- Path A Right Box -->
+  <rect x="676" y="124" width="256" height="154" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="804" y="146" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">QuickJS-WASM Worker</text>
+  <text x="804" y="164" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">worker.ts + vm.ts + prelude</text>
+  <text x="804" y="185" text-anchor="middle" font-size="12" fill="#475569" class="sans">独占 node:worker_threads</text>
+  <text x="804" y="203" text-anchor="middle" font-size="11" fill="#475569" class="mono">JOBS_PER_POLL = 50 轮询中断</text>
+  <text x="804" y="221" text-anchor="middle" font-size="11" fill="#475569" class="mono">maxStackSize + discardOutput</text>
+  <text x="804" y="239" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">prelude: 冻结全量可达原型</text>
+  <text x="804" y="257" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">MAX_OUTPUT_CHARS = 16M chars</text>
+
+  <!-- Arrow Path A internal -->
+  <line x1="636" y1="201" x2="676" y2="201" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-primary)"/>
+
+  <!-- Right Bottom Container: Path B (Cloudflare Remote DO) -->
+  <rect x="408" y="314" width="540" height="214" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="424" y="339" font-size="14" font-weight="700" fill="#0F172A" class="sans">路径 B：Cloudflare 跨 Worker DO 隔离 (RemoteCodemodeSandbox)</text>
+
+  <!-- Path B Left Box -->
+  <rect x="424" y="354" width="212" height="158" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="530" y="378" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">Session DO / Client</text>
+  <text x="530" y="397" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">src/runtime/remote.ts</text>
+  <text x="530" y="420" text-anchor="middle" font-size="12" fill="#475569" class="sans">不直接持有同步 WASM VM</text>
+  <text x="530" y="440" text-anchor="middle" font-size="11" fill="#475569" class="mono">remote.execute(req, exchange)</text>
+  <text x="530" y="460" text-anchor="middle" font-size="11" fill="#B45309" class="sans">中止回传 { type: "stop" }</text>
+  <text x="530" y="480" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">Session 延迟降至 ~50 ms</text>
+
+  <!-- Path B Right Box -->
+  <rect x="676" y="354" width="256" height="158" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="804" y="376" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">独立 Worker Durable Object</text>
+  <text x="804" y="394" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">script_name + cloudflare.ts</text>
+  <text x="804" y="415" text-anchor="middle" font-size="12" fill="#475569" class="sans">独立 Isolate 承接 10s 级计算</text>
+  <text x="804" y="433" text-anchor="middle" font-size="11" fill="#475569" class="mono">maxInterruptBudget = 100,000</text>
+  <text x="804" y="451" text-anchor="middle" font-size="11" fill="#475569" class="mono">maxMemoryLimitBytes = 32 MiB</text>
+  <text x="804" y="469" text-anchor="middle" font-size="11" fill="#475569" class="sans">低于 cpu_ms 30s 与 128 MB 上限</text>
+  <text x="804" y="487" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">prelude: 冻结原型 + 100k 输出项</text>
+
+  <!-- Arrow Path B internal -->
+  <line x1="636" y1="433" x2="676" y2="433" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+
+  <!-- Orthogonal connectors from Host to Path A & Path B -->
+  <!-- Host -> Path A (Sync Control) -->
+  <path d="M 308 182 L 424 182" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arrow-control)"/>
+  <rect x="320" y="168" width="76" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="358" y="183" text-anchor="middle" font-size="11" fill="#4338CA" class="sans">启动/中断</text>
+
+  <!-- Path A -> Host (Dashed return) -->
+  <path d="M 424 236 L 308 236" fill="none" stroke="#B45309" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-alert)"/>
+  <rect x="318" y="222" width="80" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="358" y="237" text-anchor="middle" font-size="11" fill="#B45309" class="sans">桥接结果</text>
+
+  <!-- Host -> Path B (RPC) -->
+  <path d="M 308 408 L 424 408" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arrow-control)"/>
+  <rect x="320" y="394" width="76" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="358" y="409" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">execute</text>
+
+  <!-- Path B -> Host (Dashed return) -->
+  <path d="M 424 462 L 308 462" fill="none" stroke="#0F766E" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-pass)"/>
+  <rect x="318" y="448" width="80" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="358" y="463" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">exchange</text>
+</svg>

@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg role="img" aria-labelledby="openhands-resource-lock-order-title openhands-resource-lock-order-desc" viewBox="0 0 960 560" width="960" height="560" xmlns="http://www.w3.org/2000/svg">
+  <title id="openhands-resource-lock-order-title">ResourceLockManager 有序加锁与超时引用计数回滚机制</title>
+  <desc id="openhands-resource-lock-order-desc">对比无序加锁导致的循环等待死锁与 ResourceLockManager 通过 sorted(set(resource_keys))、FIFOLock 及 _refcounts 超时回滚实现的死锁免疫与零泄漏释放。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#334155"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-danger" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#dc2626"/>
+    </marker>
+    <marker id="arrow-ok" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#16a34a"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect x="0" y="0" width="960" height="560" fill="#ffffff"/>
+
+  <!-- Main Title -->
+  <text x="480" y="36" fill="#0f172a" font-size="20" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">ResourceLockManager：有序加锁消解死锁与 _refcounts 超时回滚</text>
+
+  <!-- Left Zone: Unsorted Deadlock -->
+  <rect x="24" y="64" width="320" height="416" rx="8" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+  <text x="184" y="92" fill="#991b1b" font-size="16" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">反例：无序加锁触发循环等待</text>
+
+  <!-- Right Zone: ResourceLockManager Safe Path -->
+  <rect x="368" y="64" width="568" height="416" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="652" y="92" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">正例：ResourceLockManager 确定性加锁与回滚</text>
+
+  <!-- Left Zone Nodes -->
+  <!-- Worker A -->
+  <rect x="52" y="128" width="120" height="64" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="112" y="156" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">Worker A</text>
+  <text x="112" y="176" fill="#475569" font-size="12" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">[file:/a, term:0]</text>
+
+  <!-- Worker B -->
+  <rect x="196" y="128" width="120" height="64" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="256" y="156" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">Worker B</text>
+  <text x="256" y="176" fill="#475569" font-size="12" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">[term:0, file:/a]</text>
+
+  <!-- Resource file:/a -->
+  <rect x="52" y="264" width="120" height="56" rx="6" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="112" y="288" fill="#0f172a" font-size="14" font-weight="700" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">file:/a</text>
+  <text x="112" y="308" fill="#dc2626" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">已被 A 持有</text>
+
+  <!-- Resource terminal:0 -->
+  <rect x="196" y="264" width="120" height="56" rx="6" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="256" y="288" fill="#0f172a" font-size="14" font-weight="700" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">terminal:0</text>
+  <text x="256" y="308" fill="#dc2626" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">已被 B 持有</text>
+
+  <!-- Deadlock Summary Box -->
+  <rect x="52" y="384" width="264" height="64" rx="6" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="184" y="412" fill="#991b1b" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">互相等待对方已持有的锁</text>
+  <text x="184" y="432" fill="#b91c1c" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">并发批次永久卡死直到超时</text>
+
+  <!-- Right Zone Nodes -->
+  <!-- Step 1: Canonical Sort -->
+  <rect x="400" y="128" width="216" height="64" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="508" y="152" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">1. 去重并全局字典序排序</text>
+  <text x="508" y="176" fill="#334155" font-size="12" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">sorted(set(resource_keys))</text>
+
+  <!-- Step 2: Meta Lock & Refcount -->
+  <rect x="688" y="128" width="216" height="64" rx="6" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="796" y="152" fill="#9a3412" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">2. _meta_lock 递增引用计数</text>
+  <text x="796" y="176" fill="#c2410c" font-size="12" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">_refcounts[k] += 1; FIFOLock</text>
+
+  <!-- Step 3: FIFOLock Acquire -->
+  <rect x="400" y="252" width="504" height="68" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="652" y="276" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">3. 按序逐一获取 FIFOLock（先 file:/a 后 terminal:0）</text>
+  <text x="652" y="300" fill="#475569" font-size="12" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">DEFAULT_TIMEOUTS: file=30s | tool=60s | terminal/browser/mcp=300s</text>
+
+  <!-- Step 4a: Success & Reverse Release -->
+  <rect x="400" y="384" width="232" height="64" rx="6" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="516" y="408" fill="#166534" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">4a. 成功：执行后逆序释放</text>
+  <text x="516" y="432" fill="#15803d" font-size="12" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">release in reversed(acquired)</text>
+
+  <!-- Step 4b: Timeout Rollback -->
+  <rect x="672" y="384" width="232" height="64" rx="6" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="788" y="408" fill="#9a3412" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">4b. 超时：回滚计数与清理</text>
+  <text x="788" y="432" fill="#c2410c" font-size="12" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">_refcounts -= 1; ResourceLockTimeout</text>
+
+  <!-- Arrows (drawn AFTER all opaque rects, terminating 4px outside node borders) -->
+  <!-- Left Zone Arrows -->
+  <!-- Worker A holds file:/a -->
+  <line x1="112" y1="192" x2="112" y2="260" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="64" y="216" width="40" height="20" rx="2" fill="#fef2f2"/>
+  <text x="84" y="230" fill="#334155" font-size="12" font-weight="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">持有</text>
+
+  <!-- Worker B holds terminal:0 -->
+  <line x1="256" y1="192" x2="256" y2="260" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="264" y="216" width="40" height="20" rx="2" fill="#fef2f2"/>
+  <text x="284" y="230" fill="#334155" font-size="12" font-weight="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">持有</text>
+
+  <!-- Worker A waits for terminal:0 (routed cleanly without sharing segments) -->
+  <path d="M 152 192 L 152 216 Q 152 224 160 224 L 228 224 Q 236 224 236 232 L 236 260" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#arrow-danger)"/>
+  <!-- Worker B waits for file:/a -->
+  <path d="M 216 192 L 216 204 Q 216 212 208 212 L 140 212 Q 132 212 132 220 L 132 260" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#arrow-danger)"/>
+
+  <!-- Both blocked into Deadlock box -->
+  <path d="M 112 320 L 112 344 Q 112 352 120 352 L 172 352 Q 180 352 180 360 L 180 380" fill="none" stroke="#dc2626" stroke-width="1.5" marker-end="url(#arrow-danger)"/>
+  <path d="M 256 320 L 256 344 Q 256 352 248 352 L 196 352 Q 188 352 188 360 L 188 380" fill="none" stroke="#dc2626" stroke-width="1.5" marker-end="url(#arrow-danger)"/>
+
+  <!-- Right Zone Arrows -->
+  <!-- Step 1 -> Step 2 -->
+  <line x1="616" y1="160" x2="684" y2="160" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="628" y="132" width="44" height="20" rx="2" fill="#f8fafc"/>
+  <text x="650" y="146" fill="#334155" font-size="12" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">KEYS</text>
+
+  <!-- Step 2 -> Step 3 -->
+  <path d="M 796 192 L 796 216 Q 796 224 788 224 L 660 224 Q 652 224 652 232 L 652 248" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Step 3 -> Step 4a (Success) -->
+  <line x1="516" y1="320" x2="516" y2="380" stroke="#16a34a" stroke-width="1.5" marker-end="url(#arrow-ok)"/>
+  <rect x="444" y="340" width="64" height="20" rx="2" fill="#f8fafc"/>
+  <text x="476" y="354" fill="#16a34a" font-size="12" font-weight="600" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">acquire=T</text>
+
+  <!-- Step 3 -> Step 4b (Timeout) -->
+  <line x1="788" y1="320" x2="788" y2="380" stroke="#d9531e" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+  <rect x="796" y="340" width="68" height="20" rx="2" fill="#f8fafc"/>
+  <text x="830" y="354" fill="#d9531e" font-size="12" font-weight="600" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace" text-anchor="middle">acquire=F</text>
+
+  <!-- Horizontal Bottom Legend -->
+  <line x1="24" y1="504" x2="936" y2="504" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="24" y="532" fill="#475569" font-size="12" font-weight="700" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">LEGEND</text>
+
+  <rect x="112" y="520" width="16" height="16" rx="3" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="136" y="532" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">关键状态保护 / 超时回滚</text>
+
+  <rect x="336" y="520" width="16" height="16" rx="3" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="360" y="532" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">成功获取与逆序释放</text>
+
+  <rect x="528" y="520" width="16" height="16" rx="3" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="552" y="532" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">无序加锁死锁路径</text>
+
+  <line x1="712" y1="528" x2="744" y2="528" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4"/>
+  <text x="752" y="532" fill="#334155" font-size="12" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">跨线程等待依赖</text>
+</svg>

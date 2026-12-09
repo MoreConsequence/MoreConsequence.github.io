@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 450" width="920" height="450" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">图 2：CacheWarmer 期望收益状态机与时间窗门禁</title>
+  <desc id="fig2-desc">展示 cache-warmer.ts 从准入校验、90% TTL 调度、半余量截止门禁、期望收益公式评估到执行保活或停机的完整状态流转。</desc>
+  <defs>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-ctrl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas Plate -->
+  <rect x="1" y="1" width="918" height="448" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" font-size="18" font-weight="700" fill="#0F172A" class="sans">CacheWarmer 状态机：TTL 时间窗门禁与期望收益决策</text>
+  <text x="28" y="54" font-size="12" fill="#475569" class="sans">保活定时器不延长全局安全地平线；每轮刷新前必须重算期望净收益，不达 $0.05 阈值即停机</text>
+
+  <!-- Step 1: Start & Admission -->
+  <rect x="28" y="80" width="210" height="104" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="133" y="106" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">1. 准入校验 start()</text>
+  <text x="133" y="128" text-anchor="middle" font-size="12" fill="#475569" class="mono">isReplayable() === true</text>
+  <text x="133" y="148" text-anchor="middle" font-size="12" fill="#475569" class="mono">ttlMs &gt; 10_000</text>
+  <text x="133" y="168" text-anchor="middle" font-size="11" fill="#475569" class="sans">mode !== "off"</text>
+
+  <path d="M 238 132 L 288 132" fill="none" stroke="#47534E" stroke-width="1.75" marker-end="url(#arr-slate)"/>
+
+  <!-- Step 2: Schedule & Horizon -->
+  <rect x="288" y="80" width="270" height="104" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="423" y="106" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">2. 定时调度 schedule()</text>
+  <text x="423" y="128" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">delay = min(ttl*0.9, ttl-10s)</text>
+  <text x="423" y="148" text-anchor="middle" font-size="12" fill="#475569" class="sans">streaming 地平线：60 min</text>
+  <text x="423" y="168" text-anchor="middle" font-size="12" fill="#475569" class="sans">idle 地平线：30 min</text>
+
+  <path d="M 558 132 L 608 132" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arr-ctrl)"/>
+
+  <!-- Step 3: Deadline & Context Check -->
+  <rect x="608" y="80" width="284" height="104" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="750" y="106" text-anchor="middle" font-size="14" font-weight="600" fill="#B45309" class="sans">3. 过期前门禁 validateRun()</text>
+  <text x="750" y="128" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">校验 isCurrent() 会话未分支/变更</text>
+  <text x="750" y="148" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">now &lt;= refreshDeadlineAt</text>
+  <text x="750" y="168" text-anchor="middle" font-size="11" fill="#475569" class="sans">防事件循环阻塞导致迟发全价写入</text>
+
+  <!-- Vertical flow from Step 3 down to Step 4 -->
+  <path d="M 750 184 L 750 226 L 460 226 L 460 252" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#arr-slate)"/>
+  <rect x="526" y="214" width="160" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="606" y="229" text-anchor="middle" font-size="11" fill="#475569" class="sans">定时器触发 refresh()</text>
+
+  <!-- Fail/bypass edge from Step 3 to Stop -->
+  <path d="M 640 184 L 640 202 L 119 202 L 119 252" fill="none" stroke="#B45309" stroke-width="1.5" marker-end="url(#arr-alert)"/>
+  <rect x="462" y="191" width="146" height="20" rx="4" fill="#F8FAFC"/>
+  <text x="535" y="205" text-anchor="middle" font-size="11" fill="#B45309" class="sans">校验失败 → 直接停机</text>
+
+  <!-- Step 4: Economics Evaluation -->
+  <rect x="260" y="252" width="400" height="108" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="460" y="278" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">4. 期望收益评估 evaluate()</text>
+  <text x="460" y="300" text-anchor="middle" font-size="13" font-weight="600" fill="#1D4ED8" class="mono">E = P(cont) * missCost - warmCost</text>
+  <text x="460" y="322" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">streaming 态 P = 1.00 ｜ idle 态 P = 0.15</text>
+  <text x="460" y="342" text-anchor="middle" font-size="11" fill="#475569" class="sans">允许扩展通过 cache_warming_decision 事件覆写 action</text>
+
+  <!-- Branch Left: Stop -->
+  <path d="M 260 306 L 210 306" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-alert)"/>
+  <rect x="28" y="252" width="182" height="108" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="119" y="280" text-anchor="middle" font-size="14" font-weight="600" fill="#B45309" class="sans">停止保活 ("stop")</text>
+  <text x="119" y="302" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">E &lt; $0.05</text>
+  <text x="119" y="322" text-anchor="middle" font-size="11" fill="#475569" class="sans">或触发 30m/60m 上限</text>
+  <text x="119" y="342" text-anchor="middle" font-size="11" fill="#47534E" class="sans">释放定时器与控制器</text>
+
+  <!-- Branch Right: Warm -->
+  <path d="M 660 306 L 710 306" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arr-pass)"/>
+  <rect x="710" y="252" width="182" height="108" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="801" y="280" text-anchor="middle" font-size="14" font-weight="600" fill="#0F766E" class="sans">执行保活 ("warm")</text>
+  <text x="801" y="302" text-anchor="middle" font-size="12" fill="#0F172A" class="mono">E &gt;= $0.05</text>
+  <text x="801" y="322" text-anchor="middle" font-size="11" fill="#475569" class="mono">maxTokens:1, retries:0</text>
+  <text x="801" y="342" text-anchor="middle" font-size="11" fill="#475569" class="sans">记入 cache_warm 账本</text>
+
+  <!-- Feedback loop from Warm back to Step 2 (routed cleanly through x=235 gap) -->
+  <path d="M 801 360 L 801 410 L 235 410 L 235 208 L 423 208 L 423 184" fill="none" stroke="#0F766E" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-pass)"/>
+  <rect x="430" y="398" width="230" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="545" y="413" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">成功后预约下一轮（不延后 startedAt）</text>
+</svg>

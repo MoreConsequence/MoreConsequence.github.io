@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 530" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">崩溃恢复与沙箱重建时序</title>
+  <desc id="fig3-desc">展示 Harness 进程崩溃重启后，如何从 Session 耐久日志恢复检查点与未匹配动作，从 Vault 代理层重新获取受控凭证，并延迟绑定全新的 Sandbox。</desc>
+  <defs>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 1. 不透明画框底板 -->
+  <rect x="1" y="1" width="1118" height="528" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="560" y="36" text-anchor="middle" font-size="21" font-weight="700" fill="#0F172A" class="sans">崩溃恢复与沙箱延迟重建时序（Harness / Session / Vault / Sandbox）</text>
+
+  <!-- 参与者顶部框 (x中心: 150, 420, 690, 960) -->
+  <rect x="50" y="58" width="200" height="44" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="150" y="85" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">Harness（新实例）</text>
+
+  <rect x="320" y="58" width="200" height="44" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="420" y="85" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">Session（耐久日志）</text>
+
+  <rect x="590" y="58" width="200" height="44" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="690" y="85" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">Vault（凭证代理）</text>
+
+  <rect x="860" y="58" width="200" height="44" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="960" y="85" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">Sandbox（新执行环境）</text>
+
+  <!-- 虚线生命线 -->
+  <line x1="150" y1="102" x2="150" y2="504" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="420" y1="102" x2="420" y2="504" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="690" y1="102" x2="690" y2="504" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="960" y1="102" x2="960" y2="504" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <!-- 激活框（先算对齐段：宽 14px，x-7 到 x+7） -->
+  <!-- Harness 全程激活 y=126..490 -->
+  <rect x="143" y="126" width="14" height="364" rx="2" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <!-- Session 激活 y=140..190 -->
+  <rect x="413" y="140" width="14" height="50" rx="2" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <!-- Vault 激活 y=350..398 -->
+  <rect x="683" y="350" width="14" height="48" rx="2" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <!-- Sandbox 认领激活 y=266..316 -->
+  <rect x="953" y="266" width="14" height="50" rx="2" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <!-- Sandbox 执行激活 y=434..484 -->
+  <rect x="953" y="434" width="14" height="50" rx="2" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+
+  <!-- 消息 1: Harness -> Session (y=140) -->
+  <line x1="157" y1="140" x2="413" y2="140" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-blue)"/>
+  <rect x="180" y="118" width="210" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="285" y="131" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">1. 读取已提交状态 / 扫描事件流</text>
+
+  <!-- 消息 2: Session --> Harness (y=190) -->
+  <line x1="413" y1="190" x2="157" y2="190" stroke="#475569" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-slate)"/>
+  <rect x="185" y="168" width="200" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="285" y="181" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">2. 返回 Checkpoint 与未匹配动作</text>
+
+  <!-- 自调用注释框：上下文与悬空动作判定 (y=206..240) -->
+  <rect x="170" y="206" width="320" height="34" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="330" y="228" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">3. 重建上下文投影并扫描 get_unmatched_actions()</text>
+
+  <!-- 消息 4: Harness -> Sandbox (y=266) -->
+  <line x1="157" y1="266" x2="953" y2="266" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-blue)"/>
+  <rect x="440" y="244" width="260" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="570" y="257" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">4. 延迟绑定 / 从 SandboxWarmPool 认领新 Pod</text>
+
+  <!-- 消息 5: Sandbox --> Harness (y=316) -->
+  <line x1="953" y1="316" x2="157" y2="316" stroke="#475569" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-slate)"/>
+  <rect x="440" y="294" width="260" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="570" y="307" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">5. 返回新 Sandbox 句柄（零旧会话状态）</text>
+
+  <!-- 消息 6: Harness -> Vault (y=350) -->
+  <line x1="157" y1="350" x2="683" y2="350" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-blue)"/>
+  <rect x="300" y="328" width="240" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="420" y="341" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">6. 申请会话级短期代理令牌</text>
+
+  <!-- 消息 7: Vault --> Harness (y=398) -->
+  <line x1="683" y1="398" x2="157" y2="398" stroke="#475569" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-slate)"/>
+  <rect x="290" y="376" width="260" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="420" y="389" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">7. 仅向 Harness 返回受限凭证（不入沙箱）</text>
+
+  <!-- 消息 8: Harness -> Sandbox (y=434) -->
+  <line x1="157" y1="434" x2="953" y2="434" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-blue)"/>
+  <rect x="410" y="412" width="320" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="570" y="425" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">8. 幂等重放工具调用，或写入 AgentErrorEvent 收尾</text>
+
+  <!-- 消息 9: Sandbox --> Harness (y=484) -->
+  <line x1="953" y1="484" x2="157" y2="484" stroke="#475569" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-slate)"/>
+  <rect x="450" y="462" width="240" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="570" y="475" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">9. 返回 Observation / 恢复步进循环</text>
+</svg>

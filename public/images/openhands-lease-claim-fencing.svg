@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1200 700" width="1200" height="700" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="openhands-lease-claim-fencing-title openhands-lease-claim-fencing-desc">
+<title id="openhands-lease-claim-fencing-title">claim() 如何在文件锁内把抢占收敛为一次代际递增</title>
+<desc id="openhands-lease-claim-fencing-desc">展示 ConversationLease.claim() 的控制流：在 .owner_lease.lock 上以 0.002 秒轮询取得文件锁，读取 owner_lease.json 后分三条出口——同一 owner 只续期不改代际，其他存活且未过期的 owner 触发 ConversationLeaseHeldError，已死或过期则接管并把 generation 加一；后续携带旧代际的受保护写触发 ConversationOwnershipLostError 并映射为 HTTP 409。</desc>
+<defs>
+<marker id="olc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/></marker>
+<marker id="olc-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/></marker>
+</defs>
+
+<!-- 不透明画框底板 -->
+<rect x="1" y="1" width="1198" height="698" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+<!-- 标题与副标题 -->
+<text x="600" y="44" text-anchor="middle" font-size="22" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">claim() 如何在文件锁内把抢占收敛为一次代际递增</text>
+<text x="600" y="70" text-anchor="middle" font-size="13" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">同一把 .owner_lease.lock 下判定归属：续期、拒绝或接管，三条出口只改一个 generation</text>
+
+<!-- 箭头先于节点绘制 -->
+<path d="M 220 360 H 260" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olc-arrow)"/>
+<path d="M 440 360 H 480" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olc-arrow)"/>
+<path d="M 660 360 H 700" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olc-arrow)"/>
+<path d="M 868 320 H 888 Q 896 320 896 312 V 203 Q 896 195 904 195 H 948" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olc-arrow)"/>
+<path d="M 868 360 H 948" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olc-arrow)"/>
+<path d="M 868 400 H 904 Q 912 400 912 408 V 517 Q 912 525 920 525 H 948" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#olc-arrow)"/>
+<path d="M 460 636 H 500" fill="none" stroke="#B45309" stroke-width="1.5" marker-end="url(#olc-arrow-accent)"/>
+
+<!-- 主链路 -->
+<rect x="40" y="300" width="180" height="120" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="130" y="342" text-anchor="middle" font-size="16" font-weight="700" fill="#0F172A" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">claim()</text>
+<text x="130" y="368" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">owner_instance_id</text>
+<text x="130" y="390" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">ttl = 45.0 s</text>
+
+<rect x="260" y="300" width="180" height="120" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="350" y="338" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">文件锁</text>
+<text x="350" y="364" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">.owner_lease.lock</text>
+<text x="350" y="386" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">poll_interval = 0.002 s</text>
+
+<rect x="480" y="300" width="180" height="120" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="570" y="338" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">读取租约快照</text>
+<text x="570" y="364" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">owner_lease.json</text>
+<text x="570" y="386" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">LeasePayload</text>
+
+<rect x="700" y="296" width="168" height="128" rx="6" fill="#F1F5F9" stroke="#334155" stroke-width="1.5"/>
+<text x="784" y="338" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">归属判定</text>
+<text x="784" y="364" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">同一把锁内完成</text>
+<text x="784" y="388" text-anchor="middle" font-size="11" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">先比 owner 再比存活</text>
+
+<!-- 三条出口 -->
+<rect x="948" y="140" width="228" height="110" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="1062" y="168" text-anchor="middle" font-size="12" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">same_owner = True</text>
+<text x="1062" y="192" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">代际不变，只续期</text>
+<text x="1062" y="214" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">expires_at = now + 45.0 s</text>
+
+<rect x="948" y="305" width="228" height="110" rx="6" fill="rgba(180,83,9,0.06)" stroke="#B45309" stroke-width="2"/>
+<text x="1062" y="333" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">其他 owner 仍存活且未过期</text>
+<text x="1062" y="357" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">拒绝抢占</text>
+<text x="1062" y="379" text-anchor="middle" font-size="11" fill="#334155" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">ConversationLeaseHeldError</text>
+
+<rect x="948" y="470" width="228" height="110" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="1062" y="498" text-anchor="middle" font-size="12" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">owner 已死或租约过期</text>
+<text x="1062" y="522" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">接管并递增代际</text>
+<text x="1062" y="544" text-anchor="middle" font-size="11" fill="#475569" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">generation = current + 1</text>
+
+<!-- 写保护脚注带 -->
+<line x1="40" y1="596" x2="1160" y2="596" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="40" y="642" text-anchor="start" font-size="13" font-weight="700" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">写保护</text>
+<rect x="140" y="608" width="320" height="56" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="300" y="642" text-anchor="middle" font-size="12" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">带 generation 的受保护写</text>
+<rect x="500" y="608" width="676" height="56" rx="6" fill="rgba(180,83,9,0.04)" stroke="#B45309" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="838" y="642" text-anchor="middle" font-size="11" fill="#0F172A" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">generation 落后 → ConversationOwnershipLostError（HTTP 409）</text>
+</svg>

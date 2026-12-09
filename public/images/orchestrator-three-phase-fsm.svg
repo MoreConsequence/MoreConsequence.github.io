@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-labelledby="orchestrator-three-phase-fsm-title orchestrator-three-phase-fsm-desc" id="orchestrator-three-phase-fsm-root">
+  <title id="orchestrator-three-phase-fsm-title">ToolOrchestrator::run 三阶段状态机与审批重试流</title>
+  <desc id="orchestrator-three-phase-fsm-desc">展示 ToolOrchestrator::run 的三阶段执行链路：Phase 1 计算 ExecApprovalRequirement 并受 strict_auto_review 门禁约束；Phase 2 通过 sandbox_override_for_first_attempt 与 begin_network_approval 执行首次沙箱尝试并管理 DeferredNetworkApproval；Phase 3 在 SandboxErr::Denied 时校验重试条件，强制二次 request_approval 后执行提权重试并上报 otel.sandbox_outcome。</desc>
+  <defs>
+    <style>
+      #orchestrator-three-phase-fsm-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #orchestrator-three-phase-fsm-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="otf-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="otf-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="otf-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="otf-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  <!-- 画布底板 -->
+  <rect x="0" y="0" width="960" height="440" fill="#ffffff"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="32" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">ToolOrchestrator::run 三阶段状态机与审批重试流</text>
+
+  <!-- 区域容器（先于连线与节点绘制） -->
+  <rect x="20" y="56" width="268" height="304" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="32" y="64" width="164" height="20" rx="4" fill="#ffffff"/>
+  <text x="114" y="78" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">Phase 1 · 审批门禁</text>
+
+  <rect x="308" y="56" width="316" height="304" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="320" y="64" width="196" height="20" rx="4" fill="#ffffff"/>
+  <text x="418" y="78" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">Phase 2 · 首次沙箱执行</text>
+
+  <rect x="644" y="56" width="296" height="304" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="656" y="64" width="196" height="20" rx="4" fill="#ffffff"/>
+  <text x="754" y="78" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">Phase 3 · 拒绝重试门禁</text>
+
+  <!-- ==================== 连线层（容器之后、节点之前，端点距节点边框 4px） ==================== -->
+  <!-- Node 1 (x=36..272, y=104..196) -> Node 2 (x=36..272, y=248..340) -->
+  <path d="M 154 200 L 154 244" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#otf-arrow-ink)"/>
+  <rect x="164" y="212" width="108" height="18" rx="4" fill="#ffffff"/>
+  <text x="218" y="225" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">非 Forbidden 分支</text>
+
+  <!-- Node 2 (x=36..272, y=294) -> Node 3 (x=324..608, y=104..196) -->
+  <path d="M 276 294 L 292 294 Q 300 294 300 286 L 300 156 Q 300 148 308 148 L 320 148" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#otf-arrow-link)"/>
+  <rect x="278" y="118" width="44" height="18" rx="4" fill="#ffffff"/>
+  <text x="300" y="131" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">放行</text>
+
+  <!-- Node 3 (y=200) -> Node 4 (x=324..608, y=248..340) -->
+  <path d="M 466 200 L 466 244" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#otf-arrow-ink)"/>
+  <rect x="476" y="212" width="124" height="18" rx="4" fill="#ffffff"/>
+  <text x="538" y="225" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="mono">begin_network_approval</text>
+
+  <!-- Node 4 (x=612, y=294) -> Node 5 (x=660..924, y=104..196) -->
+  <path d="M 612 294 L 628 294 Q 636 294 636 286 L 636 156 Q 636 148 644 148 L 656 148" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#otf-arrow-accent)"/>
+  <rect x="612" y="118" width="44" height="18" rx="4" fill="#ffffff"/>
+  <text x="634" y="131" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="sans">Denied</text>
+
+  <!-- Node 5 (y=200) -> Node 6 (x=660..924, y=248..340) -->
+  <path d="M 792 200 L 792 244" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#otf-arrow-accent)"/>
+  <rect x="802" y="212" width="108" height="18" rx="4" fill="#ffffff"/>
+  <text x="856" y="225" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="sans">通过门禁 · 二次审批</text>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Node 1: ExecApprovalRequirement -->
+  <rect x="36" y="104" width="236" height="92" rx="8" fill="#ffffff"/>
+  <rect x="36" y="104" width="236" height="92" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="154" y="128" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">ExecApprovalRequirement</text>
+  <text x="154" y="152" text-anchor="middle" font-size="12" fill="#334155" class="sans">Skip / Forbidden / NeedsApproval</text>
+  <text x="154" y="176" text-anchor="middle" font-size="11" fill="#dc2626" class="mono">Forbidden -&gt; Err(ToolError::Rejected)</text>
+
+  <!-- Node 2: strict_auto_review & request_approval -->
+  <rect x="36" y="248" width="236" height="92" rx="8" fill="#ffffff"/>
+  <rect x="36" y="248" width="236" height="92" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="154" y="272" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">request_approval</text>
+  <text x="154" y="296" text-anchor="middle" font-size="12" fill="#334155" class="sans">仅当 Skip 且 !strict_auto_review 跳过</text>
+  <text x="154" y="320" text-anchor="middle" font-size="11" fill="#475569" class="mono">记录 initial_approval_source</text>
+
+  <!-- Node 3: sandbox_override_for_first_attempt -->
+  <rect x="324" y="104" width="284" height="92" rx="8" fill="#ffffff"/>
+  <rect x="324" y="104" width="284" height="92" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="466" y="128" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">sandbox_override_for_first</text>
+  <text x="466" y="152" text-anchor="middle" font-size="12" fill="#334155" class="sans">计算 has_denied_reads 与沙箱覆盖策略</text>
+  <text x="466" y="176" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">ensure_native_sandbox 锁定拒读隔离</text>
+
+  <!-- Node 4: run_attempt + DeferredNetworkApproval -->
+  <rect x="324" y="248" width="284" height="92" rx="8" fill="#ffffff"/>
+  <rect x="324" y="248" width="284" height="92" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="466" y="272" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">run_attempt</text>
+  <text x="466" y="296" text-anchor="middle" font-size="12" fill="#334155" class="sans">注入 network_proxy 与取消令牌</text>
+  <text x="466" y="320" text-anchor="middle" font-size="11" fill="#475569" class="mono">出错立即 finish_deferred_network_approval</text>
+
+  <!-- Node 5 (Focal Coral): SandboxErr::Denied Retry Gate -->
+  <rect x="660" y="104" width="264" height="92" rx="8" fill="#ffffff"/>
+  <rect x="660" y="104" width="264" height="92" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="792" y="128" text-anchor="middle" font-size="14" font-weight="700" fill="#9a3412" class="mono">SandboxErr::Denied 门禁</text>
+  <text x="792" y="152" text-anchor="middle" font-size="12" fill="#334155" class="sans">校验 escalate_on_failure 与网络上下文</text>
+  <text x="792" y="176" text-anchor="middle" font-size="11" fill="#d9531e" class="mono">依 has_denied_reads 构造 retry_attempt</text>
+
+  <!-- Node 6: Fresh Review & Second run_attempt -->
+  <rect x="660" y="248" width="264" height="92" rx="8" fill="#ffffff"/>
+  <rect x="660" y="248" width="264" height="92" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="1.5"/>
+  <text x="792" y="272" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">二次 request_approval + 重试</text>
+  <text x="792" y="296" text-anchor="middle" font-size="12" fill="#334155" class="sans">携带 retry_reason 重新审查后二次执行</text>
+  <text x="792" y="320" text-anchor="middle" font-size="11" fill="#475569" class="mono">otel.sandbox_outcome("escalated")</text>
+
+  <!-- 底部图例栏 -->
+  <line x1="20" y1="384" x2="940" y2="384" stroke="#e2e8f0" stroke-width="1"/>
+  <rect x="24" y="398" width="16" height="16" rx="4" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="48" y="411" font-size="12" fill="#334155" class="sans">核心不变量焦点（提权必经二次审查）</text>
+
+  <rect x="320" y="398" width="16" height="16" rx="4" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="344" y="411" font-size="12" fill="#334155" class="sans">沙箱覆盖与隔离校验</text>
+
+  <rect x="520" y="398" width="16" height="16" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="544" y="411" font-size="12" fill="#334155" class="sans">标准控制流节点</text>
+
+  <text x="936" y="411" text-anchor="end" font-size="11" fill="#64748b" class="mono">orchestrator.rs</text>
+</svg>

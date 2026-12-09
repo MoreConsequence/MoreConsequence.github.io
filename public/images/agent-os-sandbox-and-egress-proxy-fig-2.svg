@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">Bubblewrap 文件系统挂载叠层与防绕过顺序</title>
+  <desc id="fig2-desc">展示 Codex bwrap.rs 如何按四层顺序叠加只读根、设备遮罩、可写工作区与敏感目录重保护，确保后挂载层覆盖前层。</desc>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="918" height="348" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="28" y="34" font-size="18" font-weight="700" fill="#0F172A" class="sans">bwrap.rs 挂载叠层顺序：为何父目录可写时 .git 与 .codex 仍能锁死只读</text>
+  <text x="28" y="54" font-size="12" fill="#475569" class="sans">Linux Mount Namespace 遵循「后挂载覆盖先挂载」原则；顺序颠倒或跨越可写符号链接均会导致沙箱击穿</text>
+
+  <!-- Step 1 -->
+  <rect x="28" y="78" width="196" height="190" rx="6" fill="#FFFFFF" stroke="#475569" stroke-width="1.5"/>
+  <rect x="28" y="78" width="196" height="34" rx="6" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+  <text x="126" y="100" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" class="sans">1. 全局只读底座</text>
+  <text x="42" y="134" font-size="12" font-weight="600" fill="#0F172A" class="mono">--ro-bind / /</text>
+  <text x="42" y="154" font-size="11" fill="#475569" class="sans">或 --tmpfs / 起步仅挂载：</text>
+  <text x="42" y="174" font-size="11" fill="#1D4ED8" class="mono">/bin /sbin /usr /etc</text>
+  <text x="42" y="192" font-size="11" fill="#1D4ED8" class="mono">/lib /lib64 /nix/store</text>
+  <text x="42" y="216" font-size="11" fill="#475569" class="sans">解决动态库与解释器</text>
+  <text x="42" y="232" font-size="11" fill="#475569" class="sans">不读系统目录即崩溃约束</text>
+  <text x="42" y="254" font-size="11" font-weight="600" fill="#0F766E" class="sans">结果：全盘默认只读</text>
+
+  <!-- Arrow 1->2 -->
+  <path d="M 224 173 L 250 173" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow-dark)"/>
+
+  <!-- Step 2 -->
+  <rect x="250" y="78" width="196" height="190" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
+  <rect x="250" y="78" width="196" height="34" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="348" y="100" text-anchor="middle" font-size="13" font-weight="700" fill="#4338CA" class="sans">2. 设备与别名遮罩</text>
+  <text x="264" y="134" font-size="12" font-weight="600" fill="#0F172A" class="mono">--dev /dev</text>
+  <text x="264" y="154" font-size="11" fill="#475569" class="sans">仅创建 null/urandom/tty</text>
+  <text x="264" y="176" font-size="11" font-weight="600" fill="#B45309" class="sans">隐藏双路径别名逃逸：</text>
+  <text x="264" y="194" font-size="11" fill="#0F172A" class="mono">/mnt/wslg/distro</text>
+  <text x="264" y="212" font-size="11" fill="#0F172A" class="mono">/run/WSL</text>
+  <text x="264" y="234" font-size="11" fill="#475569" class="sans">先遮罩不可读祖先目录</text>
+  <text x="264" y="254" font-size="11" font-weight="600" fill="#4338CA" class="sans">结果：堵死别名侧门</text>
+
+  <!-- Arrow 2->3 -->
+  <path d="M 446 173 L 472 173" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow-dark)"/>
+
+  <!-- Step 3 -->
+  <rect x="472" y="78" width="196" height="190" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <rect x="472" y="78" width="196" height="34" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="570" y="100" text-anchor="middle" font-size="13" font-weight="700" fill="#1D4ED8" class="sans">3. 放开可写工作区</text>
+  <text x="486" y="134" font-size="12" font-weight="600" fill="#0F172A" class="mono">--bind &lt;root&gt; &lt;root&gt;</text>
+  <text x="486" y="156" font-size="11" fill="#475569" class="sans">按路径深度由浅入深挂载</text>
+  <text x="486" y="176" font-size="11" fill="#475569" class="sans">开放任务代码目录写权限</text>
+  <text x="486" y="196" font-size="11" fill="#B45309" class="sans">风险暴露窗口：</text>
+  <text x="486" y="214" font-size="11" fill="#475569" class="sans">此时子目录 .git/hooks</text>
+  <text x="486" y="230" font-size="11" fill="#475569" class="sans">与 .codex 暂时继承可写</text>
+  <text x="486" y="254" font-size="11" font-weight="600" fill="#1D4ED8" class="sans">结果：工作区可改可编译</text>
+
+  <!-- Arrow 3->4 -->
+  <path d="M 668 173 L 694 173" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow-dark)"/>
+
+  <!-- Step 4 -->
+  <rect x="694" y="78" width="198" height="190" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5"/>
+  <rect x="694" y="78" width="198" height="34" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="793" y="100" text-anchor="middle" font-size="13" font-weight="700" fill="#B45309" class="sans">4. 敏感子径重锁只读</text>
+  <text x="708" y="134" font-size="12" font-weight="600" fill="#0F172A" class="mono">--ro-bind &lt;sub&gt; &lt;sub&gt;</text>
+  <text x="708" y="156" font-size="11" fill="#475569" class="sans">在可写根之上二次覆盖：</text>
+  <text x="708" y="176" font-size="11" font-weight="600" fill="#B45309" class="mono">.git · .agents · .codex</text>
+  <text x="708" y="198" font-size="11" fill="#475569" class="sans">强制校验路径不能跨越</text>
+  <text x="708" y="214" font-size="11" fill="#475569" class="sans">任何可写 symlink（防调包）</text>
+  <text x="708" y="232" font-size="11" fill="#475569" class="sans">再挂载嵌套不可读 deny 掩码</text>
+  <text x="708" y="254" font-size="11" font-weight="600" fill="#0F766E" class="sans">结果：后挂载胜出并锁死</text>
+
+  <!-- 底部不变量说明栏 -->
+  <rect x="28" y="284" width="864" height="44" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="46" y="310" font-size="12" font-weight="600" fill="#0F172A" class="sans">核心防呆不变量：</text>
+  <text x="158" y="310" font-size="12" fill="#475569" class="sans">若步骤 4 的子路径经过可写父目录中的符号链接，Agent 可在运行期替换 symlink 指向，bwrap 启动前直接拒绝执行 (CodexErr::Fatal)。</text>
+</svg>

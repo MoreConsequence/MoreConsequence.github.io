@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 760" role="img" aria-labelledby="codex-realtime-sideband-reconnect-title codex-realtime-sideband-reconnect-desc">
+  <title id="codex-realtime-sideband-reconnect-title">Sideband 重连监督器</title>
+  <desc id="codex-realtime-sideband-reconnect-desc">横向流程图展示 spawn_webrtc_sideband_input_task 的停止优先选择、两种连接入口、200ms 到 5s 的退避区间、30s 稳定窗口，以及 RealtimeTranscriptState 与 pending_outbound 在重连循环之外的保留方式。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+      .ink { fill: #0F172A; }
+      .muted { fill: #334155; }
+      .soft { fill: #475569; }
+    </style>
+    <marker id="sr-arrow" markerWidth="10" markerHeight="8" refX="10" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#0F172A"/>
+    </marker>
+    <marker id="sr-arrow-muted" markerWidth="10" markerHeight="8" refX="10" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#334155"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1158" height="758" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text class="sans ink" x="40" y="52" font-size="22" font-weight="700">Sideband 重连监督器</text>
+  <text class="sans muted" x="40" y="80" font-size="13">停止优先、退避上限与跨轮状态保留</text>
+
+  <!-- connectors first -->
+  <line x1="280" y1="228" x2="336" y2="228" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#sr-arrow)"/>
+
+  <path d="M 436,176 V 152 Q 436,144 444,144 H 600" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#sr-arrow)"/>
+  <rect x="444" y="122" width="148" height="16" rx="2" fill="#F8FAFC"/>
+  <text class="mono soft" x="518" y="134" font-size="12" text-anchor="middle">attach = ExistingCall</text>
+
+  <path d="M 460,280 V 296 Q 460,304 468,304 H 600" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#sr-arrow)"/>
+  <rect x="500" y="282" width="64" height="16" rx="2" fill="#F8FAFC"/>
+  <text class="mono soft" x="532" y="294" font-size="12" text-anchor="middle">new call</text>
+
+  <path d="M 848,144 H 872 Q 880,144 880,152 V 202 Q 880,210 888,210 H 912" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#sr-arrow)"/>
+  <path d="M 848,304 H 888 Q 896,304 896,296 V 242 Q 896,234 904,234 H 912" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#sr-arrow)"/>
+
+  <path d="M 1020,280 V 388 Q 1020,396 1012,396 H 388 Q 380,396 380,388 V 280" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#sr-arrow)"/>
+  <rect x="640" y="370" width="120" height="16" rx="2" fill="#F8FAFC"/>
+  <text class="sans muted" x="700" y="382" font-size="12" text-anchor="middle">退避 200ms → 5s</text>
+
+  <path d="M 356,280 V 332 Q 356,340 348,340 H 148 Q 140,340 140,348 V 440" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#sr-arrow)"/>
+  <rect x="210" y="314" width="76" height="16" rx="2" fill="#F8FAFC"/>
+  <text class="sans muted" x="248" y="326" font-size="12" text-anchor="middle">stop 优先</text>
+
+  <line x1="1080" y1="280" x2="1080" y2="548" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#sr-arrow-muted)"/>
+  <rect x="1086" y="400" width="56" height="16" rx="2" fill="#F8FAFC"/>
+  <text class="sans muted" x="1088" y="412" font-size="12">状态携带</text>
+
+  <!-- node 1 -->
+  <rect x="40" y="176" width="240" height="104" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text class="sans ink" x="160" y="218" font-size="14" font-weight="700" text-anchor="middle">sideband 输入任务</text>
+  <text class="mono muted" x="160" y="242" font-size="12" text-anchor="middle">spawn_webrtc_sideband_</text>
+  <text class="mono muted" x="160" y="262" font-size="12" text-anchor="middle">input_task</text>
+
+  <!-- node 2 focal -->
+  <rect x="336" y="176" width="200" height="104" rx="8" fill="rgba(180,83,9,0.08)" stroke="#B45309" stroke-width="2"/>
+  <text class="sans ink" x="436" y="218" font-size="14" font-weight="700" text-anchor="middle">biased select 停止优先</text>
+  <text class="mono muted" x="436" y="242" font-size="12" text-anchor="middle">stop_token.cancelled()</text>
+  <text class="mono muted" x="436" y="262" font-size="12" text-anchor="middle">realtime_active 循环</text>
+
+  <!-- node 3 -->
+  <rect x="600" y="96" width="248" height="96" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text class="sans ink" x="724" y="138" font-size="14" font-weight="700" text-anchor="middle">接管 ExistingCall</text>
+  <text class="mono muted" x="724" y="160" font-size="12" text-anchor="middle">connect_existing_</text>
+  <text class="mono muted" x="724" y="178" font-size="12" text-anchor="middle">call_sideband</text>
+
+  <!-- node 4 -->
+  <rect x="600" y="256" width="248" height="96" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text class="sans ink" x="724" y="298" font-size="14" font-weight="700" text-anchor="middle">新建 sideband 连接</text>
+  <text class="mono muted" x="724" y="322" font-size="12" text-anchor="middle">connect_webrtc_sideband</text>
+
+  <!-- node 5 -->
+  <rect x="912" y="176" width="216" height="104" rx="8" fill="#F8FAFC" stroke="#334155" stroke-width="1.5"/>
+  <text class="sans ink" x="1020" y="214" font-size="14" font-weight="700" text-anchor="middle">退避后重连</text>
+  <text class="mono muted" x="1020" y="238" font-size="12" text-anchor="middle">200ms 基准 · 5s 上限</text>
+  <text class="mono muted" x="1020" y="258" font-size="12" text-anchor="middle">稳定窗口 30s</text>
+
+  <!-- node 6 -->
+  <rect x="40" y="440" width="200" height="88" rx="8" fill="#F8FAFC" stroke="#334155" stroke-width="1.5"/>
+  <text class="sans ink" x="140" y="478" font-size="14" font-weight="700" text-anchor="middle">停止并退出</text>
+  <text class="mono muted" x="140" y="502" font-size="12" text-anchor="middle">stop_token.cancelled()</text>
+
+  <!-- state band -->
+  <rect x="600" y="548" width="528" height="112" rx="8" fill="#F8FAFC" stroke="#334155" stroke-width="1.5"/>
+  <text class="sans ink" x="616" y="580" font-size="14" font-weight="700">跨重连保留的状态</text>
+  <rect x="616" y="596" width="236" height="36" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+  <text class="mono muted" x="734" y="619" font-size="12" text-anchor="middle">RealtimeTranscriptState</text>
+  <rect x="868" y="596" width="244" height="36" rx="6" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+  <text class="mono muted" x="990" y="619" font-size="12" text-anchor="middle">pending_outbound</text>
+  <text class="sans soft" x="616" y="650" font-size="12">clone 后传入下一轮连接入口</text>
+
+  <!-- legend -->
+  <line x1="40" y1="692" x2="1120" y2="692" stroke="#CBD5E1" stroke-width="1.5"/>
+  <line x1="40" y1="712" x2="80" y2="712" stroke="#0F172A" stroke-width="1.5" marker-end="url(#sr-arrow)"/>
+  <text class="sans muted" x="88" y="716" font-size="12">控制流</text>
+  <line x1="200" y1="712" x2="240" y2="712" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#sr-arrow-muted)"/>
+  <text class="sans muted" x="248" y="716" font-size="12">状态携带</text>
+  <rect x="380" y="704" width="16" height="16" rx="4" fill="rgba(180,83,9,0.08)" stroke="#B45309" stroke-width="2"/>
+  <text class="sans muted" x="404" y="716" font-size="12">决策焦点</text>
+</svg>

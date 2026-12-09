@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 470" role="img" aria-labelledby="f6n-title f6n-desc">
+  <title id="f6n-title">服务端单一事实源与远程多端安全投影：手机为何能安全接管本地 Agent</title>
+  <desc id="f6n-desc">三栏架构图：左栏为桌面/Web/移动端瘦客户端，经局域网、Tailscale 或中继隧道连接，不直接接触源码目录也不保存云端密钥，只发送审批或输入指令；中栏为宿主机控制面服务端（Single Source of Truth），通过 RuntimeRequest 原子落盘与 DaemonSessionAttachments/DaemonStreamDataBatcher 同步多端视图，防止桌面与手机同时操作产生审批裂脑；右栏为本地执行边界与 BYOS 凭据隔离区（本地 Worktree 工作区、已登录 CLI 订阅态、以及最终 PR 合流收口）。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="ar-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="ar-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="ar-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1158" height="468" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="580" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A">服务端单一事实源与远程多端安全投影：手机为何能安全接管本地 Agent</text>
+  <text class="sans" x="580" y="60" text-anchor="middle" font-size="12.5" fill="#475569">控制面服务端独占文件与进程权限，多端只是订阅同一份投影的瘦屏幕——既防审批裂脑，也保凭据不出机。</text>
+
+  <!-- 左栏：多端瘦客户端 -->
+  <rect x="28" y="84" width="276" height="356" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="44" y="96" width="244" height="26" rx="4" fill="#F8FAFC" stroke="#64748B" stroke-width="1.5"/>
+  <text class="sans" x="166" y="113" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0F172A">多端瘦客户端（只渲染、不执行）</text>
+
+  <rect x="48" y="138" width="236" height="62" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="166" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">桌面端 / Web UI</text>
+  <text class="sans" x="166" y="184" text-anchor="middle" font-size="12" fill="#475569">本地渲染 Diff 与终端投影</text>
+
+  <rect x="48" y="216" width="236" height="62" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="166" y="240" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">移动端（iOS / Android）</text>
+  <text class="sans" x="166" y="262" text-anchor="middle" font-size="12" fill="#475569">外出远程审批、查看阻塞提醒</text>
+
+  <rect x="48" y="296" width="236" height="126" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="166" y="320" text-anchor="middle" font-size="13" font-weight="700" fill="#B45309">瘦客户端安全禁区</text>
+  <text class="sans" x="166" y="344" text-anchor="middle" font-size="12" fill="#475569">✗ 不直接读写本地源码目录</text>
+  <text class="sans" x="166" y="366" text-anchor="middle" font-size="12" fill="#475569">✗ 不保存云端 API Key / Token</text>
+  <text class="sans" x="166" y="388" text-anchor="middle" font-size="12" fill="#475569">✓ 仅经鉴权隧道发批准/拒绝决议</text>
+  <text class="sans" x="166" y="408" text-anchor="middle" font-size="11" fill="#B45309">LAN · Tailscale · 中继隧道</text>
+
+  <!-- 左到中连线 -->
+  <line x1="304" y1="186" x2="394" y2="186" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#ar-blue)"/>
+  <text class="sans" x="349" y="176" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1D4ED8">审批 / 键入</text>
+
+  <line x1="394" y1="234" x2="304" y2="234" stroke="#0F766E" stroke-width="1.8" marker-end="url(#ar-teal)"/>
+  <text class="sans" x="349" y="253" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F766E">统一投影广播</text>
+
+  <!-- 中栏：单一事实源服务端 -->
+  <rect x="396" y="84" width="368" height="356" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.8"/>
+  <rect x="416" y="96" width="328" height="26" rx="4" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="580" y="113" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1D4ED8">宿主机控制面（单一事实源 SSOT）</text>
+
+  <rect x="416" y="138" width="328" height="92" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="580" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">防审批裂脑（单点落盘仲裁）</text>
+  <text class="mono" x="580" y="184" text-anchor="middle" font-size="11.5" fill="#1D4ED8">RuntimeRequest (resolved) /</text>
+  <text class="mono" x="580" y="200" text-anchor="middle" font-size="11.5" fill="#1D4ED8">DaemonSessionAttachments</text>
+  <text class="sans" x="580" y="220" text-anchor="middle" font-size="11.5" fill="#475569">手机点完批准，桌面卡片同步失效防重入</text>
+
+  <rect x="416" y="246" width="328" height="84" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="580" y="270" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">多端流控与断线投影</text>
+  <text class="mono" x="580" y="292" text-anchor="middle" font-size="11.5" fill="#1D4ED8">DaemonStreamDataBatcher</text>
+  <text class="sans" x="580" y="314" text-anchor="middle" font-size="12" fill="#475569">批处理收敛高频输出，防止跨网 IPC 拥塞</text>
+
+  <rect x="416" y="346" width="328" height="76" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="580" y="370" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F766E">执行边界单向锁定</text>
+  <text class="sans" x="580" y="392" text-anchor="middle" font-size="12" fill="#475569">仅服务端持有子进程、Shell 与磁盘写权限</text>
+  <text class="sans" x="580" y="410" text-anchor="middle" font-size="11.5" fill="#0F766E">远端断网或客户端崩溃均不中断本地任务</text>
+
+  <!-- 中到右连线 -->
+  <line x1="764" y1="262" x2="846" y2="262" stroke="#0F766E" stroke-width="1.8" marker-end="url(#ar-teal)"/>
+  <text class="sans" x="805" y="252" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F766E">本地驱动</text>
+
+  <!-- 右栏：本地执行、BYOS 与合流 -->
+  <rect x="848" y="84" width="284" height="356" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5"/>
+  <rect x="864" y="96" width="252" height="26" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="990" y="113" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0F766E">宿主机本地边界与并行合流</text>
+
+  <rect x="868" y="138" width="244" height="84" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="990" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E">BYOS 凭据不出机</text>
+  <text class="sans" x="990" y="184" text-anchor="middle" font-size="12" fill="#475569">直接复用本机 CLI 已登录订阅态</text>
+  <text class="mono" x="990" y="204" text-anchor="middle" font-size="11" fill="#0F766E">claude / codex 本地鉴权上下文</text>
+
+  <rect x="868" y="236" width="244" height="84" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="990" y="260" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">多路 Worktree 并行跑</text>
+  <text class="sans" x="990" y="282" text-anchor="middle" font-size="12" fill="#475569">共享底层 .git 对象库，目录隔离</text>
+  <text class="sans" x="990" y="302" text-anchor="middle" font-size="11.5" fill="#475569">运行期文件写入零踩踏</text>
+
+  <rect x="868" y="334" width="244" height="88" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="990" y="358" text-anchor="middle" font-size="13.5" font-weight="700" fill="#B45309">合流期诚实边界（PR / Merge）</text>
+  <text class="sans" x="990" y="380" text-anchor="middle" font-size="12" fill="#475569">多路各自发 PR 审查并三段式清理</text>
+  <text class="sans" x="990" y="402" text-anchor="middle" font-size="11.5" fill="#B45309">注意：语义合并冲突仍需人工/Git 裁决</text>
+</svg>

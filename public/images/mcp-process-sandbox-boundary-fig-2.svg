@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="d2-title d2-desc">
+  <title id="d2-title">图 2 · execpolicy 判定域：最严胜出只对 argv 生效</title>
+  <desc id="d2-desc">判定链自左向右：唯一的输入域是命令行 argv，check、check_with_options、check_multiple_with_options 三个入口都落到同一匹配函数 matches_for_command_with_options，产出命中集 Vec&lt;RuleMatch&gt;；三条规则 A、B、C 同时命中同一段 argv，分别给出 Allow、PromptUser、Forbidden；命中集汇入 .max() 取上界，严格顺序来自 Decision 派生 Ord（Allow &lt; Prompt &lt; PromptUser &lt; Forbidden），输出 Forbidden 胜出——最严胜出是类型序的机械结果；matched_rules 原样保留 A、B、C 三条命中，只有 decision 取上界，命中集不裁剪。下方虚线灰区列出不可输入域：文件路径、网络域、能力集；判定入口只接收命令行字符串，文件系统、网络、进程能力都不在函数签名里。MCP server 的启动路径不经过这条判定链。</desc>
+  <defs>
+    <marker id="d2-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="d2-arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+      .ink { fill: #0F172A; }
+      .muted { fill: #475569; }
+      .blue { fill: #1D4ED8; }
+      .violet { fill: #4338CA; }
+      .amber { fill: #B45309; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="998" height="498" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text class="sans ink" x="28" y="44" font-size="20" font-weight="700">图 2 · execpolicy 判定域：最严胜出只对 argv 生效</text>
+  <text class="sans muted" x="28" y="66" font-size="12.5">严格程度由派生 Ord 决定：Allow &lt; Prompt &lt; PromptUser &lt; Forbidden，多条命中取上界</text>
+
+  <!-- 输入域 -->
+  <rect x="28" y="96" width="258" height="166" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans blue" x="42" y="124" font-size="14" font-weight="700">输入域：argv（唯一输入）</text>
+  <text class="mono ink" x="42" y="154" font-size="12" font-weight="500">check(cmd, heuristics)</text>
+  <text class="mono ink" x="42" y="174" font-size="12" font-weight="500">· check_with_options(…)</text>
+  <text class="mono ink" x="42" y="194" font-size="12" font-weight="500">· check_multiple_with_options</text>
+  <text class="sans muted" x="42" y="222" font-size="12">只取命中集，不产出判定：</text>
+  <text class="mono muted" x="42" y="244" font-size="11">matches_for_command_with_options</text>
+
+  <line x1="286" y1="179" x2="310" y2="179" stroke="#475569" stroke-width="1.5" marker-end="url(#d2-arr)"/>
+
+  <!-- 命中集 -->
+  <rect x="310" y="96" width="230" height="166" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans ink" x="324" y="124" font-size="14" font-weight="700">命中集 Vec&lt;RuleMatch&gt;</text>
+  <rect x="324" y="140" width="202" height="26" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans ink" x="338" y="158" font-size="13" font-weight="600">规则 A → Allow</text>
+  <rect x="324" y="172" width="202" height="26" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text class="sans violet" x="338" y="190" font-size="13" font-weight="600">规则 B → PromptUser</text>
+  <rect x="324" y="204" width="202" height="26" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans amber" x="338" y="222" font-size="13" font-weight="600">规则 C → Forbidden</text>
+  <text class="sans muted" x="324" y="250" font-size="11">同一段 argv，三条规则同时命中</text>
+
+  <line x1="540" y1="179" x2="564" y2="179" stroke="#475569" stroke-width="1.5" marker-end="url(#d2-arr)"/>
+
+  <!-- .max() -->
+  <rect x="564" y="96" width="124" height="166" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+  <text class="mono ink" x="626" y="152" font-size="16" font-weight="700" text-anchor="middle">.max()</text>
+  <text class="sans muted" x="626" y="178" font-size="12" text-anchor="middle">取上界</text>
+  <text class="sans muted" x="626" y="202" font-size="12" text-anchor="middle">类型系统</text>
+  <text class="sans muted" x="626" y="220" font-size="12" text-anchor="middle">硬约束</text>
+
+  <line x1="688" y1="179" x2="712" y2="179" stroke="#B45309" stroke-width="2" marker-end="url(#d2-arr-a)"/>
+
+  <!-- 输出 -->
+  <rect x="712" y="96" width="228" height="166" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+  <text class="sans amber" x="726" y="150" font-size="15" font-weight="700">输出：Forbidden 胜出</text>
+  <text class="sans ink" x="726" y="178" font-size="12">最严 = 类型序的机械结果</text>
+  <text class="sans muted" x="726" y="202" font-size="12">三条命中全部保留，决策取 Forbidden</text>
+  <text class="sans muted" x="726" y="226" font-size="12">判定只回答该命令能否运行</text>
+
+  <!-- 不可输入域 -->
+  <rect x="28" y="290" width="912" height="100" rx="8" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text class="sans ink" x="42" y="316" font-size="13" font-weight="700">不可输入域（不进判定链）</text>
+  <rect x="42" y="326" width="110" height="32" rx="4" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+  <text class="sans muted" x="97" y="347" font-size="12" font-weight="600" text-anchor="middle">文件路径</text>
+  <rect x="164" y="326" width="110" height="32" rx="4" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+  <text class="sans muted" x="219" y="347" font-size="12" font-weight="600" text-anchor="middle">网络域</text>
+  <rect x="286" y="326" width="110" height="32" rx="4" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+  <text class="sans muted" x="341" y="347" font-size="12" font-weight="600" text-anchor="middle">能力集</text>
+  <text class="sans muted" x="430" y="340" font-size="12">判定入口只接收命令行字符串（字符串数组）；</text>
+  <text class="sans muted" x="430" y="362" font-size="12">文件系统、网络、进程能力都不在函数签名里。</text>
+
+  <text class="sans amber" x="28" y="420" font-size="13" font-weight="700">MCP server 的启动路径不经过这条判定链。</text>
+  <text class="sans muted" x="28" y="452" font-size="11">源码：openai/codex @42248f5 · execpolicy/src/decision.rs、execpolicy/src/policy.rs</text>
+</svg>

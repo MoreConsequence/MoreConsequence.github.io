@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 780" role="img" aria-labelledby="f1-title f1-desc">
+  <title id="f1-title">图 1 · 超长请求触发跨租户 KV 泄露的 PD 交接时序</title>
+  <desc id="f1-desc">四条竖线依次为 Router、Prefill 调度器、KV 传输层（Mooncake RDMA）与 Decode 节点。Router 先向 Decode 预留 8 页（P0 至 P7），再将超长请求发往 Prefill。Prefill 因输入超过 681,280 tokens 池上限触发 set_finish_with_abort，将错误写入 to_finish 并把输入替换为 1-token 占位符；但准入队列检查 req.finished() 返回 False 导致请求仍被准入，仅计算并发送 P0 一页 KV 到 Decode。Decode 收到传输完成信号后在 P0 与未覆写的 P1..P7 前序租户残留页上执行 Attention，最终返回 HTTP 200。</desc>
+  <defs>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L10,5 L0,9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L10,5 L0,9 z" fill="#B45309"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L10,5 L0,9 z" fill="#1D4ED8"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 不透明画框底板 -->
+  <rect x="1" y="1" width="1198" height="778" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题与图例 -->
+  <text x="28" y="40" font-size="20" font-weight="700" fill="#0F172A" class="sans">图 1 · 故障时序：单机占位语义在 PD 分离交接中放大为跨租户读取</text>
+  <text x="28" y="64" font-size="12.5" font-weight="400" fill="#475569" class="sans">蓝色 = 正常控制/预留流；琥珀 = 故障因果链（占位替换、误准入、单页传输与跨页读残留）；实线 = 请求/写入；虚线 = 确认/返回</text>
+
+  <!-- 参与者顶部框 -->
+  <rect x="40" y="88" width="200" height="50" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="140" y="110" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">Router</text>
+  <text x="140" y="129" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">完整 Prompt（示例 8 页）</text>
+
+  <rect x="350" y="88" width="200" height="50" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="450" y="110" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">Prefill 调度器</text>
+  <text x="450" y="129" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">KV 池上限 681,280 tokens</text>
+
+  <rect x="660" y="88" width="200" height="50" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="760" y="110" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">KV 传输层</text>
+  <text x="760" y="129" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">Mooncake RDMA 写</text>
+
+  <rect x="960" y="88" width="200" height="50" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5"/>
+  <text x="1060" y="110" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle" class="sans">Decode 节点</text>
+  <text x="1060" y="129" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">预留页 P0..P7（含残留）</text>
+
+  <!-- 虚线生命线 -->
+  <line x1="140" y1="138" x2="140" y2="736" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="450" y1="138" x2="450" y2="736" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="760" y1="138" x2="760" y2="736" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="1060" y1="138" x2="1060" y2="736" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 4"/>
+
+  <!-- 激活框（严格对齐请求与返回 y 坐标） -->
+  <!-- Router: y=180 到 y=700 -->
+  <rect x="133" y="180" width="14" height="520" rx="3" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <!-- Decode 段 1 (Bootstrap 预留): y=180 到 y=224 -->
+  <rect x="1053" y="180" width="14" height="44" rx="3" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <!-- Prefill: y=268 到 y=540 -->
+  <rect x="443" y="268" width="14" height="272" rx="3" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <!-- KV 传输: y=462 到 y=540 -->
+  <rect x="753" y="462" width="14" height="78" rx="3" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <!-- Decode 段 2 (接收 P0 并跨页解码): y=500 到 y=700 -->
+  <rect x="1053" y="500" width="14" height="200" rx="3" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+
+  <!-- ① Router -> Decode: Bootstrap 预留 -->
+  <line x1="147" y1="180" x2="1053" y2="180" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arr-blue)"/>
+  <rect x="415" y="158" width="370" height="20" rx="4" fill="#F8FAFC"/>
+  <text x="600" y="172" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">① Bootstrap 预留全长空间（示例 8 页 P0..P7）</text>
+
+  <!-- ① 返回 Decode -->
+  <line x1="1053" y1="224" x2="147" y2="224" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-slate)"/>
+  <rect x="490" y="203" width="220" height="19" rx="4" fill="#F8FAFC"/>
+  <text x="600" y="216" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">① 返回预分配地址与房间确认</text>
+
+  <!-- ② Router -> Prefill -->
+  <line x1="147" y1="268" x2="443" y2="268" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arr-blue)"/>
+  <rect x="172" y="246" width="246" height="20" rx="4" fill="#F8FAFC"/>
+  <text x="295" y="260" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="middle" class="sans">② 转发超长请求（&gt;681,280 tokens）</text>
+
+  <!-- ③ Prefill 自环: set_finish_with_abort -->
+  <path d="M457,306 H488 V332 H457" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-amber)"/>
+  <text x="498" y="311" font-size="12.5" font-weight="700" fill="#B45309" class="sans">③ 校验超限 → set_finish_with_abort()</text>
+  <text x="498" y="330" font-size="12" font-weight="400" fill="#475569" class="mono">to_finish = ABORT; origin_input_ids = [0] (1 token)</text>
+
+  <!-- ④ Prefill 自环: 误准入 -->
+  <path d="M457,378 H488 V404 H457" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-amber)"/>
+  <text x="498" y="383" font-size="12.5" font-weight="700" fill="#B45309" class="sans">④ 误准入：req.finished() 返回 False</text>
+  <text x="498" y="402" font-size="12" font-weight="400" fill="#475569" class="sans">未读 to_finish 导致进入队列，仅前向计算 1 个占位 token</text>
+
+  <!-- ⑤ Prefill -> KV 传输 -->
+  <line x1="457" y1="462" x2="753" y2="462" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-amber)"/>
+  <rect x="480" y="438" width="250" height="20" rx="4" fill="#F8FAFC"/>
+  <text x="605" y="452" font-size="12.5" font-weight="700" fill="#B45309" text-anchor="middle" class="sans">⑤ send_kv_chunk 仅发送 1 页 (P0)</text>
+
+  <!-- ⑥ KV 传输 -> Decode -->
+  <line x1="767" y1="500" x2="1053" y2="500" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-amber)"/>
+  <rect x="780" y="476" width="260" height="20" rx="4" fill="#F8FAFC"/>
+  <text x="910" y="490" font-size="12.5" font-weight="700" fill="#B45309" text-anchor="middle" class="sans">⑥ 仅覆写 P0；P1..P7 保持残留内容</text>
+
+  <!-- ⑦ KV 传输 --> Prefill -->
+  <line x1="753" y1="540" x2="457" y2="540" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-slate)"/>
+  <rect x="492" y="519" width="226" height="19" rx="4" fill="#F8FAFC"/>
+  <text x="605" y="532" font-size="12" font-weight="400" fill="#475569" text-anchor="middle" class="sans">⑦ KVPoll.Success 覆盖中止状态</text>
+
+  <!-- ⑧ Decode 自环: 跨残留页 Attention -->
+  <path d="M1053,586 H1022 V614 H1053" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arr-amber)"/>
+  <rect x="650" y="574" width="364" height="44" rx="4" fill="#F8FAFC"/>
+  <text x="1010" y="592" font-size="12.5" font-weight="700" fill="#B45309" text-anchor="end" class="sans">⑧ 在 P0 + P1..P7（前序租户 KV）上执行 Attention</text>
+  <text x="1010" y="611" font-size="12" font-weight="400" fill="#475569" text-anchor="end" class="sans">读取未初始化/残留页，并将内容编织进后续生成 token</text>
+
+  <!-- ⑨ Decode --> Router: HTTP 200 泄露 -->
+  <line x1="1053" y1="700" x2="147" y2="700" stroke="#B45309" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr-amber)"/>
+  <rect x="380" y="676" width="440" height="21" rx="4" fill="#F8FAFC"/>
+  <text x="600" y="691" font-size="13" font-weight="700" fill="#B45309" text-anchor="middle" class="sans">⑨ 返回 HTTP 200：响应混入其他租户 Prompt 与部分生成内容</text>
+</svg>

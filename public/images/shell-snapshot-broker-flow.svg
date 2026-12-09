@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="snapshot-broker-title snapshot-broker-desc">
+  <title id="snapshot-broker-title">Shell 环境快照凭据隔离与非求值还原流程</title>
+  <desc id="snapshot-broker-desc">展示 Codex 如何通过 snapshot_capture_script 与 prepare_snapshot_credentials 将明文凭据剥离为 PreparedSnapshot，并经 build_brokered_credential_exports 使用 SNAPSHOT_BROKERED_UNSET_ENV_PREFIX 与 SNAPSHOT_BROKERED_VALUE_ENV_PREFIX 在运行期接管；同时在 POSIX ENV 启动路径中用 __codex_snapshot_expand_env 做纯字符串展开，拒绝 eval 执行未知表达式。</desc>
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="960" height="520" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="32" y="40" font-size="20" font-weight="700" fill="#0f172a" class="sans">Shell 环境快照的安全捕获、凭据 Broker 隔离与非求值还原</text>
+  <text x="32" y="64" font-size="12" fill="#334155" class="sans">明文密钥不落盘快照文件，运行期按前缀安全接管；POSIX ENV 启动路径仅做有限字符串展开，零 eval 注入面</text>
+
+  <!-- Top Container: Credential-Safe Snapshot Pipeline -->
+  <rect x="32" y="88" width="896" height="196" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="52" y="116" font-size="14" font-weight="700" fill="#0f172a" class="sans">轨道 A：快照捕获与凭据 Broker 隔离（防止密钥写入持久快照）</text>
+
+  <!-- Box 1 -->
+  <rect x="52" y="136" width="184" height="128" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="144" y="164" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">快照捕获脚本</text>
+  <text x="144" y="186" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">snapshot_capture_script</text>
+  <text x="144" y="206" text-anchor="middle" font-size="11" fill="#334155" class="mono">snapshot_source_capture</text>
+  <text x="144" y="230" text-anchor="middle" font-size="12" fill="#334155" class="sans">采集 Shell alias、函数</text>
+  <text x="144" y="248" text-anchor="middle" font-size="12" fill="#334155" class="sans">与环境变量快照</text>
+
+  <!-- Box 2 (Focal) -->
+  <rect x="268" y="136" width="212" height="128" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="374" y="164" text-anchor="middle" font-size="14" font-weight="700" fill="#111111" class="sans">凭据剥离与脱敏</text>
+  <text x="374" y="186" text-anchor="middle" font-size="11" fill="#d9531e" class="mono">prepare_snapshot_credentials</text>
+  <text x="374" y="208" text-anchor="middle" font-size="11" fill="#334155" class="mono">-&gt; PreparedSnapshot</text>
+  <text x="374" y="232" text-anchor="middle" font-size="12" fill="#334155" class="sans">敏感凭据从快照正文剥离</text>
+  <text x="374" y="250" text-anchor="middle" font-size="12" fill="#334155" class="sans">避免明文 Token 落盘</text>
+
+  <!-- Box 3 -->
+  <rect x="512" y="136" width="248" height="128" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="636" y="164" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">Broker 导出声明构造</text>
+  <text x="636" y="186" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">build_brokered_credential_exports</text>
+  <text x="636" y="210" text-anchor="middle" font-size="11" fill="#334155" class="mono">SNAPSHOT_BROKERED_UNSET_ENV_PREFIX</text>
+  <text x="636" y="230" text-anchor="middle" font-size="11" fill="#334155" class="mono">SNAPSHOT_BROKERED_VALUE_ENV_PREFIX</text>
+  <text x="636" y="250" text-anchor="middle" font-size="12" fill="#334155" class="sans">生成受控前缀环境变量指令</text>
+
+  <!-- Box 4 -->
+  <rect x="792" y="136" width="116" height="128" rx="8" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="850" y="168" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">受控恢复</text>
+  <text x="850" y="196" text-anchor="middle" font-size="12" fill="#334155" class="sans">子进程启动</text>
+  <text x="850" y="216" text-anchor="middle" font-size="12" fill="#334155" class="sans">按前缀注入或</text>
+  <text x="850" y="236" text-anchor="middle" font-size="12" fill="#334155" class="sans">清除凭据状态</text>
+
+  <!-- Bottom Container: Non-evaluating POSIX ENV Path Expansion -->
+  <rect x="32" y="308" width="896" height="184" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="52" y="336" font-size="14" font-weight="700" fill="#0f172a" class="sans">轨道 B：POSIX ENV 启动路径非求值展开（防止快照恢复期命令注入）</text>
+
+  <!-- Box 5 -->
+  <rect x="52" y="356" width="248" height="116" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="176" y="384" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">POSIX ENV 启动参数</text>
+  <text x="176" y="408" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">posix_env_path_expansion_function</text>
+  <text x="176" y="432" text-anchor="middle" font-size="12" fill="#334155" class="sans">读取非信任 ENV 路径字符串</text>
+  <text x="176" y="452" text-anchor="middle" font-size="12" fill="#334155" class="sans">严禁直接 eval 展开</text>
+
+  <!-- Box 6 -->
+  <rect x="336" y="356" width="272" height="116" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+  <text x="472" y="384" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">纯字符串 / 参数白名单展开</text>
+  <text x="472" y="408" text-anchor="middle" font-size="11" fill="#16a34a" class="mono">__codex_snapshot_expand_env</text>
+  <text x="472" y="432" text-anchor="middle" font-size="12" fill="#334155" class="mono">~/  ·  ${PATH%%:*}</text>
+  <text x="472" y="452" text-anchor="middle" font-size="12" fill="#334155" class="mono">${VAR:-default}  ·  $VAR</text>
+
+  <!-- Box 7 -->
+  <rect x="644" y="356" width="264" height="116" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
+  <text x="776" y="384" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">未知表达式原样退回</text>
+  <text x="776" y="408" text-anchor="middle" font-size="11" fill="#b45309" class="mono">$(cmd) / `cmd` -&gt; Unchanged</text>
+  <text x="776" y="432" text-anchor="middle" font-size="12" fill="#334155" class="sans">不执行任何动态命令替换</text>
+  <text x="776" y="452" text-anchor="middle" font-size="12" fill="#334155" class="sans">宁可不展开，绝不触发求值</text>
+
+  <!-- Arrows (drawn AFTER containers and nodes, terminating 4px outside borders) -->
+  <line x1="236" y1="200" x2="264" y2="200" stroke="#d9531e" stroke-width="2" marker-end="url(#arrow-accent)"/>
+  <line x1="480" y1="200" x2="508" y2="200" stroke="#0284c7" stroke-width="2" marker-end="url(#arrow-link)"/>
+  <line x1="760" y1="200" x2="788" y2="200" stroke="#0284c7" stroke-width="2" marker-end="url(#arrow-link)"/>
+
+  <line x1="300" y1="414" x2="332" y2="414" stroke="#334155" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+  <line x1="608" y1="414" x2="640" y2="414" stroke="#334155" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+</svg>

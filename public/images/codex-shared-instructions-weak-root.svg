@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" role="img" aria-labelledby="codex-shared-instructions-weak-root-title codex-shared-instructions-weak-root-desc" id="codex-shared-instructions-weak-root-root">
+  <title id="codex-shared-instructions-weak-root-title">共享指令的弱引用根表与防自委派</title>
+  <desc id="codex-shared-instructions-weak-root-desc">展示 SharedThreadInstructionsProviders 为每个根线程保存 Weak 引用，以 strong_count() 大于零剪除失效条目，并用 !Arc::ptr_eq(provider, shared) 阻止共享包装器委托给自身；根线程卸载后，存活子线程持有的强引用让 wrapper 可被未加载根继承。</desc>
+  <defs>
+    <style>
+      #codex-shared-instructions-weak-root-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #codex-shared-instructions-weak-root-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="siw-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="640" fill="#ffffff"/>
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">共享指令的弱引用根表与防自委派</text>
+
+  <!-- 连接线（先于节点绘制） -->
+  <path d="M 320 148 L 392 148" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#siw-arrow-ink)"/>
+  <rect x="328" y="124" width="56" height="14" rx="2" fill="#ffffff"/>
+  <text x="356" y="135" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">逐根检查</text>
+
+  <path d="M 612 148 L 684 148" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#siw-arrow-ink)"/>
+  <rect x="632" y="124" width="32" height="14" rx="2" fill="#ffffff"/>
+  <text x="648" y="135" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="mono">&gt; 0</text>
+
+  <path d="M 502 208 L 502 432" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#siw-arrow-ink)"/>
+  <rect x="510" y="368" width="40" height="14" rx="2" fill="#ffffff"/>
+  <text x="530" y="379" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="mono">== 0</text>
+
+  <path d="M 802 208 L 802 280" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#siw-arrow-ink)"/>
+  <rect x="810" y="232" width="72" height="14" rx="2" fill="#ffffff"/>
+  <text x="846" y="243" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">比较 shared</text>
+
+  <path d="M 720 376 L 720 432" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#siw-arrow-ink)"/>
+  <rect x="728" y="396" width="48" height="14" rx="2" fill="#ffffff"/>
+  <text x="752" y="407" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="mono">ptr_eq</text>
+
+  <path d="M 850 376 L 850 432" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#siw-arrow-ink)"/>
+  <rect x="858" y="396" width="40" height="14" rx="2" fill="#ffffff"/>
+  <text x="878" y="407" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">否则</text>
+
+  <!-- 根表 -->
+  <rect x="40" y="88" width="280" height="120" rx="8" fill="#ffffff"/>
+  <rect x="40" y="88" width="280" height="120" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="180" y="114" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">SharedThreadInstructions</text>
+  <text x="180" y="134" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">Providers</text>
+  <text x="56" y="160" font-size="11" fill="#334155" class="mono">roots: Mutex&lt;HashMap&lt;ThreadId,</text>
+  <text x="56" y="178" font-size="11" fill="#334155" class="mono">  Weak&lt;SharedThreadInstructions</text>
+  <text x="56" y="196" font-size="11" fill="#334155" class="mono">  Provider&gt;&gt;&gt;</text>
+
+  <!-- 存活判定 -->
+  <rect x="392" y="88" width="220" height="120" rx="8" fill="#ffffff"/>
+  <rect x="392" y="88" width="220" height="120" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="502" y="118" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">strong_count() &gt; 0 ?</text>
+  <text x="502" y="146" text-anchor="middle" font-size="12" fill="#334155" class="mono">roots.retain</text>
+  <text x="502" y="174" text-anchor="middle" font-size="11" fill="#64748b" class="sans">弱引用计数归零即剪除</text>
+  <text x="502" y="194" text-anchor="middle" font-size="11" fill="#64748b" class="sans">存活项继续保留</text>
+
+  <!-- 存活结果 -->
+  <rect x="684" y="88" width="236" height="120" rx="8" fill="#ffffff"/>
+  <rect x="684" y="88" width="236" height="120" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="802" y="116" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">provider 仍存活</text>
+  <text x="802" y="144" text-anchor="middle" font-size="12" fill="#334155" class="mono">strong_count() &gt; 0</text>
+  <text x="802" y="170" text-anchor="middle" font-size="11" fill="#64748b" class="sans">至少一个子线程持有强引用</text>
+  <text x="802" y="190" text-anchor="middle" font-size="11" fill="#64748b" class="sans">未加载根可继承 wrapper</text>
+
+  <!-- 剪除结果 -->
+  <rect x="392" y="432" width="220" height="96" rx="8" fill="#ffffff"/>
+  <rect x="392" y="432" width="220" height="96" rx="8" fill="#f8fafc" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="502" y="464" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">Weak 条目剪除</text>
+  <text x="502" y="492" text-anchor="middle" font-size="12" fill="#334155" class="mono">roots.retain 清理</text>
+  <text x="502" y="516" text-anchor="middle" font-size="11" fill="#64748b" class="sans">不再占用 roots 表</text>
+
+  <!-- 指针同一性判定 -->
+  <rect x="684" y="280" width="236" height="96" rx="8" fill="#ffffff"/>
+  <rect x="684" y="280" width="236" height="96" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="802" y="312" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">!Arc::ptr_eq(</text>
+  <text x="802" y="334" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">provider, &amp;shared) ?</text>
+  <text x="802" y="362" text-anchor="middle" font-size="11" fill="#64748b" class="sans">同一 Arc 才视为同一包装器</text>
+
+  <!-- 不自委派 -->
+  <rect x="640" y="432" width="124" height="96" rx="8" fill="#ffffff"/>
+  <rect x="640" y="432" width="124" height="96" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="702" y="460" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">保持现有</text>
+  <text x="702" y="480" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">wrapper</text>
+  <text x="702" y="508" text-anchor="middle" font-size="11" fill="#64748b" class="mono">ptr_eq 为真</text>
+
+  <!-- 共享写入 -->
+  <rect x="780" y="432" width="140" height="96" rx="8" fill="#ffffff"/>
+  <rect x="780" y="432" width="140" height="96" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="850" y="460" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">写入共享槽位</text>
+  <text x="850" y="488" text-anchor="middle" font-size="11" fill="#334155" class="mono">existing.</text>
+  <text x="850" y="508" text-anchor="middle" font-size="11" fill="#334155" class="mono">replace(provider)</text>
+
+  <!-- 底部图例 -->
+  <line x1="36" y1="568" x2="924" y2="568" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="36" y="592" font-size="11" font-weight="700" fill="#334155" class="mono" letter-spacing="0.12em">LEGEND</text>
+  <rect x="112" y="580" width="16" height="16" rx="4" fill="#f8fafc" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="136" y="592" font-size="12" fill="#334155" class="sans">Weak 根条目</text>
+  <rect x="286" y="580" width="16" height="16" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="310" y="592" font-size="12" fill="#334155" class="sans">存活强引用</text>
+  <rect x="440" y="580" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+  <text x="464" y="592" font-size="12" fill="#334155" class="sans">共享包装写入</text>
+  <text x="620" y="592" font-size="12" fill="#334155" class="sans">判定分支 = 指针同一性</text>
+</svg>

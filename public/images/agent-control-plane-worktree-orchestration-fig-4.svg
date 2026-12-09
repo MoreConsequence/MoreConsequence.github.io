@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 500" role="img" aria-labelledby="f4n-title f4n-desc">
+  <title id="f4n-title">常规 git commit vs GIT_INDEX_FILE 影子索引：为何不锁主索引、不脏历史</title>
+  <desc id="f4n-desc">上下双栏对比：上栏展示朴素方案在工作区直接执行 git add -A 与 git commit，会争夺主 .git/index.lock 导致用户 IDE 报错，同时改写 HEAD 并在用户可见的 git log 中塞满临时快照提交；下栏展示 T3 Code 的影子索引方案，保持主 .git/index 与 HEAD 零触碰，通过 GIT_INDEX_FILE 指向独立分片的影子索引（配合 meta.json stat 缓存避免全量重哈希）并在临时对象库完成 write-tree，最终写入隐藏命名空间 refs/t3/orchestration-v2/checkpoints。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="a-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="a-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="a-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1158" height="498" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="580" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A">常规 git commit vs GIT_INDEX_FILE 影子索引：为何不锁主索引、不脏历史</text>
+  <text class="sans" x="580" y="60" text-anchor="middle" font-size="12.5" fill="#475569">直觉类比：像数据库不锁主表、改在影子临时表打快照——把“每轮可回滚”与“用户正常用 Git”物理切开。</text>
+
+  <!-- 上栏：朴素 git commit -->
+  <rect x="28" y="88" width="1104" height="142" rx="8" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5"/>
+  <rect x="44" y="100" width="276" height="24" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="182" y="116" text-anchor="middle" font-size="12" font-weight="700" fill="#B45309">朴素做法：直接在工作区 git add + commit</text>
+
+  <rect x="44" y="138" width="210" height="74" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="149" y="164" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Turn 结算工作区</text>
+  <text class="sans" x="149" y="186" text-anchor="middle" font-size="12" fill="#475569">含已改文件 + 未跟踪新文件</text>
+
+  <line x1="254" y1="175" x2="328" y2="175" stroke="#B45309" stroke-width="1.8" marker-end="url(#a-amber)"/>
+
+  <rect x="330" y="138" width="248" height="74" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="454" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309">触碰主 .git/index</text>
+  <text class="mono" x="454" y="182" text-anchor="middle" font-size="11.5" fill="#0F172A">抢占 .git/index.lock</text>
+  <text class="sans" x="454" y="200" text-anchor="middle" font-size="11.5" fill="#B45309">IDE / 终端执行 git 直接报错</text>
+
+  <line x1="578" y1="175" x2="652" y2="175" stroke="#B45309" stroke-width="1.8" marker-end="url(#a-amber)"/>
+
+  <rect x="654" y="138" width="216" height="74" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="762" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309">改写当前 HEAD 指针</text>
+  <text class="sans" x="762" y="184" text-anchor="middle" font-size="12" fill="#475569">主分支被塞满 WIP 临时提交</text>
+  <text class="sans" x="762" y="202" text-anchor="middle" font-size="11.5" fill="#B45309">污染 git log 与 PR 历史</text>
+
+  <line x1="870" y1="175" x2="932" y2="175" stroke="#B45309" stroke-width="1.8" marker-end="url(#a-amber)"/>
+
+  <rect x="934" y="138" width="180" height="74" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="1024" y="166" text-anchor="middle" font-size="13.5" font-weight="700" fill="#B45309">用户与控制面互撞</text>
+  <text class="sans" x="1024" y="188" text-anchor="middle" font-size="12" fill="#475569">锁冲突 + 历史变脏</text>
+
+  <!-- 下栏：影子索引方案 -->
+  <rect x="28" y="248" width="1104" height="226" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5"/>
+  <rect x="44" y="260" width="356" height="24" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="222" y="276" text-anchor="middle" font-size="12" font-weight="700" fill="#0F766E">影子索引方案（T3 Code）：隔离索引 + 隐藏引用零污染</text>
+
+  <!-- 左侧工作区 -->
+  <rect x="44" y="302" width="190" height="148" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="139" y="330" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Turn 结算工作区</text>
+  <text class="sans" x="139" y="352" text-anchor="middle" font-size="12" fill="#475569">只读扫描文件变更</text>
+  <rect x="58" y="374" width="162" height="58" rx="5" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="139" y="396" text-anchor="middle" font-size="12" font-weight="700" fill="#0F766E">主 .git/index 零触碰</text>
+  <text class="sans" x="139" y="416" text-anchor="middle" font-size="12" font-weight="700" fill="#0F766E">HEAD &amp; git log 零变化</text>
+
+  <!-- 影子通道 -->
+  <line x1="234" y1="344" x2="306" y2="344" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#a-blue)"/>
+
+  <rect x="308" y="302" width="254" height="84" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="435" y="326" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">① 独立 GIT_INDEX_FILE</text>
+  <text class="mono" x="435" y="346" text-anchor="middle" font-size="11.5" fill="#0F172A">t3-checkpoint-indexes/index.&lt;tree&gt;</text>
+  <text class="sans" x="435" y="368" text-anchor="middle" font-size="12" fill="#475569">比对 meta.json 复用 stat 缓存</text>
+
+  <line x1="562" y1="344" x2="626" y2="344" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#a-blue)"/>
+
+  <rect x="628" y="302" width="222" height="84" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="739" y="326" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">② 临时对象库 write-tree</text>
+  <text class="mono" x="739" y="346" text-anchor="middle" font-size="11.5" fill="#0F172A">git add -A + write-tree</text>
+  <text class="sans" x="739" y="368" text-anchor="middle" font-size="12" fill="#475569">草稿对象与主对象库物理隔离</text>
+
+  <line x1="850" y1="344" x2="914" y2="344" stroke="#0F766E" stroke-width="1.8" marker-end="url(#a-teal)"/>
+
+  <rect x="916" y="302" width="198" height="84" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text class="sans" x="1015" y="326" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E">③ 归档至隐藏引用</text>
+  <text class="mono" x="1015" y="346" text-anchor="middle" font-size="11.5" fill="#0F172A">refs/t3/.../checkpoints</text>
+  <text class="sans" x="1015" y="368" text-anchor="middle" font-size="12" fill="#0F766E">原生 git diff 可直接对比</text>
+
+  <!-- 底部护栏条 -->
+  <rect x="308" y="402" width="806" height="48" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="324" y="424" font-size="11.5" font-weight="700" fill="#0F172A">物理护栏与降级边界：</text>
+  <text class="sans" x="444" y="424" font-size="11.5" fill="#475569">基线捕获设 5s 预算（超时放行则本轮无基线）；单仓并发上限 6（REPOSITORY_CAPTURE_CONCURRENCY）。</text>
+  <text class="sans" x="326" y="442" font-size="11.5" fill="#64748B">前置条件：只有结构化协议具备确定的 Turn settled 边界，因此 PTY 路线（如 Orca）不做 Turn 级影子快照。</text>
+</svg>

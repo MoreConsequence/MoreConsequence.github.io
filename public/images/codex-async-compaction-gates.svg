@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 620" width="1440" height="620" role="img" aria-labelledby="async-compaction-gates-title async-compaction-gates-desc">
+  <title id="async-compaction-gates-title">投机压缩启动前的五重门禁与阈值判定</title>
+  <desc id="async-compaction-gates-desc">展示 enabled() 的五条启用条件、PreTurn 的模型钉等待、上下文占用百分比阈值，以及 CompactionAttempt 四元组去重如何依次收口，任一条件不满足则本轮跳过。</desc>
+  <defs>
+    <marker id="gates-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="gates-arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 不透明画框底板 -->
+  <rect x="1" y="1" width="1438" height="618" rx="8" fill="#ffffff" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 标题 -->
+  <text x="40" y="48" font-size="22" font-weight="700" fill="#0F172A" class="sans">投机压缩启动前的五重门禁与阈值判定</text>
+  <text x="40" y="76" font-size="13" fill="#475569" class="sans">enabled() 先行过滤，PreTurn 模型钉与百分比阈值随后收口，最后由 CompactionAttempt 去重</text>
+
+  <!-- 连接线先画，节点后画 -->
+  <path d="M 368 262 H 432" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#gates-arrow-muted)"/>
+  <path d="M 680 262 H 744" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#gates-arrow-muted)"/>
+  <path d="M 1032 262 H 1096" fill="none" stroke="#334155" stroke-width="1.75" marker-end="url(#gates-arrow-muted)"/>
+
+  <!-- 拒绝支路 -->
+  <path d="M 204 412 V 466" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#gates-arrow-alert)"/>
+  <path d="M 556 364 V 466" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#gates-arrow-alert)"/>
+  <path d="M 888 364 V 466" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#gates-arrow-alert)"/>
+  <path d="M 1248 364 V 466" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#gates-arrow-alert)"/>
+
+  <!-- 主链箭头标签：遮罩底边距箭头 8px -->
+  <rect x="370" y="236" width="60" height="18" rx="3" fill="#ffffff"/>
+  <text x="400" y="250" text-anchor="middle" font-size="11" font-weight="600" fill="#475569" class="sans">全部为真</text>
+
+  <rect x="684" y="236" width="56" height="18" rx="3" fill="#ffffff"/>
+  <text x="712" y="250" text-anchor="middle" font-size="11" font-weight="600" fill="#475569" class="mono">is_some</text>
+
+  <rect x="1034" y="236" width="60" height="18" rx="3" fill="#ffffff"/>
+  <text x="1064" y="250" text-anchor="middle" font-size="11" font-weight="600" fill="#475569" class="sans">达到阈值</text>
+
+  <!-- 拒绝支路标签：与竖线保持 8px 水平间距 -->
+  <rect x="212" y="426" width="60" height="18" rx="3" fill="#ffffff"/>
+  <text x="216" y="440" font-size="11" fill="#B45309" class="sans">任一为假</text>
+
+  <rect x="564" y="408" width="52" height="18" rx="3" fill="#ffffff"/>
+  <text x="568" y="422" font-size="11" fill="#B45309" class="mono">is_none</text>
+
+  <rect x="896" y="408" width="64" height="18" rx="3" fill="#ffffff"/>
+  <text x="900" y="422" font-size="11" fill="#B45309" class="sans">未达阈值</text>
+
+  <rect x="1256" y="408" width="76" height="18" rx="3" fill="#ffffff"/>
+  <text x="1260" y="422" font-size="11" fill="#B45309" class="sans">四元组相同</text>
+
+  <!-- 阶段一：enabled() 五重门禁 -->
+  <rect x="40" y="112" width="328" height="300" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="60" y="144" font-size="15" font-weight="700" fill="#0F172A" class="sans">enabled() 五重门禁</text>
+  <text x="60" y="166" font-size="12" fill="#475569" class="sans">任一条件为假，立即放弃本轮投机</text>
+
+  <circle cx="70" cy="190" r="7" fill="#ffffff" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="88" y="194" font-size="13" fill="#0F172A" class="mono">Feature::AsyncCompaction</text>
+  <text x="88" y="212" font-size="11.5" fill="#475569" class="sans">特性开关已启用</text>
+
+  <circle cx="70" cy="230" r="7" fill="#ffffff" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="88" y="234" font-size="13" fill="#0F172A" class="mono">allows_auto_compaction()</text>
+  <text x="88" y="252" font-size="11.5" fill="#475569" class="sans">会话允许自动压缩</text>
+
+  <circle cx="70" cy="270" r="7" fill="#ffffff" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="88" y="274" font-size="13" fill="#0F172A" class="sans">非 RootOnly 的非根 Agent</text>
+  <text x="88" y="292" font-size="11.5" fill="#475569" class="mono">AsyncCompactionRootOnly</text>
+
+  <circle cx="70" cy="310" r="7" fill="#ffffff" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="88" y="314" font-size="13" fill="#0F172A" class="mono">Feature::TokenBudget</text>
+  <text x="88" y="332" font-size="11.5" fill="#475569" class="sans">TokenBudget 特性未启用</text>
+
+  <circle cx="70" cy="350" r="7" fill="#ffffff" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="88" y="354" font-size="13" fill="#0F172A" class="mono">RemoteCompactionSupport::V2</text>
+  <text x="88" y="372" font-size="11.5" fill="#475569" class="sans">远程压缩 V2 可用</text>
+
+  <!-- 阶段二：PreTurn 模型钉 -->
+  <rect x="432" y="160" width="248" height="204" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="452" y="190" font-size="15" font-weight="700" fill="#0F172A" class="sans">PreTurn 模型钉门槛</text>
+  <line x1="452" y1="204" x2="660" y2="204" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="452" y="230" font-size="12.5" fill="#0F172A" class="mono">turn_state.is_none()</text>
+  <text x="452" y="252" font-size="12" fill="#B45309" class="sans">→ 本轮直接返回</text>
+  <text x="452" y="274" font-size="12" fill="#475569" class="sans">由前台先建立 Model Pin</text>
+  <line x1="452" y1="292" x2="660" y2="292" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="452" y="316" font-size="12.5" fill="#0F172A" class="mono">turn_state.is_some()</text>
+  <text x="452" y="338" font-size="12" fill="#15803D" class="sans">→ 进入阈值判定</text>
+
+  <!-- 阶段三：百分比阈值 -->
+  <rect x="744" y="160" width="288" height="204" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="764" y="190" font-size="15" font-weight="700" fill="#0F172A" class="sans">Token 阈值判定</text>
+  <line x1="764" y1="204" x2="1012" y2="204" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="764" y="230" font-size="12" fill="#0F172A" class="mono">active_context_tokens * 100</text>
+  <text x="764" y="252" font-size="12" fill="#0F172A" class="mono">&gt;= limit *</text>
+  <text x="764" y="274" font-size="11.5" fill="#0F172A" class="mono">async_compaction_threshold_percent</text>
+  <line x1="764" y1="292" x2="1012" y2="292" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="764" y="316" font-size="12" fill="#475569" class="sans">PostTurn 追加条件</text>
+  <text x="764" y="338" font-size="11.5" fill="#0F172A" class="mono">turn_end_compaction_threshold_reached</text>
+
+  <!-- 阶段四：CompactionAttempt 去重 -->
+  <rect x="1096" y="160" width="304" height="204" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text x="1116" y="190" font-size="15" font-weight="700" fill="#0F172A" class="sans">CompactionAttempt 去重</text>
+  <line x1="1116" y1="204" x2="1380" y2="204" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="1116" y="228" font-size="12" fill="#475569" class="mono">sess.state.lock().await</text>
+  <text x="1116" y="258" font-size="12" fill="#0F172A" class="mono">history_version</text>
+  <text x="1264" y="258" font-size="12" fill="#0F172A" class="mono">model_slug</text>
+  <text x="1116" y="286" font-size="12" fill="#0F172A" class="mono">compaction_hash</text>
+  <text x="1264" y="286" font-size="12" fill="#0F172A" class="mono">auth_owner</text>
+  <line x1="1116" y1="304" x2="1380" y2="304" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="1116" y="328" font-size="12" fill="#475569" class="sans">四元组一致则视为同一尝试</text>
+  <text x="1116" y="350" font-size="12" fill="#15803D" class="sans">→ 不重复发起同一尝试</text>
+
+  <!-- 拒绝汇总条 -->
+  <rect x="40" y="474" width="1360" height="76" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="60" y="506" font-size="14" font-weight="700" fill="#B45309" class="sans">任一门槛不满足：本轮不启动后台压缩</text>
+  <text x="60" y="530" font-size="12.5" fill="#0F172A" class="sans">直接返回，前台回合照常推进；不创建 oneshot，也不向 TaskTracker 登记新任务。</text>
+
+  <!-- 图例 -->
+  <line x1="40" y1="572" x2="1400" y2="572" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="40" y="596" font-size="11" font-weight="600" fill="#475569" class="sans">图例</text>
+  <line x1="100" y1="592" x2="136" y2="592" stroke="#334155" stroke-width="1.75" marker-end="url(#gates-arrow-muted)"/>
+  <text x="144" y="596" font-size="11" fill="#475569" class="sans">实线：继续下一道门禁</text>
+  <line x1="340" y1="592" x2="376" y2="592" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#gates-arrow-alert)"/>
+  <text x="384" y="596" font-size="11" fill="#475569" class="sans">虚线：本轮跳过</text>
+</svg>

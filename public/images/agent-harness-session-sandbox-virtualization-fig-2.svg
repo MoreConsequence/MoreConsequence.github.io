@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 400" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">pi-mono GenerationCheckpoint 状态机与 ResetEntry 交接</title>
+  <desc id="fig2-desc">展示 pi-mono durable 包中 GenerationCheckpoint 从 prepare、request 到 tools、retry、poll 的持久化状态流转，以及通过 ResetEntry(head: "self") 实现跨窗口交接的闭环。</desc>
+  <defs>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 1. 不透明画框底板 -->
+  <rect x="1" y="1" width="1118" height="398" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="560" y="38" text-anchor="middle" font-size="21" font-weight="700" fill="#0F172A" class="sans">pi-mono GenerationCheckpoint 状态机与 ResetEntry 多窗口交接</text>
+
+  <!-- 上方直通路径：request -> committed (无工具调用直接完成) -->
+  <path d="M 380 124 L 380 78 L 965 78 L 965 124" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-teal)"/>
+  <rect x="605" y="66" width="146" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="678" y="81" text-anchor="middle" font-size="11" font-weight="600" fill="#0F766E" class="sans">纯文本终态响应（无工具）</text>
+
+  <!-- 主状态节点行 y=124..214 -->
+  <!-- 1. prepare -->
+  <rect x="36" y="124" width="184" height="90" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="128" y="152" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="mono">phase: "prepare"</text>
+  <text x="128" y="176" text-anchor="middle" font-size="12" fill="#475569" class="sans">等待阻塞压缩完成</text>
+  <text x="128" y="196" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">compacted / overflow</text>
+
+  <!-- 2. request -->
+  <rect x="280" y="124" width="200" height="90" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="380" y="152" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="mono">phase: "request"</text>
+  <text x="380" y="176" text-anchor="middle" font-size="12" fill="#475569" class="sans">锁定模型参数与截断边界</text>
+  <text x="380" y="196" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">model / cutoff EntryId</text>
+
+  <!-- 3. tools -->
+  <rect x="550" y="124" width="210" height="90" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="655" y="152" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="mono">phase: "tools"</text>
+  <text x="655" y="176" text-anchor="middle" font-size="12" fill="#475569" class="sans">绑定助手响应与工具子任务</text>
+  <text x="655" y="196" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">assistant / tools[] / pending[]</text>
+
+  <!-- 4. committed + ResetEntry -->
+  <rect x="840" y="124" width="244" height="90" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="962" y="152" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="mono">GenerationResult</text>
+  <text x="962" y="176" text-anchor="middle" font-size="12" fill="#475569" class="sans">提交 entryId 并按需写入交接</text>
+  <text x="962" y="196" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">ResetEntry(head: "self")</text>
+
+  <!-- 主链箭头 -->
+  <line x1="220" y1="169" x2="280" y2="169" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+  <line x1="480" y1="169" x2="550" y2="169" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+  <rect x="492" y="148" width="46" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="515" y="161" text-anchor="middle" font-size="11" fill="#475569" class="mono">toolUse</text>
+
+  <line x1="760" y1="169" x2="840" y2="169" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+  <rect x="774" y="148" width="52" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="800" y="161" text-anchor="middle" font-size="11" fill="#475569" class="sans">全部分派</text>
+
+  <!-- 下方异常与异步分支 y=280..364 -->
+  <!-- retry -->
+  <rect x="280" y="276" width="200" height="86" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="380" y="302" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="mono">phase: "retry"</text>
+  <text x="380" y="324" text-anchor="middle" font-size="12" fill="#475569" class="sans">指数退避后按同一 cutoff 重发</text>
+  <text x="380" y="344" text-anchor="middle" font-size="11" fill="#B45309" class="mono">attempt + 1 / until</text>
+
+  <!-- poll -->
+  <rect x="550" y="276" width="210" height="86" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="655" y="302" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="mono">phase: "poll"</text>
+  <text x="655" y="324" text-anchor="middle" font-size="12" fill="#475569" class="sans">异步延迟句柄轮询（防超时丢失）</text>
+  <text x="655" y="344" text-anchor="middle" font-size="11" fill="#B45309" class="mono">DeferredHandle / pollAt</text>
+
+  <!-- request <-> retry -->
+  <line x1="340" y1="214" x2="340" y2="276" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-amber)"/>
+  <rect x="278" y="234" width="60" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="308" y="247" text-anchor="middle" font-size="11" fill="#B45309" class="sans">瞬态失败</text>
+
+  <line x1="420" y1="276" x2="420" y2="214" stroke="#475569" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-slate)"/>
+  <rect x="424" y="234" width="60" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="454" y="247" text-anchor="middle" font-size="11" fill="#475569" class="sans">退避到期</text>
+
+  <!-- request -> poll -->
+  <path d="M 480 198 L 516 198 L 516 319 L 550 319" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-amber)"/>
+  <rect x="488" y="256" width="56" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="516" y="269" text-anchor="middle" font-size="11" fill="#B45309" class="sans">异步句柄</text>
+
+  <!-- poll -> tools -->
+  <line x1="655" y1="276" x2="655" y2="214" stroke="#0F766E" stroke-width="1.75" stroke-dasharray="4 4" marker-end="url(#arrow-teal)"/>
+  <rect x="662" y="234" width="70" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="697" y="247" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">轮询就绪</text>
+
+  <!-- ResetEntry 回环至下一轮 prepare -->
+  <path d="M 962 214 L 962 380 L 128 380 L 128 214" fill="none" stroke="#4338CA" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-slate)"/>
+  <rect x="440" y="368" width="280" height="22" rx="4" fill="#F8FAFC"/>
+  <text x="580" y="383" text-anchor="middle" font-size="11" font-weight="600" fill="#4338CA" class="sans">新窗口从 ResetEntry 切片起点唤醒（不丢全量日志）</text>
+</svg>

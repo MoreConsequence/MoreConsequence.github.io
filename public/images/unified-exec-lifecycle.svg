@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="fig1-title fig1-desc">
+      <title id="fig1-title">图 1：UnifiedExec 双传输封装与 StartupHandoff 孤儿防呆状态机</title>
+      <desc id="fig1-desc">展示 exec_command_inner 注入 UNIFIED_EXEC_ENV 后，通过 StartupHandoff OnceLock 在 Managed 托管路径（Local PTY 与 ExecServer）和 Abandoned 取消清理路径之间的原子分叉。</desc>
+      <defs>
+        <marker id="arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+        </marker>
+        <marker id="arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+        </marker>
+        <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+        </marker>
+        <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+        </marker>
+        <style>
+          .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+          .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+        </style>
+      </defs>
+
+      <!-- Background -->
+      <rect x="0" y="0" width="960" height="520" fill="#ffffff"/>
+      <rect x="4" y="4" width="952" height="512" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+      <!-- Title -->
+      <text x="32" y="40" class="sans" font-size="20" font-weight="700" fill="#0f172a">UnifiedExec 进程生命周期与 StartupHandoff 孤儿防呆</text>
+      <text x="32" y="64" class="sans" font-size="13" fill="#334155">OnceLock 单次移交门禁：确保调用方在注册前取消时必定回收本地 PTY 与远端 ExecServer 进程</text>
+
+      <!-- Zone: Process Manager Container -->
+      <rect x="28" y="88" width="220" height="200" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+      <text x="44" y="112" class="sans" font-size="12" font-weight="700" fill="#334155">进程编排入口 (process_manager.rs)</text>
+
+      <!-- Zone: Dual Transport Container -->
+      <rect x="640" y="88" width="292" height="200" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+      <text x="656" y="112" class="sans" font-size="12" font-weight="700" fill="#334155">ProcessHandle 双传输后端</text>
+
+      <!-- Zone: Abandon / Reaping Path Container -->
+      <rect x="292" y="316" width="640" height="124" rx="12" fill="#fdf2ed" stroke="#d9531e" stroke-width="1.5" stroke-dasharray="6,4"/>
+      <text x="308" y="340" class="sans" font-size="12" font-weight="700" fill="#d9531e">启动期取消与孤儿进程清理通道 (stop_if_cancelled)</text>
+
+      <!-- Connectors (drawn BEFORE boxes) -->
+      <!-- 1. Entry -> StartupHandoff -->
+      <line x1="232" y1="184" x2="292" y2="184" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+      <rect x="240" y="156" width="56" height="20" rx="4" fill="#ffffff"/>
+      <text x="268" y="170" class="sans" font-size="11" font-weight="600" fill="#0f172a" text-anchor="middle">拉起进程</text>
+
+      <!-- 2. StartupHandoff -> UnifiedExecProcess (Managed) -->
+      <line x1="440" y1="184" x2="500" y2="184" stroke="#0284c7" stroke-width="2" marker-end="url(#arrow-link)"/>
+      <rect x="442" y="156" width="56" height="20" rx="4" fill="#ffffff"/>
+      <text x="470" y="170" class="mono" font-size="11" font-weight="600" fill="#0284c7" text-anchor="middle">Managed</text>
+
+      <!-- 3. UnifiedExecProcess -> Local PTY (top fan) -->
+      <path d="M 632 164 L 644 164 Q 652 164 652 156 L 652 156 Q 652 148 660 148 L 668 148" fill="none" stroke="#0f172a" stroke-width="1.6" marker-end="url(#arrow-ink)"/>
+
+      <!-- 4. UnifiedExecProcess -> ExecServer (bottom fan) -->
+      <path d="M 632 204 L 644 204 Q 652 204 652 212 L 652 220 Q 652 228 660 228 L 668 228" fill="none" stroke="#0284c7" stroke-width="1.6" marker-end="url(#arrow-link)"/>
+
+      <!-- 5. StartupHandoff -> Abandoned (down) -->
+      <line x1="368" y1="244" x2="368" y2="352" stroke="#d9531e" stroke-width="2" marker-end="url(#arrow-accent)"/>
+      <rect x="376" y="272" width="112" height="20" rx="4" fill="#ffffff"/>
+      <text x="432" y="286" class="mono" font-size="11" font-weight="600" fill="#d9531e" text-anchor="middle">abandon_start()</text>
+
+      <!-- 6. Abandoned -> Cleanup Actions -->
+      <line x1="464" y1="392" x2="516" y2="392" stroke="#d9531e" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+      <rect x="466" y="364" width="50" height="20" rx="4" fill="#fdf2ed"/>
+      <text x="491" y="378" class="sans" font-size="11" font-weight="600" fill="#d9531e" text-anchor="middle">同步终止</text>
+
+      <!-- 7. Cleanup -> Zero Orphan -->
+      <line x1="744" y1="392" x2="780" y2="392" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow-muted)"/>
+
+      <!-- Node 1: exec_command_inner -->
+      <rect x="44" y="132" width="188" height="104" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+      <text x="138" y="158" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">exec_command_inner</text>
+      <text x="138" y="180" class="sans" font-size="12" fill="#334155" text-anchor="middle">注入 UNIFIED_EXEC_ENV</text>
+      <text x="138" y="200" class="mono" font-size="11" fill="#64748b" text-anchor="middle">NO_COLOR=1  TERM=dumb</text>
+      <text x="138" y="218" class="mono" font-size="11" fill="#64748b" text-anchor="middle">PAGER=cat   CODEX_CI=1</text>
+
+      <!-- Node 2: StartupHandoff (Focal) -->
+      <rect x="296" y="128" width="144" height="116" rx="8" fill="#ffffff"/>
+      <rect x="296" y="128" width="144" height="116" rx="8" fill="#fdf2ed" stroke="#d9531e" stroke-width="2"/>
+      <text x="368" y="156" class="mono" font-size="13" font-weight="700" fill="#111111" text-anchor="middle">StartupHandoff</text>
+      <text x="368" y="178" class="mono" font-size="11" fill="#334155" text-anchor="middle">OnceLock&lt;Handoff&gt;</text>
+      <text x="368" y="200" class="sans" font-size="12" fill="#111111" text-anchor="middle">mark_managed() 抢占</text>
+      <text x="368" y="220" class="sans" font-size="12" fill="#d9531e" text-anchor="middle">未移交即取消则销毁</text>
+
+      <!-- Node 3: UnifiedExecProcess -->
+      <rect x="504" y="128" width="128" height="116" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.6"/>
+      <text x="568" y="156" class="sans" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">统一进程句柄</text>
+      <text x="568" y="176" class="mono" font-size="11" fill="#0284c7" text-anchor="middle">interaction_lock</text>
+      <text x="568" y="196" class="mono" font-size="11" fill="#334155" text-anchor="middle">watch::Sender</text>
+      <text x="568" y="216" class="mono" font-size="11" fill="#334155" text-anchor="middle">broadcast::Sender</text>
+
+      <!-- Node 4: Local PTY -->
+      <rect x="672" y="124" width="232" height="68" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+      <text x="788" y="148" class="mono" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">ProcessHandle::Local</text>
+      <text x="788" y="170" class="sans" font-size="12" fill="#334155" text-anchor="middle">本地 PTY (ExecCommandSession)</text>
+
+      <!-- Node 5: ExecServer -->
+      <rect x="672" y="204" width="232" height="68" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+      <text x="788" y="228" class="mono" font-size="13" font-weight="700" fill="#0284c7" text-anchor="middle">ProcessHandle::ExecServer</text>
+      <text x="788" y="250" class="sans" font-size="12" fill="#334155" text-anchor="middle">远端受控进程 (Arc&lt;dyn ExecProcess&gt;)</text>
+
+      <!-- Node 6: Abandoned State -->
+      <rect x="304" y="356" width="160" height="68" rx="8" fill="#ffffff" stroke="#d9531e" stroke-width="1.8"/>
+      <text x="384" y="382" class="mono" font-size="13" font-weight="700" fill="#d9531e" text-anchor="middle">Abandoned</text>
+      <text x="384" y="404" class="sans" font-size="12" fill="#334155" text-anchor="middle">Caller Drop / 超时取消</text>
+
+      <!-- Node 7: Cleanup Actions -->
+      <rect x="520" y="356" width="224" height="68" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+      <text x="632" y="380" class="sans" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">双端清理与任务中止</text>
+      <text x="632" y="402" class="mono" font-size="11" fill="#334155" text-anchor="middle">kill PTY / cancel token + abort</text>
+
+      <!-- Node 8: Zero Orphan -->
+      <rect x="784" y="356" width="132" height="68" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+      <text x="850" y="382" class="sans" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">零孤儿进程残留</text>
+      <text x="850" y="404" class="mono" font-size="11" fill="#64748b" text-anchor="middle">MAX = 64 受控配额</text>
+
+      <!-- Legend strip at bottom -->
+      <line x1="28" y1="464" x2="932" y2="464" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="32" y="492" class="mono" font-size="11" font-weight="600" fill="#64748b">LEGEND</text>
+
+      <rect x="112" y="480" width="16" height="16" rx="4" fill="#fdf2ed" stroke="#d9531e" stroke-width="1.8"/>
+      <text x="136" y="492" class="sans" font-size="12" fill="#334155">原子防呆门禁 / 取消清理路径</text>
+
+      <line x1="348" y1="488" x2="380" y2="488" stroke="#0284c7" stroke-width="2" marker-end="url(#arrow-link)"/>
+      <text x="392" y="492" class="sans" font-size="12" fill="#334155">成功移交托管 (Managed)</text>
+
+      <line x1="584" y1="488" x2="616" y2="488" stroke="#0f172a" stroke-width="1.8" marker-end="url(#arrow-ink)"/>
+      <text x="628" y="492" class="sans" font-size="12" fill="#334155">本地 PTY 同步控制流</text>
+    </svg>

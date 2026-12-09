@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="coalesce-owner-title coalesce-owner-desc" id="coalesce-owner-root">
+  <title id="coalesce-owner-title">单执行请求合并、主机串行门禁与 Owner 失效闭环</title>
+  <desc id="coalesce-owner-desc">展示同一次执行内并发出站请求如何通过 PendingHostApprovalKey 与 PendingHostApproval 归并等待，跨执行的人工弹窗如何经 manual_prompts Semaphore 按 HostApprovalKey 串行化，以及 PendingHostApprovalOwner 在 Drop 时如何 Fail-Closed 拒绝当前等待者而不误伤同主机新请求。</desc>
+  <defs>
+    <style>
+      #coalesce-owner-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #coalesce-owner-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="co-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+    </marker>
+    <marker id="co-arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="co-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d9531e"/>
+    </marker>
+    <marker id="co-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+
+  <!-- 画布底板 -->
+  <rect x="0" y="0" width="960" height="520" fill="#ffffff"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">单执行请求合并、主机串行门禁与 Owner 失效闭环</text>
+
+  <!-- 区域容器 -->
+  <rect x="24" y="64" width="280" height="368" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="36" y="72" width="196" height="20" rx="4" fill="#ffffff"/>
+  <text x="134" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">1. 单执行并发归并 (Coalesce)</text>
+
+  <rect x="336" y="64" width="284" height="368" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="348" y="72" width="212" height="20" rx="4" fill="#ffffff"/>
+  <text x="454" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">2. 主机串行门禁与所有权 (Guard)</text>
+
+  <rect x="652" y="64" width="284" height="368" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="664" y="72" width="184" height="20" rx="4" fill="#ffffff"/>
+  <text x="756" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="#334155" class="sans">3. 裁决广播与代际隔离</text>
+
+  <!-- ==================== 连线层 ==================== -->
+  <!-- 1. Node 1 -> Node 2 (垂直向下) -->
+  <path d="M 164 224 L 164 272" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#co-arrow-link)"/>
+  <rect x="172" y="240" width="108" height="18" rx="4" fill="#ffffff"/>
+  <text x="226" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">同 Key 合并等待</text>
+
+  <!-- 2. Node 2 -> Node 3 (水平向右跨区，仅 Leader) -->
+  <path d="M 288 340 L 352 340 Q 360 340 360 332 L 360 172 Q 360 164 368 164 L 380 164" fill="none" stroke="#0f172a" stroke-width="1.5" marker-end="url(#co-arrow-ink)"/>
+  <rect x="260" y="240" width="92" height="18" rx="4" fill="#ffffff"/>
+  <text x="306" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a" class="sans">Leader 抢锁</text>
+
+  <!-- 3. Node 3 -> Node 4 (垂直向下，获取 Semaphore permit) -->
+  <path d="M 494 224 L 494 272" fill="none" stroke="#d9531e" stroke-width="2" marker-end="url(#co-arrow-accent)"/>
+  <rect x="502" y="240" width="96" height="18" rx="4" fill="#ffffff"/>
+  <text x="550" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#d9531e" class="sans">acquire_owned</text>
+
+  <!-- 4. Node 4 -> Node 5 (水平向右跨区，正常裁决) -->
+  <path d="M 604 316 L 628 316 Q 636 316 636 308 L 636 172 Q 636 164 644 164 L 664 164" fill="none" stroke="#0284c7" stroke-width="2" marker-end="url(#co-arrow-link)"/>
+  <rect x="644" y="240" width="76" height="18" rx="4" fill="#ffffff"/>
+  <text x="682" y="253" text-anchor="middle" font-size="11" font-weight="600" fill="#0284c7" class="sans">写入并唤醒</text>
+
+  <!-- 5. Node 4 -> Node 6 (Drop Fail-Closed，红色虚线) -->
+  <path d="M 604 356 L 664 356" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#co-arrow-red)"/>
+  <rect x="608" y="372" width="60" height="18" rx="4" fill="#ffffff"/>
+  <text x="638" y="385" text-anchor="middle" font-size="11" font-weight="600" fill="#dc2626" class="mono">Drop</text>
+
+  <!-- ==================== 节点层 ==================== -->
+  <!-- Node 1: Concurrent Proxy Requests -->
+  <rect x="40" y="108" width="248" height="116" rx="8" fill="#ffffff"/>
+  <rect x="40" y="108" width="248" height="116" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="164" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">并发出站请求组</text>
+  <text x="164" y="160" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">PendingHostApprovalKey</text>
+  <text x="164" y="180" text-anchor="middle" font-size="11" fill="#334155" class="mono">host + turn_id + execution_id</text>
+  <text x="164" y="204" text-anchor="middle" font-size="12" fill="#334155" class="sans">host 小写归一化 + protocol + port</text>
+
+  <!-- Node 2: PendingHostApproval -->
+  <rect x="40" y="276" width="248" height="128" rx="8" fill="#ffffff"/>
+  <rect x="40" y="276" width="248" height="128" rx="8" fill="#f8fafc" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="164" y="304" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">PendingHostApproval</text>
+  <text x="164" y="328" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">decision: SyncOnceLock</text>
+  <text x="164" y="348" text-anchor="middle" font-size="11" fill="#334155" class="mono">notify: tokio::sync::Notify</text>
+  <text x="164" y="376" text-anchor="middle" font-size="12" fill="#334155" class="sans">单执行只弹 1 次，其余协程 await</text>
+
+  <!-- Node 3: manual_prompts Semaphore -->
+  <rect x="384" y="108" width="220" height="116" rx="8" fill="#ffffff"/>
+  <rect x="384" y="108" width="220" height="116" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="494" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="mono">manual_prompts</text>
+  <text x="494" y="160" text-anchor="middle" font-size="11" fill="#334155" class="mono">HashMap&lt;HostApprovalKey,</text>
+  <text x="494" y="178" text-anchor="middle" font-size="11" fill="#334155" class="mono">Arc&lt;Semaphore(1)&gt;&gt;</text>
+  <text x="494" y="204" text-anchor="middle" font-size="12" fill="#334155" class="sans">按主机维度串行化人工弹窗</text>
+
+  <!-- Node 4 (Coral Focal): PendingHostApprovalOwner -->
+  <rect x="384" y="276" width="220" height="128" rx="8" fill="#ffffff"/>
+  <rect x="384" y="276" width="220" height="128" rx="8" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="494" y="304" text-anchor="middle" font-size="14" font-weight="700" fill="#d9531e" class="mono">PendingHostApprovalOwner</text>
+  <text x="494" y="328" text-anchor="middle" font-size="11" fill="#334155" class="mono">decision_on_drop = Deny</text>
+  <text x="494" y="352" text-anchor="middle" font-size="12" fill="#334155" class="sans">仅持有此结构体的协程拥有写权</text>
+  <text x="494" y="376" text-anchor="middle" font-size="11" fill="#64748b" class="mono">SyncMutex 保护 Map 增删</text>
+
+  <!-- Node 5: Normal Decision -->
+  <rect x="668" y="108" width="252" height="116" rx="8" fill="#ffffff"/>
+  <rect x="668" y="108" width="252" height="116" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="794" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">正常裁决并广播结果</text>
+  <text x="794" y="160" text-anchor="middle" font-size="11" fill="#0284c7" class="mono">AllowOnce / AllowForSession / Deny</text>
+  <text x="794" y="182" text-anchor="middle" font-size="11" fill="#334155" class="mono">notify_waiters() 唤醒同批请求</text>
+  <text x="794" y="204" text-anchor="middle" font-size="12" fill="#334155" class="sans">会话策略提交受 tokio::Mutex 保护</text>
+
+  <!-- Node 6: Owner Drop Fail-Closed -->
+  <rect x="668" y="276" width="252" height="128" rx="8" fill="#ffffff"/>
+  <rect x="668" y="276" width="252" height="128" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="794" y="304" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626" class="sans">Fail-Closed 与代际保护</text>
+  <text x="794" y="328" text-anchor="middle" font-size="11" fill="#dc2626" class="mono">NetworkDecision::deny("not_allowed")</text>
+  <text x="794" y="352" text-anchor="middle" font-size="12" fill="#334155" class="sans">仅使当前关联等待者失败退出</text>
+  <text x="794" y="376" text-anchor="middle" font-size="11" fill="#64748b" class="sans">按指针相等校验，不误删同主机新请求</text>
+
+  <!-- 底部图例 -->
+  <line x1="24" y1="456" x2="936" y2="456" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="24" y="484" font-size="11" font-weight="600" fill="#64748b" class="mono">LEGEND</text>
+  <line x1="96" y1="480" x2="132" y2="480" stroke="#0284c7" stroke-width="2" marker-end="url(#co-arrow-link)"/>
+  <text x="142" y="484" font-size="12" fill="#334155" class="sans">合并与正常广播路径</text>
+  <line x1="284" y1="480" x2="320" y2="480" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#co-arrow-red)"/>
+  <text x="330" y="484" font-size="12" fill="#334155" class="sans">Owner 异常 Drop 拒绝路径</text>
+  <rect x="516" y="472" width="16" height="16" rx="3" fill="#fff7ed" stroke="#d9531e" stroke-width="2"/>
+  <text x="540" y="484" font-size="12" fill="#334155" class="sans">唯一裁决所有权守卫</text>
+  <rect x="692" y="472" width="16" height="16" rx="3" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="716" y="484" font-size="12" fill="#334155" class="sans">代际隔离：不跨代误删</text>
+</svg>

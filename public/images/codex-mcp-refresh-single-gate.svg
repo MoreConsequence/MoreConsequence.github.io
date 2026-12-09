@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" role="img" aria-labelledby="codex-mcp-refresh-single-gate-title codex-mcp-refresh-single-gate-desc" id="codex-mcp-refresh-single-gate-root">
+        <title id="codex-mcp-refresh-single-gate-title">刷新原因合并、失效窗口与单闸发布</title>
+        <desc id="codex-mcp-refresh-single-gate-desc">展示 Codex 的 MCP 失效链路：request_mcp_runtime_refresh 先调用 invalidate_resource_caches 失效资源缓存，再经 request_mcp_runtime_reprojection 置 dirty 并调度预热，原因进入 Mutex&lt;BTreeSet&lt;McpRefreshReason&gt;&gt; 待处理集合；工作循环用 claim（空集返回 None）或 claim_forced 取走原因并获得 McpRefreshInvalidationGuard，随后所有 runtime 更新经同一 Semaphore 单闸发布到 codex_mcp::McpRuntime。</desc>
+        <defs>
+          <style>
+            #codex-mcp-refresh-single-gate-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+            #codex-mcp-refresh-single-gate-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+          </style>
+          <marker id="refresh-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+          </marker>
+        </defs>
+
+        <rect x="0" y="0" width="960" height="660" fill="#ffffff"/>
+        <text x="480" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a" class="sans">刷新原因合并、失效窗口与单闸发布</text>
+
+        <!-- 连接线先于节点绘制：触发路径在上游，claim 与单闸发布在下游 -->
+        <path d="M 264 166 H 296" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#refresh-arrow-ink)"/>
+        <path d="M 600 166 H 632" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#refresh-arrow-ink)"/>
+        <path d="M 784 236 V 262 Q 784 270 776 270 H 156 Q 148 270 148 278 V 300" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#refresh-arrow-ink)"/>
+        <rect x="380" y="248" width="176" height="16" rx="2" fill="#ffffff"/>
+        <text x="468" y="260" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" class="sans">触发路径先于 claim 取走</text>
+        <path d="M 272 370 H 296" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#refresh-arrow-ink)"/>
+        <path d="M 544 370 H 568" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#refresh-arrow-ink)"/>
+        <path d="M 744 370 H 768" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#refresh-arrow-ink)"/>
+        <path d="M 148 440 V 480" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#refresh-arrow-ink)"/>
+
+        <!-- 上游：刷新触发、先失效再重投影、pending 原因集合 -->
+        <rect x="24" y="96" width="240" height="140" rx="8" fill="#ffffff"/>
+        <rect x="24" y="96" width="240" height="140" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="144" y="122" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">① 刷新触发</text>
+        <text x="144" y="148" text-anchor="middle" font-size="11" fill="#334155" class="mono">request_mcp_runtime_refresh</text>
+        <text x="144" y="170" text-anchor="middle" font-size="11" fill="#334155" class="mono">reason: McpRefreshReason</text>
+        <text x="144" y="196" text-anchor="middle" font-size="12" fill="#64748b" class="sans">插件或认证变更发起刷新</text>
+        <text x="144" y="218" text-anchor="middle" font-size="12" fill="#64748b" class="sans">不重建连接</text>
+
+        <rect x="296" y="96" width="304" height="140" rx="8" fill="#ffffff"/>
+        <rect x="296" y="96" width="304" height="140" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="448" y="122" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">② 先失效缓存，再重投影</text>
+        <text x="448" y="148" text-anchor="middle" font-size="11" fill="#334155" class="mono">invalidate_resource_caches()</text>
+        <text x="448" y="170" text-anchor="middle" font-size="11" fill="#334155" class="mono">request_mcp_runtime_reprojection(reason)</text>
+        <text x="448" y="196" text-anchor="middle" font-size="12" fill="#64748b" class="sans">连接可复用，技能资源必须失效</text>
+        <text x="448" y="218" text-anchor="middle" font-size="12" fill="#64748b" class="sans">置 dirty 并调度预热</text>
+
+        <rect x="632" y="96" width="304" height="140" rx="8" fill="#f8fafc"/>
+        <rect x="632" y="96" width="304" height="140" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+        <text x="784" y="122" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">③ pending 原因集合</text>
+        <text x="784" y="148" text-anchor="middle" font-size="11" fill="#334155" class="mono">Mutex&lt;BTreeSet&lt;</text>
+        <text x="784" y="170" text-anchor="middle" font-size="11" fill="#334155" class="mono">McpRefreshReason&gt;&gt;</text>
+        <text x="784" y="196" text-anchor="middle" font-size="12" fill="#64748b" class="sans">有序去重，保留全部诊断原因</text>
+        <text x="784" y="218" text-anchor="middle" font-size="12" fill="#64748b" class="sans">claim 取走后集合清空</text>
+
+        <!-- 下游：claim 取走、失效窗口守卫、单闸发布与 runtime -->
+        <rect x="24" y="300" width="248" height="140" rx="8" fill="#ffffff"/>
+        <rect x="24" y="300" width="248" height="140" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="148" y="326" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">④ 合并取走待处理原因</text>
+        <text x="148" y="352" text-anchor="middle" font-size="11" fill="#334155" class="mono">claim(thread_id)</text>
+        <text x="148" y="374" text-anchor="middle" font-size="11" fill="#334155" class="mono">claim_forced(thread_id, reason)</text>
+        <text x="148" y="400" text-anchor="middle" font-size="12" fill="#64748b" class="sans">mem::take 一次取走全部</text>
+        <text x="148" y="422" text-anchor="middle" font-size="12" fill="#64748b" class="sans">空集返回 None</text>
+
+        <rect x="296" y="300" width="248" height="140" rx="8" fill="rgba(217,83,30,0.08)"/>
+        <rect x="296" y="300" width="248" height="140" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+        <text x="420" y="326" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">⑤ 失效窗口守卫</text>
+        <text x="420" y="352" text-anchor="middle" font-size="11" fill="#334155" class="mono">McpRefreshInvalidationGuard&lt;'_&gt;</text>
+        <text x="420" y="380" text-anchor="middle" font-size="12" fill="#64748b" class="sans">非空才返回守卫</text>
+        <text x="420" y="402" text-anchor="middle" font-size="12" fill="#64748b" class="sans">作用域约束失效窗口</text>
+        <text x="420" y="424" text-anchor="middle" font-size="12" fill="#64748b" class="sans">forced 路径恒返回</text>
+
+        <rect x="568" y="300" width="176" height="140" rx="8" fill="rgba(217,83,30,0.08)"/>
+        <rect x="568" y="300" width="176" height="140" rx="8" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+        <text x="656" y="326" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">⑥ 单闸发布</text>
+        <text x="656" y="352" text-anchor="middle" font-size="11" fill="#334155" class="mono">Semaphore</text>
+        <text x="656" y="382" text-anchor="middle" font-size="12" fill="#64748b" class="sans">并发失效请求</text>
+        <text x="656" y="404" text-anchor="middle" font-size="12" fill="#64748b" class="sans">收敛到同一闸门</text>
+        <text x="656" y="426" text-anchor="middle" font-size="12" fill="#64748b" class="sans">不缩短失效本身</text>
+
+        <rect x="768" y="300" width="164" height="140" rx="8" fill="#ffffff"/>
+        <rect x="768" y="300" width="164" height="140" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="850" y="326" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">⑦ 发布新视图</text>
+        <text x="850" y="352" text-anchor="middle" font-size="11" fill="#334155" class="mono">codex_mcp::McpRuntime</text>
+        <text x="850" y="382" text-anchor="middle" font-size="12" fill="#64748b" class="sans">runtime 更新在此提交</text>
+        <text x="850" y="404" text-anchor="middle" font-size="12" fill="#64748b" class="sans">调用方看到新资源</text>
+
+        <!-- 空集短路分支 -->
+        <rect x="24" y="480" width="248" height="90" rx="8" fill="#ffffff"/>
+        <rect x="24" y="480" width="248" height="90" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4"/>
+        <text x="148" y="508" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a" class="sans">None · 不发布</text>
+        <text x="148" y="532" text-anchor="middle" font-size="12" fill="#64748b" class="sans">pending 为空时不触发失效</text>
+        <text x="148" y="554" text-anchor="middle" font-size="12" fill="#64748b" class="sans">没有新增原因就结束</text>
+
+        <!-- 图例 -->
+        <line x1="24" y1="620" x2="936" y2="620" stroke="#cbd5e1" stroke-width="1.2"/>
+        <text x="24" y="646" font-size="11" font-weight="700" fill="#334155" class="mono" letter-spacing="0.12em">LEGEND</text>
+        <rect x="110" y="632" width="16" height="16" rx="4" fill="rgba(217,83,30,0.08)" stroke="#d9531e" stroke-width="2"/>
+        <text x="134" y="646" font-size="12" fill="#334155" class="sans">受守卫的失效 / 发布边界</text>
+        <rect x="380" y="632" width="16" height="16" rx="4" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+        <text x="404" y="646" font-size="12" fill="#334155" class="sans">共享状态</text>
+        <rect x="530" y="632" width="16" height="16" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+        <text x="554" y="646" font-size="12" fill="#334155" class="sans">执行步骤</text>
+        <rect x="680" y="632" width="16" height="16" rx="4" fill="#ffffff" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <text x="704" y="646" font-size="12" fill="#334155" class="sans">空集短路</text>
+      </svg>

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 272" width="960" height="272" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">Git Worktree 隔离生命周期：防踩踏、资产继承与安全卸载</title>
+  <desc id="fig3-desc">四步展示多路 Agent 控制面的 Worktree 安全生命周期：1. T3 Code 共享工作区门禁 assertCheckoutIdle 拦截活跃线程切分支；2. T3 Code 稳定路径创建 createWorktree 与 WorktreeSetupTracker 协同脚本；3. Orca 通过 .worktreeinclude（拒通配符并经 checkIgnoredPaths 校验）或 sharedDirectories 继承 gitignored 资产；4. T3 Code worktreeRemoval.ts 先用 Node rm 卸载 NTFS junction，最后再清理 Git 元数据防止孤儿目录与穿透删除。</desc>
+  <defs>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="270" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="480" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A" class="sans">Worktree 隔离生命周期：防踩踏、资产继承与安全卸载</text>
+
+  <rect x="24" y="52" width="912" height="198" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="36" y="62" width="176" height="24" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="124" y="79" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E" class="sans">生命周期四道安全门禁</text>
+
+  <!-- W1: 共享守卫 (T3 Code) -->
+  <rect x="40" y="98" width="184" height="136" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <rect x="92" y="106" width="80" height="18" rx="4" fill="#FFFFFF" stroke="#B45309" stroke-width="1"/>
+  <text x="132" y="119" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="mono">T3 Code</text>
+  <text x="132" y="144" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">1. 共享工作区门禁</text>
+  <text x="132" y="166" text-anchor="middle" font-size="12" fill="#475569" class="mono">assertCheckoutIdle</text>
+  <text x="132" y="190" text-anchor="middle" font-size="11" fill="#475569" class="sans">活跃线程存在运行中 Turn</text>
+  <text x="132" y="210" text-anchor="middle" font-size="11" fill="#B45309" class="sans">拒绝切分支，强制走 Worktree</text>
+
+  <!-- W2: 创建与 Hook (T3 Code) -->
+  <rect x="268" y="98" width="194" height="136" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <rect x="325" y="106" width="80" height="18" rx="4" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1"/>
+  <text x="365" y="119" text-anchor="middle" font-size="11" font-weight="600" fill="#1D4ED8" class="mono">T3 Code</text>
+  <text x="365" y="144" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">2. 稳定路径创建</text>
+  <text x="365" y="166" text-anchor="middle" font-size="12" fill="#475569" class="mono">createWorktree</text>
+  <text x="365" y="190" text-anchor="middle" font-size="11" fill="#475569" class="sans">gitCommonDir + branch 哈希</text>
+  <text x="365" y="210" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">WorktreeSetupTracker</text>
+
+  <!-- W3: 忽略资产继承 (Orca) -->
+  <rect x="506" y="98" width="194" height="136" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <rect x="571" y="106" width="64" height="18" rx="4" fill="#FFFFFF" stroke="#0F766E" stroke-width="1"/>
+  <text x="603" y="119" text-anchor="middle" font-size="11" font-weight="600" fill="#0F766E" class="mono">Orca</text>
+  <text x="603" y="144" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">3. 忽略资产继承</text>
+  <text x="603" y="166" text-anchor="middle" font-size="12" fill="#475569" class="mono">.worktreeinclude</text>
+  <text x="603" y="190" text-anchor="middle" font-size="11" fill="#475569" class="sans">拒通配符 + checkIgnoredPaths</text>
+  <text x="603" y="210" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">或 sharedDirectories 共享</text>
+
+  <!-- W4: 绕开 git worktree remove 清理 (T3 Code) -->
+  <rect x="744" y="98" width="176" height="136" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <rect x="792" y="106" width="80" height="18" rx="4" fill="#FFFFFF" stroke="#B45309" stroke-width="1"/>
+  <text x="832" y="119" text-anchor="middle" font-size="11" font-weight="600" fill="#B45309" class="mono">T3 Code</text>
+  <text x="832" y="144" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">4. 销毁与反孤儿化</text>
+  <text x="832" y="166" text-anchor="middle" font-size="12" fill="#475569" class="mono">worktreeRemoval.ts</text>
+  <text x="832" y="190" text-anchor="middle" font-size="11" fill="#475569" class="sans">先 Node rm 卸 NTFS junction</text>
+  <text x="832" y="210" text-anchor="middle" font-size="11" fill="#B45309" class="sans">最后再清理 Git 元数据</text>
+
+  <!-- W 连线 -->
+  <path d="M 224 166 L 268 166" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-primary)"/>
+  <path d="M 462 166 L 506 166" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <path d="M 700 166 L 744 166" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-alert)"/>
+</svg>

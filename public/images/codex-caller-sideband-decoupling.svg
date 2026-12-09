@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 720" role="img" aria-labelledby="codex-caller-sideband-decoupling-title codex-caller-sideband-decoupling-desc">
+  <title id="codex-caller-sideband-decoupling-title">caller sideband 的读写解耦</title>
+  <desc id="codex-caller-sideband-decoupling-desc">上下双通道图展示 read future 与 write future 独立推进，出站背压停在 transport 发送侧，不阻塞 events.next_event 与 transcript 阶段推进，detach 则停止写入、排空已接收入站事件并冲刷 transcript。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+      .ink { fill: #0F172A; }
+      .muted { fill: #334155; }
+      .soft { fill: #475569; }
+    </style>
+    <marker id="cs-arrow" markerWidth="10" markerHeight="8" refX="10" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#0F172A"/>
+    </marker>
+    <marker id="cs-arrow-muted" markerWidth="10" markerHeight="8" refX="10" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#334155"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1158" height="718" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text class="sans ink" x="40" y="52" font-size="22" font-weight="700">caller sideband 的读写解耦</text>
+  <text class="sans muted" x="40" y="80" font-size="13">入站事件不被出站背压阻塞，detach 负责收尾</text>
+
+  <!-- middle decoupling callout -->
+  <rect x="300" y="286" width="4" height="56" rx="2" fill="#334155"/>
+  <text class="sans muted" x="316" y="302" font-size="13">read future 与 write future 各自推进</text>
+  <text class="sans muted" x="316" y="326" font-size="13">出站背压只挂起 send，不阻塞 events.next_event()</text>
+
+  <!-- top lane connectors -->
+  <line x1="240" y1="180" x2="300" y2="180" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#cs-arrow)"/>
+  <line x1="520" y1="180" x2="580" y2="180" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#cs-arrow)"/>
+  <line x1="820" y1="180" x2="880" y2="180" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#cs-arrow)"/>
+
+  <!-- bottom lane connectors -->
+  <line x1="240" y1="464" x2="300" y2="464" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#cs-arrow)"/>
+  <line x1="520" y1="464" x2="580" y2="464" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#cs-arrow)"/>
+
+  <!-- detach effects -->
+  <path d="M 400,560 V 528" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#cs-arrow-muted)"/>
+  <rect x="406" y="536" width="64" height="16" rx="2" fill="#F8FAFC"/>
+  <text class="sans muted" x="408" y="548" font-size="12">停止写入</text>
+
+  <path d="M 1120,612 H 1132 Q 1140,612 1140,604 V 188 Q 1140,180 1132,180 H 1120" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#cs-arrow-muted)"/>
+  <rect x="1020" y="294" width="112" height="16" rx="2" fill="#F8FAFC"/>
+  <text class="sans muted" x="1022" y="306" font-size="12">flush 前先排空入站</text>
+
+  <!-- T1 -->
+  <rect x="40" y="128" width="200" height="104" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text class="sans ink" x="140" y="170" font-size="14" font-weight="700" text-anchor="middle">sideband 入站</text>
+  <text class="mono muted" x="140" y="194" font-size="12" text-anchor="middle">WebRTC 事件源</text>
+
+  <!-- T2 -->
+  <rect x="300" y="128" width="220" height="104" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text class="sans ink" x="410" y="170" font-size="14" font-weight="700" text-anchor="middle">read future</text>
+  <text class="mono muted" x="410" y="194" font-size="12" text-anchor="middle">events.next_event().await</text>
+
+  <!-- T3 -->
+  <rect x="580" y="128" width="240" height="104" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text class="sans ink" x="700" y="166" font-size="14" font-weight="700" text-anchor="middle">入站事件处理</text>
+  <text class="mono muted" x="700" y="190" font-size="12" text-anchor="middle">handle_realtime_</text>
+  <text class="mono muted" x="700" y="208" font-size="12" text-anchor="middle">server_event</text>
+
+  <!-- T4 -->
+  <rect x="880" y="128" width="240" height="104" rx="8" fill="#F8FAFC" stroke="#334155" stroke-width="1.5"/>
+  <text class="sans ink" x="1000" y="162" font-size="14" font-weight="700" text-anchor="middle">transcript 阶段推进</text>
+  <text class="mono muted" x="1000" y="186" font-size="12" text-anchor="middle">take_completed_transcript</text>
+  <text class="mono muted" x="1000" y="208" font-size="12" text-anchor="middle">ExistingCall 仅 v1/v3</text>
+
+  <!-- B1 -->
+  <rect x="40" y="400" width="200" height="128" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text class="sans ink" x="140" y="424" font-size="14" font-weight="700" text-anchor="middle">出站输入</text>
+  <rect x="52" y="438" width="176" height="24" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="mono muted" x="140" y="455" font-size="12" text-anchor="middle">text_rx.recv()</text>
+  <rect x="52" y="466" width="176" height="24" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="mono muted" x="140" y="483" font-size="12" text-anchor="middle">handoff_output_rx</text>
+  <rect x="52" y="494" width="176" height="24" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="mono muted" x="140" y="511" font-size="12" text-anchor="middle">audio_rx.recv()</text>
+
+  <!-- B2 -->
+  <rect x="300" y="400" width="220" height="128" rx="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
+  <text class="sans ink" x="410" y="456" font-size="14" font-weight="700" text-anchor="middle">write future</text>
+  <text class="mono muted" x="410" y="480" font-size="12" text-anchor="middle">tokio::select! 三路 recv</text>
+  <text class="sans soft" x="410" y="502" font-size="12" text-anchor="middle">不 await 读侧</text>
+
+  <!-- B3 focal -->
+  <rect x="580" y="400" width="240" height="128" rx="8" fill="rgba(180,83,9,0.08)" stroke="#B45309" stroke-width="2"/>
+  <text class="sans ink" x="700" y="456" font-size="14" font-weight="700" text-anchor="middle">transport 出站</text>
+  <text class="sans muted" x="700" y="480" font-size="12" text-anchor="middle">send 受阻只挂起写侧</text>
+  <text class="sans muted" x="700" y="502" font-size="12" text-anchor="middle">队列满不反压读侧</text>
+
+  <!-- detach panel -->
+  <rect x="300" y="560" width="820" height="104" rx="8" fill="rgba(180,83,9,0.05)" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text class="sans ink" x="320" y="592" font-size="14" font-weight="700">detach 收尾路径</text>
+  <text class="sans muted" x="320" y="618" font-size="12">停止写入 · 排空已接收入站事件 · flush transcript</text>
+  <text class="sans muted" x="320" y="642" font-size="12">pending writes 永不重放</text>
+
+  <!-- legend -->
+  <line x1="40" y1="684" x2="1120" y2="684" stroke="#CBD5E1" stroke-width="1.5"/>
+  <line x1="40" y1="704" x2="80" y2="704" stroke="#0F172A" stroke-width="1.5" marker-end="url(#cs-arrow)"/>
+  <text class="sans muted" x="88" y="708" font-size="12">数据流</text>
+  <line x1="200" y1="704" x2="240" y2="704" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#cs-arrow-muted)"/>
+  <text class="sans muted" x="248" y="708" font-size="12">detach 收尾</text>
+  <rect x="380" y="696" width="16" height="16" rx="4" fill="rgba(180,83,9,0.08)" stroke="#B45309" stroke-width="2"/>
+  <text class="sans muted" x="404" y="708" font-size="12">背压与边界</text>
+</svg>

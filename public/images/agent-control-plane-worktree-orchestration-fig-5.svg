@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">结构化持久化审批门禁与 PTY Hook/OSC 7501 阻塞态仲裁时序</title>
+  <desc id="fig3-desc">对比两条路线在多路并发下感知 Agent 等待人类输入或审批阻塞态的时序机制：T3 Code 的 RuntimeRequest 状态机与 Orca 的 Hook 优先级及 2 分钟静默宽限窗。</desc>
+  <defs>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-ctrl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="558" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="480" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A" class="sans">阻塞态感知时序对比：持久化 RuntimeRequest 门禁 vs Hook/OSC 仲裁</text>
+
+  <!-- ==================== 左侧时序：结构化审批门禁 (T3 Code) ==================== -->
+  <rect x="20" y="54" width="446" height="486" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="32" y="64" width="280" height="24" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="172" y="81" text-anchor="middle" font-size="13" font-weight="700" fill="#4338CA" class="sans">路线 A：RuntimeRequest 持久化审批门禁</text>
+
+  <!-- 参与者中心 x: 96, 243, 390 -->
+  <!-- 顶部参与者框 -->
+  <rect x="36" y="100" width="120" height="40" rx="5" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="96" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">Provider 会话</text>
+
+  <rect x="175" y="100" width="136" height="40" rx="5" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="243" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">RuntimeRequestSvc</text>
+
+  <rect x="330" y="100" width="120" height="40" rx="5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="390" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">人类操作台 UI</text>
+
+  <!-- 虚线生命线 -->
+  <line x1="96" y1="140" x2="96" y2="518" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="243" y1="140" x2="243" y2="518" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="390" y1="140" x2="390" y2="518" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <!-- 激活框 (左宽12px: x=90..102, 中x=237..249, 右x=384..396) -->
+  <!-- 阶段1: 请求挂起 (y=176..268) -->
+  <rect x="90" y="176" width="12" height="292" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <rect x="237" y="176" width="12" height="92" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <rect x="384" y="232" width="12" height="128" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+  <!-- 阶段2: 审批落盘与转发 (y=360..468) -->
+  <rect x="237" y="360" width="12" height="108" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+
+  <!-- 消息 1: y=176 请求审批 -->
+  <path d="M 102 176 L 237 176" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-primary)"/>
+  <text x="170" y="168" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">requestApproval</text>
+
+  <!-- 自注释: 落盘 ProjectionStoreV2 -->
+  <rect x="148" y="190" width="190" height="24" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="243" y="206" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">落盘 ProjectionStoreV2 (pending)</text>
+
+  <!-- 消息 2: y=232 推送 UI -->
+  <path d="M 249 232 L 384 232" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arrow-ctrl)"/>
+  <text x="316" y="224" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">推送待审批卡片</text>
+
+  <!-- 消息 3: y=268 确认挂起 -->
+  <path d="M 237 268 L 102 268" fill="none" stroke="#4338CA" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-ctrl)"/>
+  <text x="170" y="260" text-anchor="middle" font-size="11" fill="#475569" class="sans">会话保持阻塞挂起</text>
+
+  <!-- 人类决策间隔说明 -->
+  <rect x="304" y="294" width="152" height="32" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="380" y="314" text-anchor="middle" font-size="11" fill="#B45309" class="sans">人类跨分钟审批等待</text>
+
+  <!-- 消息 4: y=360 用户提交决议 -->
+  <path d="M 384 360 L 249 360" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arrow-ctrl)"/>
+  <text x="316" y="352" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">dispatch(decision)</text>
+
+  <!-- 校验与 CAS 落盘 -->
+  <rect x="106" y="378" width="274" height="44" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="243" y="396" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">1. 先写 status=resolved 防重入</text>
+  <text x="243" y="412" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">2. 校验 responseCapability.type==="live"</text>
+
+  <!-- 消息 5: y=468 转发给活跃会话 -->
+  <path d="M 237 468 L 102 468" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <text x="170" y="458" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">forward(sessionId)</text>
+
+  <!-- ==================== 右侧时序：PTY Hook + OSC 7501 仲裁 (Orca) ==================== -->
+  <rect x="484" y="54" width="456" height="486" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="496" y="64" width="310" height="24" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="651" y="81" text-anchor="middle" font-size="13" font-weight="700" fill="#B45309" class="sans">路线 B：Hook 优先级与 OSC 7501 静默宽限仲裁</text>
+
+  <!-- 参与者中心 x: 560, 712, 864 -->
+  <rect x="500" y="100" width="120" height="40" rx="5" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="560" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">CLI / Subagent</text>
+
+  <rect x="652" y="100" width="120" height="40" rx="5" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="712" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">Hook 仲裁器</text>
+
+  <rect x="804" y="100" width="120" height="40" rx="5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="864" y="125" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">OSC 7501 / 终端</text>
+
+  <!-- 虚线生命线 -->
+  <line x1="560" y1="140" x2="560" y2="518" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="712" y1="140" x2="712" y2="518" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="864" y1="140" x2="864" y2="518" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <!-- 激活框 -->
+  <rect x="554" y="176" width="12" height="292" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <rect x="706" y="176" width="12" height="134" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <rect x="858" y="238" width="12" height="72" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <rect x="706" y="346" width="12" height="122" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+
+  <!-- 消息 1: y=176 Hook 上报活跃 -->
+  <path d="M 566 176 L 706 176" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#arrow-primary)"/>
+  <text x="636" y="168" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">Hook: PreToolUse</text>
+
+  <!-- 注释: 锁定 Hook 权威态 -->
+  <rect x="630" y="190" width="164" height="24" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="712" y="206" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">状态锁定为 working</text>
+
+  <!-- 消息 2: y=238 终端发出 OSC 7501 噪声 (增加 6px 呼吸间距) -->
+  <path d="M 858 238 L 718 238" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#arrow-alert)"/>
+  <text x="788" y="230" text-anchor="middle" font-size="11" fill="#B45309" class="mono">OSC 7501 (idle?)</text>
+
+  <!-- 2 分钟宽限门禁 -->
+  <rect x="624" y="248" width="224" height="36" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="736" y="263" text-anchor="middle" font-size="11" fill="#B45309" class="sans">静默 &lt; 2min 宽限期（2 * 60 * 1000ms）</text>
+  <text x="736" y="278" text-anchor="middle" font-size="11" fill="#475569" class="sans">拒绝 OSC 降级，防止长工具误判</text>
+
+  <!-- 消息 3: y=316 拒绝回执 -->
+  <path d="M 718 316 L 858 316" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrow-alert)"/>
+  <text x="788" y="308" text-anchor="middle" font-size="11" fill="#B45309" class="sans">忽略兜底信号</text>
+
+  <!-- 消息 4: y=346 子 Agent Stop 乱序 -->
+  <path d="M 566 346 L 706 346" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arrow-ctrl)"/>
+  <text x="636" y="338" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">Hook: SubagentStop</text>
+
+  <!-- 2000ms 父唤醒宽限 -->
+  <rect x="598" y="366" width="250" height="44" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="723" y="384" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">ANTIGRAVITY_PARENT_WAKE_GRACE_MS</text>
+  <text x="723" y="400" text-anchor="middle" font-size="11" fill="#475569" class="sans">= 2000ms 防子代理乱序误休眠</text>
+
+  <!-- 消息 5: y=468 最终判定 -->
+  <path d="M 706 468 L 566 468" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#arrow-pass)"/>
+  <text x="636" y="458" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">触发阻塞等待提醒</text>
+</svg>

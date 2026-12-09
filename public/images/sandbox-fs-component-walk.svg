@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 520" width="980" height="520" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">朴素单步 O_NOFOLLOW 与 Codex 逐段 openat 遍历对比</title>
+  <desc id="fig1-desc">对比仅在叶子节点使用 O_NOFOLLOW 的朴素校验为何无法拦截中间目录符号链接逃逸，以及 Codex no_follow/unix.rs 如何通过 components 规范化、根目录打开与逐段 openat(DIRECTORY | NOFOLLOW) 在内核态阻断中间符号链接。</desc>
+  <defs>
+    <marker id="arrow-danger" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+    <marker id="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="980" height="520" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="32" y="36" font-size="20" font-weight="700" fill="#0F172A" class="sans">单步 O_NOFOLLOW 逃逸路径 vs Codex 逐段 openat 目录遍历</text>
+  <text x="32" y="60" font-size="12" fill="#475569" class="sans">POSIX O_NOFOLLOW 仅约束路径末尾组件；中间目录若被替换为符号链接，必须靠逐段 openat(..., DIRECTORY | NOFOLLOW) 逐跳锁定</text>
+
+  <!-- Top Container: Naive Path (Escape) -->
+  <rect x="32" y="84" width="916" height="172" rx="8" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.5"/>
+  <text x="52" y="112" font-size="14" font-weight="700" fill="#991B1B" class="sans">反面路径：仅对完整路径传 O_NOFOLLOW（中间目录符号链接可逃逸）</text>
+
+  <!-- Top Arrows (drawn before boxes) -->
+  <line x1="252" y1="184" x2="312" y2="184" stroke="#DC2626" stroke-width="2" marker-end="url(#arrow-danger)"/>
+  <line x1="572" y1="184" x2="632" y2="184" stroke="#DC2626" stroke-width="2" marker-end="url(#arrow-danger)"/>
+
+  <!-- Top Box 1 -->
+  <rect x="52" y="136" width="200" height="96" rx="6" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="152" y="164" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">调用方传入路径</text>
+  <text x="152" y="188" text-anchor="middle" font-size="11" fill="#DC2626" class="mono">/ws/sub/target.txt</text>
+  <text x="152" y="212" text-anchor="middle" font-size="11" fill="#475569" class="sans">中间目录 sub -> /etc</text>
+
+  <!-- Top Box 2 -->
+  <rect x="316" y="136" width="256" height="96" rx="6" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="444" y="164" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">内核一次性解析整条路径</text>
+  <text x="444" y="188" text-anchor="middle" font-size="11" fill="#475569" class="mono">open(path, O_NOFOLLOW)</text>
+  <text x="444" y="212" text-anchor="middle" font-size="11" fill="#991B1B" class="sans">O_NOFOLLOW 仅校验末段 target.txt</text>
+
+  <!-- Top Box 3 -->
+  <rect x="636" y="136" width="292" height="96" rx="6" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="782" y="164" text-anchor="middle" font-size="14" font-weight="600" fill="#991B1B" class="sans">沙箱逃逸：落盘到宿主目录</text>
+  <text x="782" y="188" text-anchor="middle" font-size="11" fill="#DC2626" class="mono">/etc/target.txt</text>
+  <text x="782" y="212" text-anchor="middle" font-size="11" fill="#475569" class="sans">target.txt 本身非链接，校验被绕过</text>
+
+  <!-- Bottom Container: Codex Path -->
+  <rect x="32" y="280" width="916" height="212" rx="8" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="52" y="308" font-size="14" font-weight="700" fill="#1E1B4B" class="sans">Codex 防护路径：规范化拆段 + 逐跳 openat(..., DIRECTORY | NOFOLLOW)</text>
+
+  <!-- Bottom Arrows (drawn before boxes) -->
+  <line x1="236" y1="396" x2="268" y2="396" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrow-primary)"/>
+  <line x1="452" y1="396" x2="484" y2="396" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrow-primary)"/>
+  <line x1="728" y1="396" x2="760" y2="396" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-pass)"/>
+
+  <!-- Bottom Box 1 -->
+  <rect x="52" y="332" width="184" height="128" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="144" y="360" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">1. 路径段规范化</text>
+  <text x="144" y="384" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">components(path)</text>
+  <text x="144" y="408" text-anchor="middle" font-size="11" fill="#475569" class="sans">拒绝相对路径与 Prefix</text>
+  <text x="144" y="428" text-anchor="middle" font-size="11" fill="#475569" class="sans">拒绝 CurDir(.) / ParentDir(..)</text>
+
+  <!-- Bottom Box 2 -->
+  <rect x="272" y="332" width="180" height="128" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="362" y="360" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">2. 打开根目录锚点</text>
+  <text x="362" y="384" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">open("/") -> OwnedFd</text>
+  <text x="362" y="408" text-anchor="middle" font-size="11" fill="#475569" class="mono">O_PATH / O_SEARCH</text>
+  <text x="362" y="428" text-anchor="middle" font-size="11" fill="#475569" class="sans">DIRECTORY | CLOEXEC</text>
+
+  <!-- Bottom Box 3 -->
+  <rect x="488" y="332" width="240" height="128" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="608" y="360" text-anchor="middle" font-size="14" font-weight="600" fill="#0F172A" class="sans">3. 逐跳 open_directory</text>
+  <text x="608" y="384" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">openat(dir, seg, flags)</text>
+  <text x="608" y="408" text-anchor="middle" font-size="11" fill="#475569" class="mono">DIRECTORY | NOFOLLOW</text>
+  <text x="608" y="428" text-anchor="middle" font-size="11" fill="#B45309" class="sans">遇中间 symlink 立即 ELOOP 中止</text>
+
+  <!-- Bottom Box 4 -->
+  <rect x="764" y="332" width="164" height="128" rx="6" fill="#ECFDF5" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="846" y="360" text-anchor="middle" font-size="14" font-weight="600" fill="#065F46" class="sans">4. 交付父目录 FD</text>
+  <text x="846" y="384" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">parent(path)</text>
+  <text x="846" y="408" text-anchor="middle" font-size="11" fill="#475569" class="sans">返回无符号链接污染的</text>
+  <text x="846" y="428" text-anchor="middle" font-size="11" fill="#475569" class="sans">父目录句柄给叶子打开</text>
+</svg>

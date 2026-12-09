@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1160 660" width="1160" height="660" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="openhands-session-socket-architecture-title openhands-session-socket-architecture-desc" id="openhands-session-socket-architecture-root">
+<title id="openhands-session-socket-architecture-title">会话端点的隔离点是一条每连接写入队列</title>
+<desc id="openhands-session-socket-architecture-desc">对比旧端点 /sockets/events/{id} 与会话端点 /sockets/session/{conversation_id}：旧端点把磁盘原始记录、历史与实时流放在同一条出口，慢消费者会反向阻塞发布者；会话端点用类型化信封区分帧，并让每个连接拥有独立的 _ConnectionWriter，发布者只做同步入队。</desc>
+<defs>
+      <style>
+  .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+</style>
+<marker id="openhands-session-socket-architecture-oss-arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0F172A"/></marker>
+<marker id="openhands-session-socket-architecture-oss-arrow-soft" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/></marker>
+</defs>
+
+<rect x="1" y="1" width="1158" height="658" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="580" y="44" text-anchor="middle" font-size="22" font-weight="700" fill="#0F172A" class="sans">会话端点的隔离点是一条每连接写入队列</text>
+<text x="580" y="70" text-anchor="middle" font-size="13" fill="#64748B" class="sans">旧端点把历史、实时与慢消费者绑在同一条出口上</text>
+
+<!-- 旧端点分组 -->
+<rect x="28" y="98" width="1104" height="160" rx="10" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="44" y="124" font-size="12" fill="#64748B" class="mono">旧端点  /sockets/events/{id}</text>
+
+<!-- 会话端点分组 -->
+<rect x="28" y="278" width="1104" height="330" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="44" y="304" font-size="12" fill="#64748B" class="mono">会话端点  /sockets/session/{conversation_id}</text>
+
+<!-- 箭头先于节点绘制 -->
+<path d="M 288 192 L 330 192" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-session-socket-architecture-oss-arrow-ink)"/>
+<path d="M 590 192 L 632 192" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-session-socket-architecture-oss-arrow-ink)"/>
+<path d="M 248 390 L 292 390" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-session-socket-architecture-oss-arrow-ink)"/>
+<path d="M 512 390 H 534 Q 542 390 542 398 V 422 Q 542 430 550 430 H 566" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-session-socket-architecture-oss-arrow-ink)"/>
+<path d="M 248 526 L 292 526" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-session-socket-architecture-oss-arrow-ink)"/>
+<path d="M 512 526 H 534 Q 542 526 542 518 V 510 Q 542 502 550 502 H 566" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-session-socket-architecture-oss-arrow-ink)"/>
+<path d="M 836 470 L 880 470" fill="none" stroke="#0F172A" stroke-width="1.5" marker-end="url(#openhands-session-socket-architecture-oss-arrow-ink)"/>
+
+<!-- 旧端点节点 -->
+<rect x="48" y="146" width="240" height="92" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="168" y="176" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">磁盘事件记录</text>
+<text x="168" y="200" text-anchor="middle" font-size="11" fill="#334155" class="mono">原始记录，无信封类型</text>
+<text x="168" y="222" text-anchor="middle" font-size="12" fill="#64748B" class="sans">按行读出，不区分语义</text>
+
+<rect x="330" y="146" width="260" height="92" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="460" y="176" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">旧端点</text>
+<text x="460" y="200" text-anchor="middle" font-size="11" fill="#334155" class="mono">/sockets/events/{id}</text>
+<text x="460" y="222" text-anchor="middle" font-size="12" fill="#64748B" class="sans">历史与实时共用</text>
+
+<rect x="632" y="146" width="444" height="92" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="854" y="176" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">历史与实时混流</text>
+<text x="854" y="200" text-anchor="middle" font-size="11" fill="#334155" class="mono">raw disk records → socket</text>
+<text x="854" y="222" text-anchor="middle" font-size="12" fill="#64748B" class="sans">无信封类型；慢消费者反向阻塞发布者</text>
+
+<!-- 会话端点节点 -->
+<rect x="48" y="340" width="200" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="148" y="370" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">事件日志</text>
+<text x="148" y="394" text-anchor="middle" font-size="11" fill="#334155" class="mono">磁盘上的有序事件</text>
+<text x="148" y="416" text-anchor="middle" font-size="12" fill="#64748B" class="sans">按 seq 单调递增</text>
+
+<rect x="292" y="340" width="220" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="402" y="370" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">重放泵</text>
+<text x="402" y="394" text-anchor="middle" font-size="11" fill="#334155" class="mono">after_seq 续读</text>
+<text x="402" y="416" text-anchor="middle" font-size="11" fill="#334155" class="mono">REPLAY_PAGE_SIZE = 100</text>
+
+<rect x="48" y="476" width="200" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="148" y="506" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">实时发布</text>
+<text x="148" y="530" text-anchor="middle" font-size="11" fill="#334155" class="mono">publisher fan-out</text>
+<text x="148" y="552" text-anchor="middle" font-size="12" fill="#64748B" class="sans">逐连接调用 send()</text>
+
+<rect x="292" y="476" width="220" height="100" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="402" y="506" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">类型化信封</text>
+<text x="402" y="530" text-anchor="middle" font-size="11" fill="#334155" class="mono">DurableFrame / DeltaFrame</text>
+<text x="402" y="552" text-anchor="middle" font-size="11" fill="#334155" class="mono">SyncFrame / TransientFrame</text>
+
+<rect x="566" y="386" width="270" height="168" rx="8" fill="#b45309" stroke="#B45309" stroke-width="2" fill-opacity="0.08"/>
+<text x="701" y="418" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="mono">_ConnectionWriter</text>
+<text x="701" y="444" text-anchor="middle" font-size="11" fill="#334155" class="mono">每连接 _queue + _pending_bytes</text>
+<text x="701" y="466" text-anchor="middle" font-size="11" fill="#334155" class="mono">send() 同步准入，不 await socket</text>
+<text x="701" y="488" text-anchor="middle" font-size="11" fill="#334155" class="mono">单任务 _run() 排空</text>
+<text x="701" y="514" text-anchor="middle" font-size="12" fill="#64748B" class="sans">发布者只做同步入队</text>
+
+<rect x="880" y="406" width="228" height="128" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5"/>
+<text x="994" y="438" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">WebSocket 出口</text>
+<text x="994" y="464" text-anchor="middle" font-size="11" fill="#334155" class="mono">await websocket.send_text</text>
+<text x="994" y="488" text-anchor="middle" font-size="12" fill="#64748B" class="sans">断线后按 after_seq 续传</text>
+<text x="994" y="510" text-anchor="middle" font-size="11" fill="#334155" class="mono">Durable 帧可重放</text>
+
+<text x="580" y="590" text-anchor="middle" font-size="12.5" fill="#64748B" class="sans">历史与实时只在 _ConnectionWriter 汇合；慢连接只影响自己的队列。</text>
+</svg>

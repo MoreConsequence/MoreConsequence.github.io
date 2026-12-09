@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" role="img" aria-labelledby="fig2-title fig2-desc" id="execpolicy-wrapper-isolation-root">
+  <title id="fig2-title">Shell 包装器与未知可执行文件隔离（executable_identity.rs）</title>
+  <desc id="fig2-desc">对比系统 Shell 与未知包装器在 executable_identity.rs 中的差异化处理：未知可执行文件会插入命令序列首位并截断审批展示为 [executable]，使内层命令只能增加限制而不能向未知包装器授予信任。</desc>
+  <defs>
+      <style>#execpolicy-wrapper-isolation-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #execpolicy-wrapper-isolation-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }</style>
+    <marker id="execpolicy-wrapper-isolation-arrow-pass" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="execpolicy-wrapper-isolation-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+    <marker id="execpolicy-wrapper-isolation-arrow-ctrl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 画框底板 -->
+  <rect x="1" y="1" width="958" height="498" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="480" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0F172A" class="sans">Shell 包装器与未知可执行文件隔离（executable_identity.rs）</text>
+
+  <!-- ==================== 泳道 A: 系统 Shell ==================== -->
+  <rect x="24" y="56" width="912" height="176" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="40" y="68" width="460" height="28" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="270" y="87" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E" class="sans">路径 A：可信系统 Shell（/bin、/usr/bin、System32、configured_shell）</text>
+
+  <!-- 连线 A -->
+  <path d="M 228 156 L 288 156" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#execpolicy-wrapper-isolation-arrow-pass)"/>
+  <rect x="234" y="132" width="48" height="16" rx="2" fill="#FFFFFF"/>
+  <text x="258" y="144" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">可信解包</text>
+
+  <path d="M 496 156 L 556 156" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#execpolicy-wrapper-isolation-arrow-pass)"/>
+  <rect x="502" y="132" width="48" height="16" rx="2" fill="#FFFFFF"/>
+  <text x="526" y="144" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">子命令</text>
+
+  <path d="M 736 156 L 788 156" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#execpolicy-wrapper-isolation-arrow-pass)"/>
+
+  <!-- 节点 A -->
+  <rect x="40" y="112" width="188" height="88" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="134" y="138" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">系统 Shell 调用</text>
+  <text x="134" y="160" text-anchor="middle" font-size="11" fill="#475569" class="mono">bash -lc "cargo test"</text>
+  <text x="134" y="180" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">参数语义忠实对应子命令</text>
+
+  <rect x="288" y="112" width="208" height="88" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="392" y="138" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">剥离外层 Shell</text>
+  <text x="392" y="160" text-anchor="middle" font-size="11" fill="#1D4ED8" class="mono">parse_shell_lc_plain_commands</text>
+  <text x="392" y="180" text-anchor="middle" font-size="11" fill="#475569" class="sans">直接提取内层命令序列评估</text>
+
+  <rect x="556" y="112" width="180" height="88" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="646" y="138" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">按内层命令裁决</text>
+  <text x="646" y="160" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">Evaluation::from_matches</text>
+  <text x="646" y="180" text-anchor="middle" font-size="11" fill="#475569" class="sans">cargo test 命中 Allow 即放行</text>
+
+  <rect x="788" y="112" width="132" height="88" rx="6" fill="#F8FAFC" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="854" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" class="sans">审批命令保留</text>
+  <text x="854" y="162" text-anchor="middle" font-size="11" fill="#0F766E" class="mono">request.command</text>
+  <text x="854" y="182" text-anchor="middle" font-size="11" fill="#475569" class="sans">展示完整原命令</text>
+
+  <!-- ==================== 泳道 B: 未知包装器 ==================== -->
+  <rect x="24" y="252" width="912" height="224" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="40" y="264" width="420" height="28" rx="4" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="250" y="283" text-anchor="middle" font-size="13" font-weight="700" fill="#DC2626" class="sans">路径 B：未知包装器 / 非系统可执行文件（如 ./custom-runner）</text>
+
+  <!-- 连线 B -->
+  <path d="M 220 352 L 274 352" fill="none" stroke="#DC2626" stroke-width="1.75" marker-end="url(#execpolicy-wrapper-isolation-arrow-red)"/>
+  <rect x="223" y="328" width="48" height="16" rx="2" fill="#FFFFFF"/>
+  <text x="247" y="340" text-anchor="middle" font-size="11" fill="#DC2626" class="sans">不信任</text>
+
+  <path d="M 486 352 L 540 352" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#execpolicy-wrapper-isolation-arrow-ctrl)"/>
+  <rect x="489" y="328" width="48" height="16" rx="2" fill="#FFFFFF"/>
+  <text x="513" y="340" text-anchor="middle" font-size="11" fill="#4338CA" class="sans">双向合并</text>
+
+  <path d="M 716 352 L 752 352" fill="none" stroke="#DC2626" stroke-width="1.75" marker-end="url(#execpolicy-wrapper-isolation-arrow-red)"/>
+
+  <!-- 节点 B -->
+  <rect x="40" y="308" width="180" height="88" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="130" y="334" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">未知包装器调用</text>
+  <text x="130" y="356" text-anchor="middle" font-size="11" fill="#DC2626" class="mono">./evil-wrap -c "ls"</text>
+  <text x="130" y="376" text-anchor="middle" font-size="11" fill="#475569" class="sans">可执行体可完全忽略参数</text>
+
+  <rect x="274" y="308" width="212" height="88" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.75"/>
+  <text x="380" y="334" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">外层可执行体插队首检</text>
+  <text x="380" y="356" text-anchor="middle" font-size="11" fill="#4338CA" class="mono">commands.insert(0, [exec])</text>
+  <text x="380" y="376" text-anchor="middle" font-size="11" fill="#475569" class="sans">将 [executable] 独立送入评估</text>
+
+  <rect x="540" y="308" width="176" height="88" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="628" y="334" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">单向限制不对称格</text>
+  <text x="628" y="356" text-anchor="middle" font-size="11" fill="#DC2626" class="sans">内层 Forbidden 可阻断</text>
+  <text x="628" y="376" text-anchor="middle" font-size="11" fill="#475569" class="sans">内层 Allow 绝不放行外层</text>
+
+  <rect x="752" y="308" width="168" height="88" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.75"/>
+  <text x="836" y="334" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A" class="sans">审批命令截断</text>
+  <text x="836" y="356" text-anchor="middle" font-size="11" fill="#DC2626" class="mono">shell_approval_command</text>
+  <text x="836" y="376" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">→ [executable]</text>
+
+  <!-- 底部安全不变量横幅 -->
+  <rect x="40" y="416" width="880" height="42" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="480" y="442" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">安全不变量：未知可执行文件可无视 -c "ls" 参数而在内部执行任意负载，截断为 [executable] 可防止审批界面与前缀建议被伪造参数欺骗。</text>
+</svg>

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 370" role="img" aria-labelledby="fig4-title fig4-desc">
+  <title id="fig4-title">耐久事件日志与易失上下文窗口切片投影</title>
+  <desc id="fig4-desc">展示耐久 append-only 事件日志作为全量外部真相源，如何通过 HeadMarker / ResetEntry 与 tail EntryId 切片投影为模型可见的易失上下文窗口。</desc>
+  <defs>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- 1. 不透明画框底板 -->
+  <rect x="1" y="1" width="1118" height="368" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 主标题 -->
+  <text x="560" y="38" text-anchor="middle" font-size="21" font-weight="700" fill="#0F172A" class="sans">耐久事件日志（全量外部真相）与易失上下文窗口（只读切片投影）</text>
+
+  <!-- 上层：耐久事件日志 -->
+  <text x="36" y="76" font-size="15" font-weight="600" fill="#0F172A" class="sans">1. Session 耐久事件日志（Append-Only，持久化于磁盘 / Storage）</text>
+
+  <rect x="36" y="90" width="230" height="58" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="151" y="116" text-anchor="middle" font-size="13" font-weight="600" fill="#475569" class="sans">E1 .. E40 历史事件</text>
+  <text x="151" y="135" text-anchor="middle" font-size="11" fill="#475569" class="sans">保留审计可回放，不注入当前窗口</text>
+
+  <rect x="272" y="90" width="210" height="58" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="377" y="116" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="mono">E41: ResetEntry</text>
+  <text x="377" y="135" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">head: "self" + handoff</text>
+
+  <rect x="488" y="90" width="380" height="58" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="678" y="116" text-anchor="middle" font-size="13" font-weight="600" fill="#0F766E" class="sans">E42 .. E58 已定型条目 (settled)</text>
+  <text x="678" y="135" text-anchor="middle" font-size="11" fill="#475569" class="sans">最后一条 assistant 之前的不可变前缀</text>
+
+  <rect x="874" y="90" width="210" height="58" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="979" y="116" text-anchor="middle" font-size="13" font-weight="600" fill="#1D4ED8" class="sans">E59 .. E62 开放尾部 (open)</text>
+  <text x="979" y="135" text-anchor="middle" font-size="11" fill="#475569" class="mono">bounds.tail = E62</text>
+
+  <!-- 投影映射线 -->
+  <path d="M 377 148 L 377 184 L 146 184 L 146 244" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arrow-indigo)"/>
+  <path d="M 979 148 L 979 184 L 780 184 L 780 244" fill="none" stroke="#4338CA" stroke-width="1.75" marker-end="url(#arrow-indigo)"/>
+
+  <rect x="270" y="170" width="580" height="28" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="560" y="188" text-anchor="middle" font-size="12" font-weight="600" fill="#4338CA" class="mono">captureContextBounds() + readContextFrom()：头标记不变时仅增量扫尾部</text>
+
+  <!-- 下层：模型上下文窗口 -->
+  <text x="36" y="230" font-size="15" font-weight="600" fill="#0F172A" class="sans">2. Model 上下文窗口（易失内存视图，只读投影，可随时重置）</text>
+
+  <rect x="36" y="244" width="220" height="62" rx="4" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="146" y="270" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">Handoff 交接基线</text>
+  <text x="146" y="290" text-anchor="middle" font-size="11" fill="#4338CA" class="sans">源自 E41 ResetEntry</text>
+
+  <rect x="262" y="244" width="380" height="62" rx="4" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="452" y="270" text-anchor="middle" font-size="13" font-weight="600" fill="#0F766E" class="sans">settled 消息区（跨轮直接复用）</text>
+  <text x="452" y="290" text-anchor="middle" font-size="11" fill="#475569" class="sans">冻结 JSON 引用，免去重复全量重算</text>
+
+  <rect x="648" y="244" width="210" height="62" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="753" y="270" text-anchor="middle" font-size="13" font-weight="600" fill="#1D4ED8" class="sans">open 消息区（增量追加）</text>
+  <text x="753" y="290" text-anchor="middle" font-size="11" fill="#475569" class="sans">对齐工具调用与结果顺序</text>
+
+  <rect x="864" y="244" width="220" height="62" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <text x="974" y="270" text-anchor="middle" font-size="13" font-weight="600" fill="#475569" class="sans">高信噪剩余推理空间</text>
+  <text x="974" y="290" text-anchor="middle" font-size="11" fill="#475569" class="sans">抑制 Context Anxiety 退化</text>
+
+  <!-- 底部不变量 -->
+  <rect x="36" y="322" width="1048" height="30" rx="4" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="560" y="342" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A" class="sans">核心不变量：上下文窗口是事件日志的派生只读投影，而非状态真相本身</text>
+</svg>
