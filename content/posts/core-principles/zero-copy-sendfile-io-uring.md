@@ -1,21 +1,32 @@
 ---
-title: "一次网络请求的数据被搬了几次:从 sendfile 到 io_uring 的零拷贝路线图"
+title: "从 sendfile 到 io_uring 的零拷贝数据搬运路径"
 description: "把 read/write、sendfile、mmap、splice、MSG_ZEROCOPY 与 io_uring 的数据搬运路径画在同一张图上:每次拷贝的成本、DMA 与 CPU 的分工、瓶颈判断与选型决策。"
 publishedAt: "2026-08-01"
-updatedAt: "2026-08-17"
+updatedAt: "2026-12-08"
 tags: ["Linux", "网络", "硬核底层"]
 featured: false
 series: "硬核底层原理"
 ---
 
-**TL;DR：** 在本文的 buffered file-to-socket 模型里，传统 `read + write` 经过 2 次 CPU copy 和 2 次 DMA；Linux 的兼容 `sendfile` 路径可以把用户态 CPU copy 降到零，但具体是否保留页引用、是否落回 copy 取决于文件系统、socket、网卡和中间层。`MSG_ZEROCOPY` 是带完成通知的 copy-avoidance hint，`io_uring` 主要改变提交/完成路径。零拷贝省不掉 DMA，也不自动适用于 TLS、任意数据变换或所有设备。**先量瓶颈，再选路径。**
+## 前言
 
-## 一、四次搬运的账单：read + write 的每一笔都记在 CPU 上
+**TL;DR：** 在本文的 buffered file-to-socket 模型里，传统 `read + write` 经过 2 次 CPU copy 和 2 次 DMA；Linux 的兼容 `sendfile` 路径可以把用户态 CPU copy 降到零，但具体是否保留页引用、是否落回 copy 取决于文件系统、socket、网卡和中间层。
+
+`MSG_ZEROCOPY` 是带完成通知的 copy-avoidance hint，`io_uring` 主要改变提交/完成路径。零拷贝省不掉 DMA，也不自动适用于 TLS、任意数据变换或所有设备。**先量瓶颈，再选路径。**
+
+> **核心命题卡**
+> - **核心问题**：文件到 socket 的每一次数据搬运，成本究竟落在哪一层，哪些路径只是把 CPU copy 换成了引用或 pin。
+> - **核心判断**：`sendfile` 的零 CPU copy 来自 splice 的页引用传递；`mmap + write`、`MSG_ZEROCOPY` 与 `io_uring` 各自只改写其中一段边界。
+> - **适用边界**：结论限定在 Linux buffered file-to-socket 路径；TLS、压缩、加密、冷缓存与不支持 scatter-gather 的设备会重新引入 copy 或等待。
+> - **关键证据**：Linux v6.6 `fs/read_write.c` 的 `do_sendfile`、`fs/splice.c` 的 `do_splice_direct`/`splice_direct_to_actor`、`mm/readahead.c`；内核 `msg_zerocopy.rst` 的 hint/完成通知契约；LWN 900083 的 SEND_ZC 基准（4KB +22%、1.5KB +4.5%、1KB +1.2%、600B +0.4%）。`experiments/zero-copy` 只记录本机 API 时间，不代表 Linux 网卡零拷贝。
+
+## §1 read + write 的四次搬运算在 CPU 账上
 
 最朴素的静态文件发送是循环 `read` + `write`。下面是用于说明搬运路径的简化 C 片段，真实服务还要处理 `EINTR`、短写、背压和连接关闭：
 
 ```c
 int fd = open("bigfile.bin", O_RDONLY);
+// 不变量：buf 在 n 字节被 write 完整消费前不得复用
 char buf[64 * 1024];
 ssize_t n;
 while ((n = read(fd, buf, sizeof buf)) > 0) {
@@ -31,6 +42,7 @@ while ((n = read(fd, buf, sizeof buf)) > 0) {
 
 ```mermaid
 sequenceDiagram
+    %% 不变量：DMA 拷贝始终存在，零拷贝省掉的是用户态 CPU 拷贝
     participant Disk
     participant PageCache as 页缓存（内核）
     participant Buf as 用户缓冲区
@@ -44,20 +56,25 @@ sequenceDiagram
     Note over Buf: ①③ 之间的整段路径<br/>都在烧 CPU 周期
 ```
 
+> **图 1**：read + write 在同一条数据上叠加两次 CPU 拷贝和两次 DMA，特权级切换是额外账单而非搬运本身。
+
 三条路径的搬运次数放在一起看，差距一目了然——在支持的理想路径上，`sendfile` 可以省掉用户态 CPU copy，`MSG_ZEROCOPY` 把一部分 copy 成本换成 pin 与异步完成通知；两者都可能因端点或设备能力回退到 copy：
 
 ![三种数据搬运路径对比：read+write 4 次拷贝（2 次 CPU + 2 次 DMA）、sendfile 2 次全 DMA、MSG_ZEROCOPY 用 pin 住缓冲直达网卡](../../../public/images/zero-copy-paths.svg)
+
+> **图 2**：三条路径的差异集中在 CPU 拷贝是否被页引用或 pin 取代，DMA 始终存在。
 
 `read` 的两次内核陷阱各是一次用户态/内核态边界：保存必要的寄存器状态 → 进入内核 → 拷贝 → 返回用户态。64KB 缓冲区循环发 1GB 文件，在不考虑 EOF、短写和错误重试的教学算术下，约有 16384 轮 × 2 次系统调用；**syscall 数量本身就是可测的开销**。CPU copy 还会消耗带宽并可能污染 cache，但污染程度取决于工作集和微架构，不能把每个字节直接等同于一次 cache line eviction。
 
 账单结论：**该路径在“大文件、高带宽”场景下可能把 CPU copy 变成瓶颈**。nginx 从早期版本就提供 `sendfile` 指令；静态文件是否受益，要结合文件是否命中页缓存、TLS 是否在用户态终止、网卡能力和真实 profile 验证，不能从指令名推出固定收益。
 
-## 二、sendfile：一次 syscall，CPU 拷贝归零
+## §2 sendfile 用一次 syscall 把 CPU 拷贝归零
 
 在 Linux 支持的文件到 socket 路径上，`sendfile` 允许内核直接在页缓存与 socket 发送路径之间传递数据，应用不需要把文件内容搬进用户态；但这不是“所有文件系统/设备都零 copy”的保证：不支持的端点、TLS、额外数据变换或内核 fallback 都可能重新产生 copy。
 
 ```c
 off_t off = 0;
+// 不变量：off 只由内核推进，短写后必须从更新后的 off 继续
 for (;;) {
     ssize_t n = sendfile(sock, fd, &off, file_size - off);
     if (n == 0) break;
@@ -79,7 +96,7 @@ for (;;) {
 - 传统 `sendfile` 的返回值只表示内核已接受/处理了多少字节，不等价于对端应用已经收到；需要端到端确认时仍要设计应用层协议。
 - TLS 终止、压缩、加密或响应拼接通常需要用户态处理，不能直接把 file-to-socket 的 sendfile 路径套上去。
 
-## 三、页缓存与预读：零拷贝的前提
+## §3 页缓存与预读构成零拷贝的前提
 
 第二节的适用边界里有一句"数据必须已在页缓存"——这不是细节，而是整个零拷贝家族的共同前提：**页缓存里的页可以按引用送上网卡，磁盘上的字节不行**。先把页缓存与预读讲清楚，后面所有方案的边界都能从这里推出来。
 
@@ -100,21 +117,20 @@ Linux 的缓冲 I/O 全部经由页缓存：`read` 命中时从页缓存拷进�
 | `POSIX_FADV_WILLNEED` | 立即预读指定范围，用于提前预热 |
 | `POSIX_FADV_DONTNEED` | 丢弃范围内干净页，读一次的大文件用完即弃 |
 
+> **表 1**：四条 fadvise 建议直接改写预读窗口，是应用影响页缓存行为的显式接口。
+
 两个推论直接作用于选型：
 
 - **冷文件首击不"零拷贝"**：页缓存未命中时，`sendfile` 也得先等磁盘 DMA 把页读上来——省掉的只是 CPU 拷贝，磁盘等待一分不少。内核源码注释还直说：交错进行的并发读"会互相破坏对方的预读状态"（`mm/readahead.c`）——多个连接同时打一个冷文件，预读窗口互相干扰，效果打折。预热（`WILLNEED`）或接受首击惩罚，必须选一个；
 - **O_DIRECT 是平行路线**：绕过页缓存与预读，DMA 直达用户缓冲，省掉页缓存这一层双缓冲；代价是丢掉缓存复用。数据库自己管理缓冲池才用，静态文件服务器几乎不用。
 
-
-
-![io_uring 双环形队列 (SQ / CQ) 共享内存机制：零系统调用异步 I/O](../../../public/images/io-uring-submission-completion-queue-ring.svg)
-
-## 四、源码解剖：sendfile 的真相——它是进程私有管道上的 splice
+## §4 源码解剖 sendfile 本质是进程私有管道上的 splice
 
 `sendfile` 不是一套独立实现的数据搬运通道，它的内核实现（Linux v6.6，`fs/read_write.c:1180` 起）是**拿 splice 拼出来的**：
 
 ```c
 // fs/read_write.c,v6.6(L1180 起,节选)
+// 不变量（本文标注）：目标是否为管道只决定分支，两条分支都归约到 splice 家族
 static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *ppos, size_t count, loff_t max)
 {
 	...
@@ -142,12 +158,14 @@ static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *ppos, size_t count, lo
  *    (splice in + splice out, as compared to just sendfile()). So this helper
  *    can splice directly through a process-private pipe.
  */
+// 不变量（本文标注）：中转 pipe 必须进程私有，避免并发调用共享同一段缓冲
 ```
 
 关键词是最后一句：**process-private pipe**。splice 需要一个临时管道做中转，`splice_direct_to_actor`（L1000 起）把这个管道按进程缓存复用，避免每次调用都分配：
 
 ```c
 // fs/splice.c,v6.6(L1000 起,节选,splice_direct_to_actor)
+// 不变量（本文标注）：splice_pipe 首次分配后按进程复用，生命周期覆盖后续所有 sendfile
 	pipe = current->splice_pipe;      // 进程私有管道,缓存复用
 	if (unlikely(!pipe)) {
 		pipe = alloc_pipe_info();
@@ -172,25 +190,28 @@ static ssize_t do_sendfile(int out_fd, int in_fd, loff_t *ppos, size_t count, lo
 
 这个 probe 只记录当前操作系统 API 的本地时间，代码包含 macOS/Linux 的 offset 差异处理，不能把 macOS 的 `syscall.Sendfile` 结果当成 Linux v6.6 内核或真实网卡的 zero-copy 证据。它也没有 TLS、加密、真实磁盘冷缓存、网卡 fallback 或多轮统计；要发表性能结论，必须在目标 Linux 内核、文件系统、网卡和 TLS/非 TLS 路径上保存原始输出。
 
-## 五、mmap + write 与 splice：同一个内核，另外两把钥匙
+## §5 mmap + write 与 splice 是同一内核的另外两把钥匙
 
 如果发送前需要对数据做一点点处理（加个 HTTP 头、改个字节），`sendfile` 就不够用了。两条替代路径：
 
 **mmap + write**——把页缓存直接映射进用户地址空间，`write` 时内核把"页缓存 → socket"的搬运交给 DMA。省掉 read 的 CPU 拷贝，用户代码能"看到"文件内容（可以改写、可以算 checksum），代价是**页故障处理**：访问尚未载入的页会触发缺页异常进内核。拷贝次数为 **1 次 CPU + 2 次 DMA**——write 仍有一次页缓存 → socket 缓冲的 CPU 拷贝，这正是 mmap+write 与 sendfile 的分水岭；syscall 更少（mmap 一次映射，之后零拷贝 read）。
 
-### 一个常见的误解：mmap + write 不是零拷贝
+### 一个常见的误解是 mmap + write 不等于零拷贝
 
-**“mmap + write 和 sendfile 一样零拷贝”是错的。** mmap 只省掉了“页缓存 → 用户缓冲”那一次 CPU 拷贝（read 干的活），`write` 时内核走的是普通写路径：页缓存 → socket 缓冲，仍是**一次实打实的 CPU 拷贝**——普通 write 不会做页引用传递，内核无法在发送期间保证用户视图与页缓存一致。sendfile 的零 CPU 拷贝来自 splice 的**页引用传递**（上面 `vfs_splice_read` 拿的是页引用），mmap 没有这层机制。所以表格里 mmap+write 是 1+2、sendfile 是 0+2，差的正是“普通 write 那一次 CPU 拷贝”。
+**“mmap + write 和 sendfile 一样零拷贝”是错的。** mmap 只省掉了“页缓存 → 用户缓冲”那一次 CPU 拷贝（read 干的活），`write` 时内核走的是普通写路径：页缓存 → socket 缓冲，仍是**一次实打实的 CPU 拷贝**——普通 write 不会做页引用传递，内核无法在发送期间保证用户视图与页缓存一致。
+
+sendfile 的零 CPU 拷贝来自 splice 的**页引用传递**（上面 `vfs_splice_read` 拿的是页引用），mmap 没有这层机制。所以表格里 mmap+write 是 1+2、sendfile 是 0+2，差的正是“普通 write 那一次 CPU 拷贝”。
 
 **splice**——把"页缓存/其他 fd → pipe → socket"串起来，在支持的路径上避免用户态 copy，且可以处理**非文件**的数据源（两个 socket 之间、socket 与 pipe 之间）。是否真的走零 copy 仍取决于端点和驱动；边界是需要临时 pipe 作为中转（`pipe` + 两次 `splice` 调用），并增加 pipe 缓冲与生命周期管理。
 
-## 六、MSG_ZEROCOPY 与 io_uring：把"拷贝"换成"pin"
+## §6 MSG_ZEROCOPY 与 io_uring 把拷贝换成 pin
 
 如果数据不在页缓存里——比如刚算出来的响应体、加密后的报文、内存里的序列化结果——以上所有方案都失效，因为**内核根本没有这块数据的副本**，必须进一次用户态拷贝。`MSG_ZEROCOPY`（内核 4.14+）解决的就是这个场景：**把用户缓冲区 pin 住（锁页防止换出），让网卡 DMA 直接读用户内存**，发送完成后再 unpin：
 
 ```c
 int one = 1;
 setsockopt(sock, SOL_SOCKET, SO_ZEROCOPY, &one, sizeof one);
+// 不变量：MSG_ERRQUEUE 完成通知到达前，缓冲区的每个字节都归内核所有
 
 struct msghdr msg = { .msg_iov = iov, .msg_iovlen = 1 };
 if (sendmsg(sock, &msg, MSG_ZEROCOPY) < 0) {
@@ -210,6 +231,7 @@ if (sendmsg(sock, &msg, MSG_ZEROCOPY) < 0) {
 
 ```c
 // 概念级：io_uring 发送路径的提交形态
+// 不变量：提交前 fixed file 与 buffer 的注册必须已经生效
 struct io_uring_sqe *sqe = io_uring_get_sqe(&ring);
 io_uring_prep_sendmsg(sqe, sock, &msg, MSG_ZEROCOPY);
 io_uring_sqe_set_flags(sqe, IOSQE_FIXED_FILE);   // 文件/连接提前注册
@@ -218,7 +240,7 @@ io_uring_submit(&ring);                          // 一次提交，批量下发
 // CQE 完成不表示可复用缓冲；需要 CQE 通知请使用内核 6.1+ 的 IORING_OP_SEND_ZC
 ```
 
-## 七、MSG_ERRQUEUE 完成通知：零拷贝的异步契约
+## §7 MSG_ERRQUEUE 完成通知承载零拷贝的异步契约
 
 第六节的示例里有一句"之后必须用 poll + MSG_ERRQUEUE 消费已完成通知"——这句承诺了整个零拷贝的时序安全，值得整节展开。内核文档对 MSG_ZEROCOPY 的定性值得逐字引用：
 
@@ -237,6 +259,7 @@ io_uring_submit(&ring);                          // 一次提交，批量下发
 #include <netinet/in.h>
 #include <linux/errqueue.h>
 
+// 不变量：可复用范围只由 [ee_info, ee_data] 闭区间界定
 int zc_wait_notify(int sock, unsigned *lo, unsigned *hi, int *copied)
 {
     struct pollfd pfd = { .fd = sock, .events = 0 }; // POLLERR 无需申请
@@ -269,7 +292,11 @@ int zc_wait_notify(int sock, unsigned *lo, unsigned *hi, int *copied)
 2. **通知不代表"数据已发到线上"**：它只承诺"内核不再持有这块内存"。设备不支持 scatter-gather、或数据中途转成拷贝（deferred copy）时，通知会提前到，此时 `ee_code` 带 `SO_EE_CODE_ZEROCOPY_COPIED` 标志——一个连接上持续收到 COPIED，说明零拷贝根本没生效，应该关掉这个 socket 的 `SO_ZEROCOPY`；
 3. **loopback 一律转拷贝**：本机回环（含 tcpdump、tun 设备）的数据全部走 deferred copy——本地压测出来的 MSG_ZEROCOPY 收益不能代表真实网络。
 
-## 八、io_uring 解剖：队列、注册与 SEND_ZC
+## §8 io_uring 用双环、注册与 SEND_ZC 重塑提交与完成
+
+![io_uring 双环形队列 (SQ / CQ) 共享内存机制：零系统调用异步 I/O](../../../public/images/io-uring-submission-completion-queue-ring.svg)
+
+> **图 3**：SQ 与 CQ 共享内存，把每次 I/O 的提交与完成从 syscall 降为环上读写。
 
 第六节把 io_uring 概括成"提交/完成变成共享内存队列"，这里补齐三个决定开销的机制：
 
@@ -285,6 +312,7 @@ int zc_wait_notify(int sock, unsigned *lo, unsigned *hi, int *copied)
 
 ```c
 // liburing：注册 + SEND_ZC 的组合（概念级）
+// 不变量：注册的 buffer/fd 生命周期必须覆盖所有在途 SQE
 struct iovec iov = { .iov_base = buf, .iov_len = buf_len };
 io_uring_register_buffers(&ring, &iov, 1);   // 页一次性 pin 住
 io_uring_register_files(&ring, &sock, 1);    // socket 引用前置
@@ -295,12 +323,13 @@ io_uring_sqe_set_flags(sqe, IOSQE_FIXED_FILE);
 io_uring_submit(&ring);
 ```
 
-## 九、nginx 静态文件发送：一次配置拆解
+## §9 nginx 配置把前几节的零拷贝边界落到一份真实配置
 
 第一节提到 nginx 的 `sendfile` 指令，把 nginx 的静态文件配置从头拆一遍，正好把前几节的概念收拢到一份真实配置上。小型静态文件的标准模板：
 
 ```nginx
 server {
+    # 不变量：sendfile 只覆盖文件到 socket 的静态路径，TLS 与变换需另算
     sendfile           on;      # 支持的文件 → socket 路径；TLS/变换路径另算
     tcp_nopush         on;      # TCP_CORK：响应头+文件开头合并成一个大包
     sendfile_max_chunk 2m;      # 单次 sendfile 上限，防单连接霸占整个 worker
@@ -314,6 +343,7 @@ server {
 
 ```nginx
 location /video/ {
+    # 不变量：directio 与 aio 必须成对出现，且只作用于达到阈值的文件
     sendfile       on;
     aio            on;
     directio       8m;      # ≥8MB 的文件走 O_DIRECT + AIO 读
@@ -328,7 +358,7 @@ location /video/ {
 
 这份配置的每一行都能在本文前几节找到出处：sendfile 的 splice 链、页缓存与预读、DMA 与 AIO 的分工——零拷贝从来不是一条指令，而是一组边界条件的组合。
 
-## 十、什么时候不值得零拷贝
+## §10 小报文、冷数据与不支持 scatter-gather 时拷贝更优
 
 **一个常见的误解：「零拷贝是免费的」。** 每个方案都有对价：MSG_ZEROCOPY 的 pin 锁页与通知处理、io_uring 的注册与队列管理、directio 的对齐限制、以及全部方案共享的"缓冲区复用时序"复杂度。下面的场景里，拷贝反而是更优解：
 
@@ -337,7 +367,7 @@ location /video/ {
 3. **环境不支持 scatter-gather**：设备不支持时内核会静默转成拷贝（第七节的 COPIED 标志），这时你付出了通知处理的开销却什么也没省到；
 4. **瓶颈不在拷贝**：`perf` 量出来 CPU 花在业务逻辑或锁上，省拷贝毫无意义——先量瓶颈，再选路径，这正是下一节路线图的第一原则。
 
-## 十一、路线图：先量瓶颈，再选路径
+## §11 路线图是先量瓶颈再选路径
 
 | 路径 | 拷贝（CPU + DMA） | syscall | 数据来源 | 典型场景 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -348,8 +378,11 @@ location /video/ {
 | MSG_ZEROCOPY | hint 路径 0 + 2，可能 deferred copy | 每块 1 次 + 异步通知 | 用户内存（大缓冲） | 大响应体、加密/压缩结果 |
 | io_uring + ZEROCOPY | 注册/设备支持时减少 copy | 队列化提交，仍有配置条件 | 用户内存（大缓冲） | 高并发代理、网关 |
 
+> **表 2**：各路径的收益都附带端点、设备与缓冲复用条件，不能只按拷贝次数选型。
+
 ```mermaid
-flowchart TD
+flowchart LR
+    %% 不变量：路径选择由实测瓶颈决定，拷贝次数只是候选条件之一
     A{"瓶颈在哪？"} -->|"CPU 拷数据<br/>（profile 里 memcpy 高）"| B{"数据源在哪？"}
     B -->|文件/页缓存| C["sendfile 或 splice"]
     B -->|用户内存大缓冲| D["MSG_ZEROCOPY / io_uring + fixed buffers"]
@@ -364,22 +397,45 @@ flowchart TD
     style H fill:#fef2f2,stroke:#f87171
 ```
 
+> **图 4**：按瓶颈位置分流，拷贝成本只是四条分支中的一条。
+
 选型的第一原则：**零拷贝省的是"搬运成本"，不是"产生成本"**。如果瓶颈是磁盘读太慢（冷数据、随机读），`sendfile` 不会让磁盘变快；如果瓶颈是业务逻辑本身，省下的 CPU 拷贝也无济于事。先用 `perf` 量出 CPU 花在哪——profile 方法见[先采样再优化:perf 火焰图与 CPU 时间到底去哪了](/writing/perf-flamegraph-sampling)。
+
+## 总结与重点回溯
+
+零拷贝不是一个布尔属性，而是一组按端点、页缓存位置、设备能力和缓冲复用时序逐项成立的边界条件。read + write 把 2 次 CPU 拷贝记在账上；sendfile 通过 splice 与页引用把这部分成本压到接近零；mmap + write 只省掉一半；MSG_ZEROCOPY 与 io_uring 则用 pin、通知和注册把成本换到另一侧。
+
+这些路径省掉的都是搬运成本，磁盘等待、TLS 变换与业务计算一分不少。选型顺序应当是先用 `perf` 找到真实瓶颈，再按表 2 的边界挑路径，最后用 COPIED 标志、短写与完成通知验证假设是否成立。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| :--- | :--- | :--- | :--- |
+| read + write 的 2 次 CPU 拷贝是高带宽下的固定账单 | 大文件、页缓存命中、无 TLS | §1 | 图 1 |
+| sendfile 用 splice 页引用省掉用户态 CPU copy | 仅文件到 socket，端点与驱动支持页引用 | §2、§4 | `do_sendfile` / `do_splice_direct` 源码 |
+| 页缓存命中是零拷贝家族的共同前提 | 冷文件首击仍要等磁盘 DMA | §3 | 表 1 |
+| mmap + write 与 MSG_ZEROCOPY 都仍有 CPU 代价 | mmap 保留一次 write 拷贝；ZEROCOPY 用 pin 与通知换 copy | §5、§6、§7 | 内核 msg_zerocopy 契约 |
+| io_uring 改变提交/完成路径而非自动零拷贝 | 需要注册与 SQPOLL 等配置，SEND_ZC 为 6.1+ | §8 | 图 3 |
+| 先量瓶颈再选路径，小报文与冷数据不值得 | pin 与通知成本高于拷贝，或磁盘延迟主导 | §10、§11 | 图 4、表 2、LWN 900083 |
+
+> **表 3**：全文判据、成立边界与对应图表的反查索引。
 
 ## 参考资料
 
-1. Linux man page：sendfile(2)（DMA scatter-gather 语义）—— https://man7.org/linux/man-pages/man2/sendfile.2.html
-2. Linux 内核文档：msg_zerocopy（MSG_ZEROCOPY 的 pin、完成通知契约与适用规模原文）—— https://docs.kernel.org/networking/msg_zerocopy.html
-3. io_uring 官方文档：io_uring 与 registered buffers（IORING_REGISTER_BUFFERS）—— https://docs.kernel.org/io_uring/io_uring.html
-4. lwn.net：Introducing io_uring（内核 I/O 接口的设计动机与队列模型）—— https://lwn.net/Articles/810414/
-5. Cloudflare Blog：How to receive a million packets per second（DMA 与 syscall 成本的工程视角）—— https://blog.cloudflare.com/how-to-receive-a-million-packets/
-6. nginx 官方文档：ngx_http_core_module（sendfile/aio/directio/tcp_nopush/sendfile_max_chunk/read_ahead 指令原文）—— https://nginx.org/en/docs/http/ngx_http_core_module.html
-7. Linux Kernel Source Code：`fs/read_write.c`（`do_sendfile`，v6.6，L1180 起）—— https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c
-8. Linux Kernel Source Code：`fs/splice.c`（`do_splice_direct` 与 `splice_direct_to_actor`，v6.6）—— https://github.com/torvalds/linux/blob/v6.6/fs/splice.c
-9. Linux Kernel Source Code：`mm/readahead.c`（预读总览、`file_ra_state` 与 `get_next_ra_size` 的窗口增长）—— https://github.com/torvalds/linux/blob/v6.6/mm/readahead.c
-10. lwn.net：Readahead: the documentation I wanted to read（同步/异步预读的区分与窗口语义）—— https://lwn.net/Articles/888715/
-11. Linux man page：posix_fadvise(2)（SEQUENTIAL/RANDOM/WILLNEED/DONTNEED 对预读的影响）—— https://man7.org/linux/man-pages/man2/posix_fadvise.2.html
-12. lwn.net：io_uring zerocopy send 补丁集（buffer-free 通知机制与分报文大小的基准数据）—— https://lwn.net/Articles/900083/
-13. liburing 仓库（`io_uring_prep_send_zc`、`io_uring_register_buffers` 等 API）—— https://github.com/axboe/liburing
+| 来源 | 主题 | 链接 |
+| :--- | :--- | :--- |
+| Linux man page | sendfile(2) 的 DMA scatter-gather 语义 | https://man7.org/linux/man-pages/man2/sendfile.2.html |
+| Linux 内核文档 | msg_zerocopy 的 pin、完成通知契约与适用规模原文 | https://docs.kernel.org/networking/msg_zerocopy.html |
+| io_uring 官方文档 | io_uring 与 registered buffers（IORING_REGISTER_BUFFERS） | https://docs.kernel.org/io_uring/io_uring.html |
+| lwn.net | Introducing io_uring 的内核 I/O 设计动机与队列模型 | https://lwn.net/Articles/810414/ |
+| Cloudflare Blog | How to receive a million packets per second 的 DMA 与 syscall 成本视角 | https://blog.cloudflare.com/how-to-receive-a-million-packets/ |
+| nginx 官方文档 | ngx_http_core_module 中 sendfile/aio/directio/tcp_nopush/sendfile_max_chunk/read_ahead 原文 | https://nginx.org/en/docs/http/ngx_http_core_module.html |
+| Linux Kernel Source Code | `fs/read_write.c` 中 `do_sendfile`（v6.6，L1180 起） | https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c |
+| Linux Kernel Source Code | `fs/splice.c` 中 `do_splice_direct` 与 `splice_direct_to_actor`（v6.6） | https://github.com/torvalds/linux/blob/v6.6/fs/splice.c |
+| Linux Kernel Source Code | `mm/readahead.c` 的预读总览、`file_ra_state` 与 `get_next_ra_size` 窗口增长 | https://github.com/torvalds/linux/blob/v6.6/mm/readahead.c |
+| lwn.net | Readahead: the documentation I wanted to read 的同步/异步预读与窗口语义 | https://lwn.net/Articles/888715/ |
+| Linux man page | posix_fadvise(2) 的 SEQUENTIAL/RANDOM/WILLNEED/DONTNEED 对预读的影响 | https://man7.org/linux/man-pages/man2/posix_fadvise.2.html |
+| lwn.net | io_uring zerocopy send 补丁集的 buffer-free 通知机制与分报文大小基准 | https://lwn.net/Articles/900083/ |
+| liburing 仓库 | `io_uring_prep_send_zc`、`io_uring_register_buffers` 等 API | https://github.com/axboe/liburing |
+
+> **表 4**：本文一手资料与机制断言对应的来源清单。
 
 > 延伸阅读：零拷贝省下的 CPU 周期去哪了——先采样再优化，见[先采样再优化:perf 火焰图与 CPU 时间到底去哪了](/writing/perf-flamegraph-sampling)；发送路径的时序语义，见[时间戳会骗人:时钟回拨与分布式系统的顺序幻觉](/writing/clock-skew-distributed-systems)。

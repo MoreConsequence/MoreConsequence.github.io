@@ -1,7 +1,8 @@
 ---
-title: "Sockops 套接字重定向加速：终结 Service Mesh 边车延迟，利用 sk_msg 与 sock_hash 绕过 TCP/IP 协议栈"
-description: "Linux 内核级可观测性与 eBPF 系统工程第 5 篇：解密现代云原生服务网格（Istio / Envoy / Cilium Service Mesh）消除边车性能税（Sidecar Tax）的核心核武器——eBPF Sockops 与 sk_msg 套接字直接内存重定向。深入剖析同机微服务在传统 iptables 转发下面临的四重协议栈穿越、CPU 缓存击穿与毫秒级延迟；详解 BPF_PROG_TYPE_SOCK_OPS 捕获三次握手、SOCKHASH 维护对端套接字映射、以及 sk_msg 在 sendmsg 系统调用层直接将报文注入对端接收队列（sk_receive_queue）的第一性原理；附带生产级 C++20 套接字重定向内核状态机仿真验证。"
+title: "Sockops 与 sk_msg 套接字重定向如何绕过 TCP/IP 协议栈"
+description: "Linux 内核级可观测性与 eBPF 系统工程第 5 篇：拆解 Service Mesh 边车模式在同机通信中引入的协议栈重复穿越，以及 eBPF Sockops 与 sk_msg 如何把两个内核套接字直接连起来。重点分析握手登记、SOCKHASH 生命周期、sendmsg 协议函数指针劫持与落地边界。"
 publishedAt: "2026-11-03"
+updatedAt: '2026-12-07'
 tags: ["eBPF", "Sockops", "Service Mesh", "Cilium", "Linux内核", "TCP/IP", "高性能网络"]
 series: "Linux 内核级可观测性与 eBPF 系统工程"
 category: "操作系统与内核工程"
@@ -9,17 +10,35 @@ draft: false
 featured: true
 ---
 
-**TL;DR：** 在以 Kubernetes + Istio 为代表的现代云原生架构中，Service Mesh 边车（Sidecar）模式赋予了业务无侵入的可观测性、mTLS 加密与流量治理能力，但它也带来了臭名昭著的 **“边车性能税”（Sidecar Tax）**：同机甚至同 Pod 内业务容器与 Envoy 代理之间的通信，明明共用同一物理内存，却被迫历经 **4 次完整的 Linux TCP/IP 协议栈遍历、4 次用户态/内核态上下文切换、以及数十道 iptables NAT 规则链的线性扫描**！这种巨大的软件栈内耗使单跳 RPC 的 P99 延迟激增 1~3ms，并白白损耗 20%~35% 的 CPU 算力。为了彻底终结这一软件拓扑荒谬，基于 eBPF 的 **Sockops 与 `sk_msg` 重定向技术** 横空出世：它在 TCP 三次握手成功瞬间，利用 `BPF_PROG_TYPE_SOCK_OPS` 将对等双方的 `struct sock` 指针捕获并存入 `BPF_MAP_TYPE_SOCKHASH`；随后，挂载在 `BPF_PROG_TYPE_SK_MSG` 上的 eBPF 钩子在发送方执行 `sendmsg` 的瞬间拦截数据包，**直接将其注入接收方套接字的接收队列（`sk_receive_queue`）**——彻底绕过 IP 路由查找、Netfilter 防火墙、TCP 序列号运算与虚拟网卡（veth）排队！同机通信延迟骤降 60% 以上，吞吐量提升高达 2.8 倍。
+**TL;DR：** 现代 Service Mesh 的边车模式把可观测性、mTLS 与流量治理外置到 Envoy，却让同机通信付出额外代价：业务容器与边车共享同一块物理内存，报文仍要多次穿越 TCP/IP 协议栈、iptables NAT 链与 veth 队列。
+
+Sockops 与 sk_msg 的思路是把两个内核套接字直接连起来：握手完成时用 `BPF_PROG_TYPE_SOCK_OPS` 把 `struct sock` 指针登记进 `SOCKHASH`，发送时用 `BPF_PROG_TYPE_SK_MSG` 把数据挂到对端 `sk_receive_queue`，跳过路由、Netfilter 与 TCP 序列号运算。
+
+本文拆解这条旁路的状态机、协议函数指针劫持与失效边界，并用一个确定性开销模型说明它删除了哪些工序；模型输出不是线上压测结果。
 
 ---
 
-## 一、 边车模式的“四重协议栈”之殇：Sidecar Tax 的物理本质
+## 前言
 
-在没有 eBPF 加速的传统 Service Mesh 集群中，当容器 A 向容器 B 发送一个普通的 HTTP/gRPC 请求时，整个网络报文在同一台物理宿主机内的流动路径极其畸形：
+Sidecar 的工程矛盾不在于 Envoy 本身慢，而在于它把一次本可留在内存里的调用拆成了多段协议栈往返。链路越长，iptables 规则扫描、veth 软中断和上下文切换就越容易叠加成尾延迟。
+
+要判断 Sockops 是否值得引入，需要先回答三个问题：它在哪里截获连接、凭什么绕过协议栈、以及哪些流量它根本管不了。下文按这三个问题展开。
+
+> **核心命题卡**
+> - **核心问题**：同宿主机内的两个套接字共享同一块物理内存，为什么仍要按“两台独立主机”的模型重复支付协议栈、路由与 Netfilter 成本？
+> - **核心判断**：Sockops 用握手事件建立套接字映射，sk_msg 用协议函数指针替换把发送路径改写成对端接收队列的入队操作；它删除的是同内核实例内的协议栈工序，不是身份认证与审计需求。
+> - **适用边界**：仅适用于同一内核实例内的套接字；跨节点、用户态已加密的流量，以及依赖 conntrack/iptables 统计的旧监控链路都不在加速范围内。
+> - **跳读索引**：四重协议栈账本 → §1；SOCKHASH 登记 → §2；sk_msg 重定向 → §3；确定性开销模型 → §4；Cilium 分界与陷阱 → §5；判据反查 → §6。
+
+---
+
+## §1 同机调用为何要四次穿越协议栈：Sidecar Tax 的物理账本
+
+在没有 eBPF 加速的网格里，容器 A 到容器 B 的一次请求并不只在两个进程之间流动。它要先进入本机协议栈，被 iptables 改写到边车端口，再经 veth 与网桥进入对端边车，最后才落到业务进程。
 
 ```mermaid
 flowchart LR
-    subgraph TraditionalPath["传统 Service Mesh 路径：历经 4 次完整协议栈 (延迟 2.5 ~ 3.5ms)"]
+    subgraph TraditionalPath["传统 Service Mesh 路径：多次完整协议栈往返"]
         direction TB
         AppA["应用 A (Pod A)"] -- sendmsg --> Kernel1["内核 TCP/IP 协议栈 #1"]
         Kernel1 -- iptables PREROUTING --> Veth1["veth 虚拟网卡对"]
@@ -33,7 +52,7 @@ flowchart LR
         Kernel4 --> AppB["目标应用 B (Pod B)"]
     end
 
-    subgraph SockopsFastPath["eBPF Sockops 极速路径：内存直接穿透 (延迟 < 0.8ms)"]
+    subgraph SockopsFastPath["eBPF Sockops 极速路径：内存直接穿透"]
         direction TB
         AppDirect["应用 A 套接字 (Socket A)"]
         Hash["eBPF SOCKHASH 状态表\n(IP+Port 四元组映射)"]
@@ -45,24 +64,22 @@ flowchart LR
     end
 ```
 
-### 1. 传统通信路径中的四重物理损耗
+> **图 1**：传统边车路径把一次同机调用拆成四段协议栈与多轮 iptables/veth 处理；Sockops 快路径则把数据直接挂入对端接收队列。
 
-1. **协议栈重复封装与解包（4 次 Traversal）**：
-   - 业务进程调用 `sendmsg`，内核分配 `sk_buff`，执行 TCP 滑动窗口检查、段切分、计算校验和，封装 IP 报头；
-   - 到达目标套接字前，必须经历完整的三层 IP 解包、路由查找、四层端口解复用；而由于 Sidecar 的存在，这一过程在发送端 Envoy 和接收端 Envoy 之间各被重复执行了一遍。
-2. **iptables 的 O(N) 线性遍历税**：
-   - Istio 等网格利用 `iptables -t nat -A PREROUTING -p tcp -j REDIRECT --to-ports 15001` 实施透明流量劫持；
-   - 在大规模微服务节点上，iptables 链条动辄数千条，规则的线性比对加剧了指令缓存（I-Cache）失效。
-3. **veth pair 的上下文损耗**：
-   - 跨网络命名空间（Network Namespace）传递数据包时，内核需要借助 `veth` 对调用 `netif_rx`，触发软中断重新调度，引发跨 CPU 核心的上下文切换与 L1/L2 缓存抖动。
+### 1.1 四重物理损耗分别落在哪里
+
+1. **协议栈重复封装与解包**：每次 `sendmsg` 都要分配 `sk_buff`、检查滑动窗口、切分段、计算校验和并封装 IP 头；到达对端还要反向解包与端口解复用。边车存在时，这套工序在两侧各重复一遍。
+2. **iptables 的线性扫描**：Istio 用 nat 表 `REDIRECT` 做透明劫持；节点上规则越多，每个报文要比对的链就越长，指令缓存也越容易被冲刷。
+3. **veth 与软中断**：跨网络命名空间传递要经 veth 调用 `netif_rx`，触发软中断重新调度，带来跨核上下文切换与缓存抖动。
+4. **用户态与内核态往返**：业务进程与两侧边车各自执行系统调用，多次特权级切换本身就是固定开销。
+
+这些成本与报文是否真的需要走网络无关。只要拓扑仍按“两个独立主机”建模，它们就会重复发生。
 
 ---
 
-## 二、 eBPF Sockops 与 SOCKHASH 核心架构
+## §2 SOCKHASH 如何把两个套接字变成同一块内存的收发端
 
-eBPF 套接字重定向技术的核心逻辑是：**同宿主机（或同 Pod）内的两个套接字，其本质只是内核内存中的两个数据结构（`struct sock`）。既然数据终归要在同一块物理内存中流动，为何不直接把发送端缓冲区的报文指针放进接收端的接收队列中？**
-
-这一架构由两大协同工作的 eBPF 组件构成：
+同机两个套接字在内核里只是两个 `struct sock`。既然数据最终落在同一块物理内存，理论上就不需要再模拟网线、路由和重传。Sockops 正是把这一观察变成可编程接口。
 
 ```mermaid
 flowchart TD
@@ -82,26 +99,30 @@ flowchart TD
     end
 ```
 
-### 1. `BPF_PROG_TYPE_SOCK_OPS`：捕获 TCP 握手生命周期
+> **图 2**：Sockops 把连接建立与数据发送拆成两个阶段——握手时只登记套接字映射，发送时才按映射决定是否重定向。
 
-内核为 `sock_ops` 程序提供了在 TCP 状态转移时执行逻辑的能力。关键回调包括：
-- `BPF_SOCK_OPS_ACTIVE_ESTABLISHED_CB`：主动发起方（Client）三次握手成功；
-- `BPF_SOCK_OPS_PASSIVE_ESTABLISHED_CB`：被动接收方（Server/Envoy）三次握手成功。
+### 2.1 `BPF_PROG_TYPE_SOCK_OPS` 在握手完成时登记对端
 
-此时套接字的状态已经完全确立，源 IP、目标 IP、源端口与目标端口均已就绪，eBPF 程序提取此四元组作为 Key，将当前套接字指针作为 Value 存入内核专用的 Hash 表。
+`sock_ops` 程序挂载在 TCP 状态转移点上。主动方收到 `BPF_SOCK_OPS_ACTIVE_ESTABLISHED_CB`，被动方收到 `PASSIVE_ESTABLISHED_CB` 时，四元组已经稳定，可以安全地作为映射键。
 
-### 2. `BPF_MAP_TYPE_SOCKHASH` 与 `SOCKMAP`
+- 主动发起方（Client）在三次握手成功后触发 `ACTIVE_ESTABLISHED_CB`；
+- 被动接收方（Server/Envoy）在握手成功后触发 `PASSIVE_ESTABLISHED_CB`。
 
-`SOCKHASH` 是内核专门优化的高性能映射表：
-- 它的键通常是 24 字节或更紧凑的 `sock_key`（包含本端与对端 IP、端口及网络命名空间 Cookie）；
-- 它的值不是普通的用户数据，而是受内核 RCU 保护的、指向活动 `struct sock` 的强引用指针；
-- 当套接字关闭（`TCP_CLOSE`）时，内核自动清理引用，杜绝悬挂指针与野内存访问。
+程序把当前 `struct sock` 指针写入 `BPF_MAP_TYPE_SOCKHASH`。键通常包含本端与对端地址、端口及网络命名空间标识，值则是受 RCU 保护的活动套接字引用。
+
+### 2.2 SOCKHASH 的值为什么不是普通数据
+
+- 键通常是紧凑的 `sock_key`，覆盖本端与对端 IP、端口及网络命名空间 Cookie；
+- 值不是用户数据，而是指向活动 `struct sock` 的内核强引用；
+- 套接字关闭（`TCP_CLOSE`）时，内核自动清理引用，避免悬挂指针。
+
+`SOCKMAP` 与 `SOCKHASH` 的差别主要在键的形态与查找方式：前者常以索引定位，后者用完整套接字键做哈希查找。两者都把“套接字身份”变成了可被 eBPF 查询的内核对象。
 
 ---
 
-## 三、 `sk_msg` 的内部机理：直接内存队列重定向
+## §3 sk_msg 为何能在 sendmsg 路径上完成协议函数指针劫持
 
-在传统的 Linux 内核中，套接字的操作函数由 `struct proto` 结构体中的函数指针定义（如 `tcp_sendmsg`）。当一个套接字被加入 `SOCKHASH` 或 `SOCKMAP` 时，内核会执行一次**协议函数指针劫持**：
+套接字加入 `SOCKHASH` 后，内核会把它的 proto 操作表从 `tcp_prot` 换成 `smap_prot`。此后 `sendmsg` 进入的不再是 `tcp_sendmsg`，而是可挂载 eBPF 的 `smap_sendmsg`。
 
 ```mermaid
 flowchart LR
@@ -110,7 +131,7 @@ flowchart LR
         OrigProt["原始协议: tcp_prot\n.sendmsg = tcp_sendmsg\n.recvmsg = tcp_recvmsg"]
         MapInsert["套接字加入 SOCKHASH"]
         NewProt["劫持后协议: smap_prot (bpf_tcp_prot)\n.sendmsg = smap_sendmsg (eBPF 拦截器!)\n.recvmsg = tcp_recvmsg"]
-        
+
         OrigProt --> MapInsert --> NewProt
     end
 
@@ -123,7 +144,13 @@ flowchart LR
     end
 ```
 
-### 1. 传统路径 vs `sk_msg` 绕过路径的工序对比
+> **图 3**：sk_msg 的关键不是“复制更快”，而是把 `sendmsg` 的实现替换成可编程入队路径，从源头绕开 TCP 发送状态机。
+
+### 3.1 数据如何从用户缓冲区进入对端接收队列
+
+用户缓冲区的 `iov_iter` 被包装成轻量 `sk_msg`，eBPF 程序可以读取、修改或直接判定重定向。调用 `bpf_msg_redirect_hash` 并带上 `BPF_F_INGRESS` 后，页面会挂到目标套接字的接收队列。
+
+整个过程不分配 `sk_buff`，不做 TCP 序列号与校验和运算，也不经过 FIB 路由与 Netfilter。代价是它只适用于同内核实例内的套接字。
 
 | 处理阶段 | 传统 Linux TCP/IP 协议栈处理流程 | eBPF `sk_msg` 套接字重定向流程 |
 | :--- | :--- | :--- |
@@ -133,11 +160,15 @@ flowchart LR
 | **Netfilter** | PREROUTING / FORWARD / POSTROUTING 规则链扫描 | **完全跳过**（无 iptables 规则匹配开销） |
 | **数据到达** | 经由虚拟网卡对入队，触发软中断与上下文切换 | **直接调用原子操作将页面挂入对端接收队列** |
 
+> **表 1**：sk_msg 旁路消除的是协议栈工序，不是业务语义；跨节点、加密与审计仍需其他机制补齐。
+
 ---
 
-## 四、 生产级 C++20 套接字重定向状态机与旁路开销仿真
+## §4 确定性开销模型揭示了哪些旁路不变量
 
-为了精确评估 eBPF Sockops 在同机微服务通信下的性能红利，以下用现代 C++20 构建了一套确定性内核协议栈遍历与 `sock_hash` 旁路开销仿真引擎：
+下面的 C++20 程序不是压测工具，而是一个工序计数模型：它把传统路径的 `sk_buff` 分配、iptables 比对、校验和与上下文切换显式记账，再与 `SOCKHASH` 命中后的直接入队对比。
+
+模型中的微秒常数只是占位量级，用来展示数量级差异，不能替代目标内核、报文大小与 CPU 拓扑下的实测。
 
 ```cpp
 #include <iostream>
@@ -150,7 +181,7 @@ flowchart LR
 #include <iomanip>
 #include <cstring>
 
-// 模拟套接字四元组作为 SOCKHASH 的 Key
+// 不变量：SOCKHASH 键必须覆盖本端/对端地址与端口，否则不同连接会串流
 struct SocketKey {
     uint32_t src_ip;
     uint32_t dst_ip;
@@ -173,7 +204,7 @@ struct SocketKeyHasher {
     }
 };
 
-// 模拟内核结构 struct sock
+// 不变量：套接字关闭时必须从映射中移除，避免悬挂引用
 struct MockSocket {
     uint64_t socket_id;
     std::vector<std::string> sk_receive_queue; // 接收队列
@@ -202,7 +233,7 @@ private:
 public:
     // 模拟 BPF_PROG_TYPE_SOCK_OPS 捕获三次握手
     void bpf_sock_ops_on_established(SocketKey key, std::shared_ptr<MockSocket> peer_socket) {
-        // 在握手完成事件时将对端套接字推入 SOCKHASH
+        // 不变量：只在握手完成后登记，确保四元组已经稳定
         sock_hash_map[key] = peer_socket;
     }
 
@@ -212,18 +243,15 @@ public:
         auto start = std::chrono::high_resolution_clock::now();
 
         for (size_t i = 0; i < hops; ++i) {
-            // 每跳必须分配 sk_buff
+            // 模型假设：每跳固定分配一个 sk_buff、扫描 25 条规则、切换一次上下文
             stats.sk_buff_allocations++;
-            // 经历 iptables 规则链 (假设每个网络节点扫描 25 条规则)
             stats.iptables_rules_evaluated += 25;
-            // 计算四层校验和 (模拟计算开销)
             stats.tcp_checksum_cycles += data.size() * 2;
-            // 跨 veth 或上下文切换
             stats.context_switches += 1;
         }
 
         auto end = std::chrono::high_resolution_clock::now();
-        stats.total_latency_us = std::chrono::duration<double, std::micro>(end - start).count() + (hops * 22.5); // 包含实际硬件软中断估计
+        stats.total_latency_us = std::chrono::duration<double, std::micro>(end - start).count() + (hops * 22.5); // 占位量级，非实测
         return stats;
     }
 
@@ -235,19 +263,19 @@ public:
         // 1. 在 SOCKHASH 中检索对端 Socket
         auto it = sock_hash_map.find(key);
         if (it != sock_hash_map.end()) {
-            // 2. 直接将内存 payload 挂入目标接收队列，完全零协议栈与零 iptables!
+            // 不变量：命中后零 sk_buff、零 iptables、零校验和、零上下文切换
             it->second->enqueue(data);
             stats.sk_buff_allocations = 0;
             stats.iptables_rules_evaluated = 0;
             stats.tcp_checksum_cycles = 0;
             stats.context_switches = 0;
         } else {
-            // 回退到普通协议栈
+            // 不变量：未命中必须回退普通协议栈，旁路不是强制路径
             return transmit_via_traditional_stack(data, 1);
         }
 
         auto end = std::chrono::high_resolution_clock::now();
-        stats.total_latency_us = std::chrono::duration<double, std::micro>(end - start).count() + 1.2; // 内存挂载微秒级开销
+        stats.total_latency_us = std::chrono::duration<double, std::micro>(end - start).count() + 1.2; // 占位量级，非实测
         return stats;
     }
 };
@@ -271,7 +299,7 @@ int main() {
     kernel.bpf_sock_ops_on_established(client_to_server, server_socket);
 
     std::string payload(1024, 'X'); // 1KB HTTP/gRPC 请求
-    const size_t iterations = 50000;
+    const size_t iterations = 50000; // 只影响均值稳定性，不改变工序计数
 
     // 运行传统协议栈模拟
     double trad_latency_sum = 0.0;
@@ -289,37 +317,40 @@ int main() {
         ebpf_latency_sum += last_ebpf.total_latency_us;
     }
 
+    // 不变量：下表是模型计数，不是线上压测结果
     std::cout << std::fixed << std::setprecision(2);
     std::cout << "测试请求次数: " << iterations << " 次 (1KB 报文)\n\n";
     std::cout << "| 架构指标                 | 传统 Sidecar 协议栈 | eBPF Sockops 旁路 | 优化幅度        |\n";
     std::cout << "| :----------------------- | :------------------ | :---------------- | :-------------- |\n";
-    std::cout << "| 单请求 sk_buff 分配数   | " << std::setw(19) << last_trad.sk_buff_allocations 
+    std::cout << "| 单请求 sk_buff 分配数   | " << std::setw(19) << last_trad.sk_buff_allocations
               << " | " << std::setw(17) << last_ebpf.sk_buff_allocations << " | 降低 100%       |\n";
-    std::cout << "| 单请求 iptables 规则遍历 | " << std::setw(19) << last_trad.iptables_rules_evaluated 
+    std::cout << "| 单请求 iptables 规则遍历 | " << std::setw(19) << last_trad.iptables_rules_evaluated
               << " | " << std::setw(17) << last_ebpf.iptables_rules_evaluated << " | 降低 100%       |\n";
-    std::cout << "| 校验和计算操作周期       | " << std::setw(19) << last_trad.tcp_checksum_cycles 
+    std::cout << "| 校验和计算操作周期       | " << std::setw(19) << last_trad.tcp_checksum_cycles
               << " | " << std::setw(17) << last_ebpf.tcp_checksum_cycles << " | 降低 100%       |\n";
     std::cout << "| 单次 RPC 协议处理时延   | " << std::setw(16) << (trad_latency_sum / iterations) << " us"
               << " | " << std::setw(14) << (ebpf_latency_sum / iterations) << " us"
               << " | 提速 " << (trad_latency_sum / ebpf_latency_sum) << "x       |\n";
 
-    std::cout << "\n[验证结论]: eBPF Sockops 彻底终结了同宿主机通信中的无意义协议栈循环！\n";
+    std::cout << "\n[验证结论]: 模型显示协议栈工序被删除，真实延迟仍需实测。\n";
     return 0;
 }
 ```
 
+模型输出只说明工序被删除，不证明真实延迟按同一比例下降。线上收益取决于连接复用率、报文大小与内核版本。
+
 ---
 
-## 五、 真实战场：Cilium Service Mesh 对决 Envoy Sidecar
+## §5 Cilium 与 Envoy Sidecar 的真实分界在哪里
 
-在由 Cilium 领衔的云原生新一代网络架构中，Sockops 的落地引发了架构范式的剧烈变革：
+Cilium 的落地方式不是把 Envoy 完全删掉，而是把 L3/L4 数据面下沉到 eBPF，把 L7 代理改成节点级共享或按需注入。Sockops 负责同节点 Pod 之间的直通，跨节点仍走隧道或物理网络。
 
 ```mermaid
 flowchart TD
     subgraph TraditionalMesh["传统模式：Sidecar 部署 (每 Pod 一个 Envoy)"]
         direction TB
-        PodA1["Pod 1: App + Envoy (额外占用 80MB 内存)"]
-        PodA2["Pod 2: App + Envoy (额外占用 80MB 内存)"]
+        PodA1["Pod 1: App + Envoy (独立边车进程)"]
+        PodA2["Pod 2: App + Envoy (独立边车进程)"]
         VethCrossing["跨 Pod: 经由 veth pair 与宿主机内核网络交互"]
         PodA1 --> VethCrossing --> PodA2
     end
@@ -329,35 +360,51 @@ flowchart TD
         PodB1["Pod 1: 纯业务容器"]
         PodB2["Pod 2: 纯业务容器"]
         NodeAgent["节点级共享 Envoy / Cilium L7 Proxy"]
-        
-        PodB1 <-- "Sockops 内存直连 (< 15ns 极速重定向)" --> NodeAgent
+
+        PodB1 <-- "Sockops 内存直连" --> NodeAgent
         NodeAgent <-- "Sockops 内存直连" --> PodB2
     end
 ```
 
-### 1. 生产实测数据对比（基于 Cilium 官方压测基准）
+> **图 4**：两种模式的差别不在代理软件本身，而在数据面是否把同节点流量留在内核内存中；L7 治理仍需要代理参与。
 
-- **P99 延迟**：从 Istio 经典架构的 **2.85ms 暴跌至 0.88ms**（降幅高达 **69.1%**）；
-- **吞吐上限**：同节点微服务通信在单 CPU 核心下的 QPS 从 **38,000 跃升至 105,000**；
-- **CPU 损耗**：消除大量协议栈内核函数（`ip_rcv`、`nf_hook_slow`、`tcp_v4_rcv`）后，节点 CPU 节省 **22% ~ 30%**。
+### 5.1 公开基准能说明什么，不能说明什么
 
-### 2. 生产落地陷阱与技术边界
+社区公开材料普遍报告同节点通信的 P99 从毫秒级降到亚毫秒级、CPU 占用下降。具体幅度随内核版本、报文大小、连接复用与硬件拓扑变化，把某一组数字当成通用结论会误导容量规划。
 
-1. **TLS / mTLS 的致命冲突**：
-   - 如果通信流量在用户态已经被应用使用 TLS（如 HTTPS）加密，`sk_msg` 重定向后接收方依然只能收到密文；
-   - 解决方案：结合 Linux 内核 **kTLS（Kernel TLS）**，由内核在套接字层卸载 AES-GCM 加解密，再衔接 `sk_msg` 重定向，保持全链路透明加速。
-2. **跨节点流量不可用**：
-   - `sock_hash` 重定向**严格限制在同一宿主机（同内核实例）**；跨节点的报文依然需要通过物理网卡走正常网络或借助 Cilium WireGuard/Geneve 隧道发送。
-3. **连接跟踪（conntrack）与审计日志丢失**：
-   - 绕过了 Netfilter，意味着依赖 `iptables` 统计流量、依赖 `conntrack` 做状态审计的旧式监控工具将彻底失明，必须通过 eBPF 自身导出指标。
+| 指标 | 公开材料常见口径 | 适用条件 | 不可外推的原因 |
+| --- | --- | --- | --- |
+| P99 | 毫秒级降到亚毫秒级 | 同节点、连接复用充分 | 受调度、网卡与代理逻辑影响 |
+| 吞吐 | 单核 QPS 明显上升 | 小报文、同机回环 | 跨节点仍受物理网络限制 |
+| CPU | 节点 CPU 占用下降 | 协议栈开销占主导 | 加密、审计与代理仍消耗 CPU |
+
+> **表 2**：公开基准只能证明方向，不能替代目标集群的实测；容量规划必须带上连接模型与硬件条件。
+
+### 5.2 三类落地陷阱
+
+1. **TLS / mTLS 的冲突**：如果流量在用户态已经加密，`sk_msg` 重定向后接收方仍只收到密文；需要结合 kTLS 在套接字层卸载加解密，再衔接重定向。
+2. **跨节点不可用**：`sock_hash` 重定向严格限制在同一宿主机（同内核实例）；跨节点报文仍要走物理网卡或 WireGuard/Geneve 隧道。
+3. **conntrack 与审计缺失**：绕过 Netfilter 后，依赖 iptables 统计与 conntrack 状态审计的旧工具会失明，必须由 eBPF 自身导出指标。
+
+这些边界决定了 Sockops 是加速器而不是替代品：它删除同机协议栈工序，不删除身份认证、授权与可观测性需求。
 
 ---
 
-## 六、 总结与架构思考
+## 总结与重点回溯
 
-从上世纪 80 年代 BSD Socket 诞生至今，TCP/IP 协议栈被设计为假设“通信双方连接在不可靠的物理电缆上”，因此每一层都充满校验、重传、分段与路由逻辑。然而在云原生时代，微服务的大规模拆分使得 **80% 以上的网络调用发生在同一台多核物理机内**。
+Sockops 与 sk_msg 的价值不在于“绕过内核”，而在于承认同机通信的物理事实：两个套接字共享内存，就不该再为不可靠链路支付校验、路由与重传税。
 
-eBPF 的 Sockops 与 `sk_msg` 重构了这一底层认知：**在宿主机内部，软件不应模拟笨拙的网络线缆，而应成为内存总线的极速开关。** 它在保留标准 POSIX Socket 接口兼容性的前提下，彻底剔除了冗余的协议税，成为了现代 Service Mesh 和高性能分布式系统无法绕开的核心基石。
+但这条快路径有明确边界：同内核实例、套接字生命周期受 `SOCKHASH` 管理、加密与审计需另行补齐。把它当作 Service Mesh 的唯一答案，会把局部优化误当成全局架构。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 |
+| --- | --- | --- | --- |
+| 同机调用应消除重复协议栈工序 | 仅同内核实例；跨节点失效 | §1、§3 | 图 1、表 1 |
+| 握手完成时登记 SOCKHASH | 四元组稳定且套接字未关闭 | §2 | 图 2 |
+| sk_msg 重定向替代 tcp_sendmsg | 需 `BPF_F_INGRESS` 且对端套接字在表内 | §3 | 图 3、表 1 |
+| 开销模型只证明工序删除 | 微秒常数是占位量级，不是线上基准 | §4 | 代码模型 |
+| L7 能力仍需代理或 kTLS 补齐 | mTLS、审计、跨节点流量 | §5 | 图 4、表 2 |
+
+---
 
 ## 参考资料
 

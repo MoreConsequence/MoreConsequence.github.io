@@ -1,5 +1,5 @@
 ---
-title: "Token 的吊销税：JWT、Session 与 OAuth2 的状态两难"
+title: "从 JWT、Session 到 OAuth2 的 Token 吊销税与状态两难"
 description: "JWT 的无状态是用吊销能力换来的：登录态要能踢人，就得在黑名单、短 TTL 与 introspection 三选一付税。从三种方案的机制差异、OAuth2 流程选型到生产决策矩阵，把认证的状态两难讲清楚。"
 publishedAt: "2026-08-16"
 updatedAt: "2026-08-19"
@@ -9,6 +9,17 @@ featured: false
 series: "系统设计手记"
 ---
 
+## 前言
+
+JWT 常被描述成“更安全、无状态”的方案，但它真正改变的是状态的位置：验证从服务端存储移到了 token 自身，吊销能力也随之被外包给过期时间。想踢人，就得另外付一笔税。
+本文把 JWT、Session 与 OAuth2 introspection 放在同一条“状态存哪”的连续谱上，用本机实验量出三条路径的即时性差异，再给“能踢人”定价。
+
+> **核心命题卡**
+> - **核心问题**：登录态需要被即时吊销时，无状态 JWT、有状态 Session 与 OAuth2 introspection 如何在状态位置、验证延迟和泄露窗口之间取舍？
+> - **核心机制**：吊销能力由状态位置决定——Session 删服务端记录、裸 JWT 只能等 `exp`、OAuth2 introspection 由端点裁决 `active`；三者的成本分别是存储访问、TTL 窗口与每请求一次 RTT。
+> - **适用边界**：需要「封禁立即生效」的 B2C 场景与第三方开放平台不适合裸 JWT；可接受分钟级窗口且无浏览器的内部 API 可用短 TTL JWT 加 JWKS 本地验签。
+> - **关键证据**：本机实验 `experiments/auth-ledger`（2026-08-19）中，Session 删记录后立即 401、裸 JWT 踢后仍 200、introspection 将 `jti` 列入黑名单后立即 401；本地 RSA 验签约 20µs，Session 查 Map 约 0.07µs。
+
 **TL;DR：** JWT 不是比 Session 更安全的方案，它只是把「吊销」这个问题外包给了过期时间。无状态验证意味着服务端手里没有可删的记录，想踢人只能三选一付税：维护 denylist（黑名单存哪）、把 TTL 压短（泄露窗口变小但用户频繁重登）、或引入 introspection 端点（让 token 可吊销，但每请求多一次网络裁决）。Session 与 JWT 不是非此即彼的二选一，而是「状态存哪」的一条连续谱：token 自身（JWT）、服务端存储（Session）、以及中间的「JWT 签发 + 端点裁决」（introspection）。决定用哪种，先回答一个问题：你的业务能不能接受「封禁延迟到 TTL 才生效」。
 
 
@@ -16,7 +27,9 @@ series: "系统设计手记"
 
 ![认证体系的吊销税：无状态 JWT 吊销两难 vs 集中式 Session vs OAuth2 Token Revocation 成本对比](../../../public/images/auth-token-revocation-jwt-session-oauth2-cost.svg)
 
-## 一、先立反直觉：JWT 不是更安全，是把吊销外包给了过期时间
+> **图 1**：三种方案的吊销税不同：JWT 等 exp，Session 删记录，introspection 每请求裁决。
+
+## §1 JWT 不是更安全，而是把吊销外包给了过期时间
 
 `token` 的两种实现里，JWT 最常被当成「更先进、更安全」的那个，因为它「无状态」——验证请求时不用查任何存储，本地拿着公钥验一遍签名就行。这确实省掉了一块服务端状态，但代价藏在「无状态」的反面：**服务端没有任何可以删除的记录**。
 
@@ -28,13 +41,16 @@ Session 能「踢人」：删掉服务端那行，下次请求立刻 401。JWT �
 
 ![身份认证架构选型：无状态 JWT vs 有状态 Session 权衡矩阵](../../../public/images/jwt-vs-session-architecture-tradeoff-matrix.svg)
 
-## 二、JWT 的机制与三笔税：验签免查库，但吊销、过期、重放都要额外付
+> **图 2**：JWT 与 Session 的取舍不是安全强弱，而是状态放在 token 还是服务端。
+
+## §2 无状态验签省掉查库，却要付吊销、过期与重放三笔税
 
 先看 JWT 怎么工作。一个 RS256 签名的 JWT 是三段 base64url：
 
 ```text
 header.payload.signature
 eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9 . {claims} . <RSA-SHA256 签名>
+# 不变量：签名覆盖 header 与 payload，验证方只持有公钥并检查 exp，不访问任何服务端状态
 ```
 
 `header` 声明算法（`alg`），`payload` 是 claims（`sub` 用户、`iat`、`exp`、`jti`），`signature` 是私钥对 `header.payload` 的 RSA 签名。验证方持有公钥：验签名通过 + `exp` 没过期，就信任 payload。关键在**验证不需要访问任何服务端状态**——签发者知道谁签的，但每个 API 只做本地 CPU 计算。TLS 那篇里讲过公钥验签的原理[^tls]，这里不重复：RSA 验签是数学运算，不是查库。
@@ -49,7 +65,7 @@ eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9 . {claims} . <RSA-SHA256 签名>
 
 **税三：重放税。** 无状态 token 没有「一次性」语义，同一个 token 可以无限重放（客户端崩溃重发、中间人重放），服务端默认看不出区别。要防，又得回到状态：`jti` + denylist（用后即废，记住上次用过的 jti）、绑定设备指纹……每一项都在把「无状态」重新变成「有状态」。点破本质：**重放检测必然需要有人记住「上次用过的 token」**，只要这个记忆不存在，重放就测不出来——这不是 JWT 的 bug，是「状态不在服务端」的必然推论，凡是需要「这次用的 token 和上次不同」的语义，都需要有人记住上次。
 
-## 三、Session 的机制与两笔账：踢人等于删记录，代价是每请求一次存储
+## §3 Session 删记录即可踢人，代价是每请求一次存储访问
 
 Session 把状态放回服务端：登录成功时生成一个随机不透明 id，服务端存一行 `{sessionId → userId, 过期时间}`，客户端只持有这个 id。验证请求 = 拿 id 查存储。
 
@@ -67,7 +83,9 @@ Session 也付两笔账：
 
 ![JWT 实时吊销双层防御：Redis 黑名单 + 布隆过滤器 (Bloom Filter) 快速初筛](../../../public/images/oauth2-jwt-token-revocation-blacklist-bloom.svg)
 
-## 四、OAuth2：先分清协议与 token，再选四种流程
+> **图 3**：JWT 的实时吊销要靠黑名单与布隆过滤器，代价是每请求一次额外判断。
+
+## §4 OAuth2 先分清协议与 token，再选授权流程
 
 OAuth2 和 Session/JWT 不是同一层：**Session/JWT 是实现「这个 token 怎么验证」的方案，OAuth2 是「怎么安全地拿到并换发 token」的协议**。OAuth2 发的 token 底层可以是 JWT（本地验签或 introspection 验），也可以是 opaque token（只能 introspection 验）。先分清这层，再谈流程选型。
 
@@ -84,14 +102,17 @@ introspection 的价值在它买回了税一和税二：可吊销、不用给每
 
 ```mermaid
 flowchart LR
+  %% 不变量：两条路径的差异只在「吊销能力来自端点状态还是 TTL」，本地验签路径不得声称可即时吊销
   A[API 收到 token] --> B{验证方式}
   B -->|JWKS 本地验签| C["本地公钥验签：无网络<br/>但无法吊销，只能短 TTL"]
   B -->|Introspection| D["每请求调端点裁决：<br/>可吊销（jti 黑名单）<br/>但加一次网络 RTT + 端点依赖"]
 ```
 
+> **图 4**：两条路径的差异只在吊销能力来自端点状态还是 TTL；本地验签不得声称可即时吊销。
+
 **jwks vs introspection 一句话判断：** jwks 买「快和无网络依赖」，交出吊销；introspection 买「可吊销」，交出每请求一次 RTT 和端点可用性。两者可以组合：access token 用短 TTL JWT + jwks 本地验签（把泄露窗口压到分钟级），敏感操作再走 introspection 复核——用税二去补税一。
 
-## 五、决策矩阵与生产判断：给「能踢人」定价
+## §5 选型先给“能踢人”定价，再决定状态放哪
 
 把三家的语义承诺摆到一张表上：
 
@@ -102,6 +123,8 @@ flowchart LR
 | 每请求验证成本 | 一次存储访问（单机亚微秒，分布式 +1 RTT） | 本地验签（本机约 20µs 量级） | 本地验签 + 1 次 introspection RTT |
 | 无状态扩容 | 需要共享存储 | 天然 | API 无状态，端点有状态 |
 | 关键风险 | 存储单点、延迟 | 泄露窗口 = TTL、无重放检测 | 端点可用性、RTT 延迟 |
+
+> **表 1**：三种方案在状态位置、验证延迟与泄露窗口上的对照；没有一行同时最优。
 
 对应到生产场景的判断：
 
@@ -117,11 +140,12 @@ flowchart LR
 
 本实验的 `verifyJwt` 把这两条都显式拦截了：只接受 RS256，验签用固定的公钥[^bench]。
 
-## 六、实验入口：experiments/auth-ledger
+## §6 本机实验只证明三条路径的即时性差异
 
 同一个 `/api/profile`，用 Session / JWT / JWT+introspection 三种方式各实现一遍，压测对比验证延迟，并演示「踢人」三种方式的生效差异。仓库根目录运行，零依赖（Node ≥ 18）：
 
 ```bash
+# 不变量：三种实现共用同一 /api/profile，唯一变量是验证时状态存放的位置
 node experiments/auth-ledger/server.js            # 压测 + 踢人演示
 node experiments/auth-ledger/server.js --server   # 起真实 HTTP 服务，curl 验证
 ```
@@ -129,6 +153,20 @@ node experiments/auth-ledger/server.js --server   # 起真实 HTTP 服务，curl
 本机一次输出（2026-08-19，Node v24.19.0）：Session 查 Map 约 0.07µs（p50 0.08µs）；本地 RSA 验签均值约 20–22µs（p50 约 18µs）；进程内 introspection 与本地验签同量级（均值约 20µs）。踢人演示：Session 删记录后同一 token 立即 401；裸 JWT 踢后依旧 200；JWT+introspection 的 jti 进黑名单后立即 401[^bench]。
 
 以上是单次运行的本地量级，不是稳定分界线，也不能当线上结论：① 本机 p99 与均值在不同批次间都会波动（RSA p99 曾见 29–91µs），p99 落在噪声内，不能推出「introspection 比 JWT 慢」；② introspection 的真实成本是网络 RTT，本实验只覆盖了端点本身的 CPU；③ 当前没有多实例、真实 Redis denylist 与跨机房压测。本文保持这些限制，若要发布网络结论，应先用 `--server` 加真实授权端点保存并发压测原始输出。
+
+## 总结与重点回溯
+
+回到开头：JWT 不是“更安全”，而是把状态从服务端搬进了 token，于是吊销只能等 exp。Session 把状态留在服务端，删记录即可踢人，代价是每请求一次存储访问；introspection 把裁决放回端点，可吊销但多一次 RTT。选型先回答业务能容忍多长的失效窗口，再决定状态放在哪。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| JWT 的吊销能力被外包给 exp | 无状态验证意味着服务端没有可删记录 | §1 / §2 | 图 2 |
+| Session 删记录即可即时踢人 | 每请求一次存储访问 | §3 | 实验 |
+| introspection 可吊销但加一次 RTT | 端点必须可用且可裁决 jti | §2 / §4 | 图 4 |
+| 短 TTL 缩小泄露窗口但增加重登 | 用户频率与体验需一并权衡 | §2 | 正文 |
+| 选型由失效窗口预算决定 | 不是由“无状态更先进”决定 | §5 | 表 1 |
+
+> **表 2**：全文可复核判据及其成立前提；未列入此表的推断不应被当作结论。
 
 ## 参考资料
 

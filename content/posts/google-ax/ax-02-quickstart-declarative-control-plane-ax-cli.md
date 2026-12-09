@@ -1,7 +1,8 @@
 ---
-title: "快速起步：Google AX 核心架构组件剖析与 ax CLI 声明式运维实战"
+title: "Google AX 核心架构组件剖析与 ax CLI 声明式运维实战"
 description: "手把手从零拆解 Google AX 控制面与数据面核心组件拓扑，通过一套完整的生产级 YAML 清单与 ax 命令行，跑通首个云原生自主 Agent 的完整生命周期与交互调试。"
 publishedAt: "2026-09-27"
+updatedAt: "2026-12-07"
 tags: ["Google AX", "Kubernetes", "AI Agent", "架构设计", "CLI工具", "gVisor"]
 series: "Google AX 架构解密与云原生 Agent 编排"
 category: "大模型与智能体系统"
@@ -9,17 +10,30 @@ draft: false
 featured: false
 ---
 
-**TL;DR：** 作为 Google 在 2026 年开源的颠覆性 Agent 编排底座，**Google AX（Agent Executor）** 并未推倒重来发明一套全新的基础设施，而是极其巧妙地将整个系统架构深度锚定在 **Kubernetes 声明式体系** 之上。AX 的物理架构严格分为**控制面（Control Plane）**与**数据面（Data Plane）**：控制面由基于 Kubernetes CRD 构建的 `ax-controller-manager` 与 `ax-webhook` 驱动，负责管理 `Task`、`Workspace`、`Gateway` 和 `Model` 四大核心资源；数据面则由常驻节点池的 **`agent-substrate-worker`**（负责 Actor 协程级密集多路复用与亚秒级挂起唤醒）与 **`ax-gateway-proxy`**（基于 Envoy 的零信任出站流量网关）组成，底层直接对接 **Google gVisor (`runsc`)** 独立内核沙箱。本文将通过“物理组件拆解 -> 环境安装部署 -> 4 份核心 YAML 清单剖析 -> `ax` 极客命令行全周期实战（`apply` / `watch` / `logs` / `ssh` 穿透沙箱排障）”，带你以纯粹的工程师视角从零跑通第一个自主 Agent，并彻底摸清端到端的数据流转与状态机闭环。
+**TL;DR：** Google AX 没有另造一套基础设施，而是把 Agent 编排锚定在 Kubernetes 的声明式体系上。控制面由 CRD、`ax-controller-manager` 与准入 Webhook 组成，数据面由常驻 Worker、Actor 多路复用与 Envoy 出站网关组成，底层用 gVisor 接管系统调用。本文按“组件拓扑 → 环境安装 → 四份 YAML → `ax` CLI 全周期”跑通第一个 Agent，并解释每个动作背后的状态机与失效边界。
+
+## 前言
+
+把 AX 当成 LangChain 或 CrewAI 之类的 Agent 框架，是最常见的误判。它不负责提示词编排，而是负责在集群里创建、隔离、挂起和回收执行单元；你写的 YAML 最终会变成 CRD 对象与节点上的 Actor。
+
+因此，理解 AX 的顺序应该是先看控制面与数据面的责任边界，再看声明式清单如何被调和，最后才是 CLI 带来的操作体验。跳过前两层直接复制命令，遇到问题时很难判断是控制器、网关还是沙箱出了偏差。
+
+> **核心命题卡**
+> - **核心问题**：如何用 Kubernetes 原生的声明式方式，把一个不可信、长时、会等待的 Agent 从清单提交一路跑到可排障的完成态？
+> - **核心判断**：AX 的可用性不取决于 CLI 是否好看，而取决于四层合同是否闭合：CRD 校验、控制器调和、Worker 内 Actor 生命周期，以及 Gateway/gVisor 的出口与系统调用边界。
+> - **适用边界**：适用于已有 Kubernetes 集群并准备接入 gVisor 的团队；单机脚本、无隔离需求的内部试验，或无法安装 RuntimeClass 的环境不适用。
+> - **跳读索引**：组件拓扑 → §1；安装前置 → §2；四份清单 → §3；CLI 运维 → §4；Turn 时序 → §5；生产陷阱 → §6。
 
 ---
 
-## 一、 架构全景：AX 在 Kubernetes 集群中到底长什么样？
+## §1 AX 不是 Agent 框架，而是运行在 Kubernetes 上的集群级基础设施
 
-很多工程师在初次接触 AX 时，容易将其误解为一个单纯的 Python/TypeScript Agent 框架（如 LangChain 或 CrewAI）。**这是根本性的认知偏差。** 
+很多工程师初次接触 AX 时，会把它与 LangChain、CrewAI 放在同一类。真正的差别在于责任层：前者编排提示词与工具调用，AX 编排的是执行单元、隔离边界与资源生命周期。
 
-AX 是一个真正的**集群级基础设施软件（Cluster-Level Infrastructure）**。如果登录到部署了 Google AX 的 Kubernetes 生产集群，通过 `kubectl get pods -n ax-system`，你看到的是如下分工明确的系统级组件拓扑：
+登录部署了 AX 的集群执行 `kubectl get pods -n ax-system`，看到的是控制面与数据面两组系统组件，而不是业务 Agent 本身。
 
-```
+```text
+# 不变式：控制面只写期望状态，数据面按 Actor 状态分配资源，出站流量统一经过 Gateway
                     ┌────────────────────────────────────────────────────────┐
                     │            Google AX 生产集群物理拓扑全景               │
                     └────────────────────────────────────────────────────────┘
@@ -55,7 +69,7 @@ AX 是一个真正的**集群级基础设施软件（Cluster-Level Infrastructur
    │   │                                                                │   │  │
    │   │   ┌────────────────────────────────────────────────────────┐   │   │  │
    │   │   │  Actor Multiplexer (高密多路复用调度内核)              │   │   │  │
-   │   │   │  • 活跃 Actor 协程队列 (500+ Sessions / Worker)        │   │   │  │
+   │   │   │  • 活跃 Actor 协程队列 (数百 Sessions / Worker)        │   │   │  │
    │   │   │  • Suspend/Resume 快照控制器 (内存增量换出引擎)        │   │   │  │
    │   │   └───────────────────────────┬────────────────────────────┘   │   │  │
    │   │                               │                                │   │  │
@@ -83,39 +97,30 @@ AX 是一个真正的**集群级基础设施软件（Cluster-Level Infrastructur
                              (Gemini / Claude / OpenAI)           (GitHub / npm / PyPI)
 ```
 
-### 控制面三大核心服务
-1. **`ax-controller-manager`**：
-   - 核心控制器守护进程。它持续监听 Kubernetes API Server 中 `ax.io/v1alpha1` 组下的所有自定义资源（CRD）；
-   - 负责驱动四大原语的状态机调和循环（Reconcile Loop），例如：当收到新的 `Task` 时，定位并绑定对应的 `Workspace` 和 `Model`，将调度请求下发至计算节点的 `agent-substrate-worker`。
-2. **`ax-webhook-server`**：
-   - 准入控制 Webhook。负责在资源持久化到 etcd 前进行强校验；
-   - 强制为所有未经授权的 Agent 注入 `gVisor`（`runtimeClassName: gvisor`）沙箱运行时，杜绝研发误配置裸 runc 容器；
-   - 校验 `Gateway` 白名单格式，防御非法通配符（如禁止配 `*` 放行全网）。
-3. **`ax-agent-registry`（可选内置组件）**：
-   - 管理预置的 Agent 技能包（Skills Bundle）与 Model Context Protocol (MCP) 镜像元数据，加速节点端加载。
+> **图 1**：AX 的物理拓扑分为控制面与数据面：前者只处理声明与准入，后者承担 Actor 多路复用、沙箱隔离与出站收敛。
 
-### 数据面三大支柱
-1. **`agent-substrate-worker`（核心计算引擎）**：
-   - 采用类似虚拟化超级宿主（Hyper-host）的设计，在每个算力节点常驻。
-   - 它不直接为每个 Agent 起一个 K8s Pod，而是在进程内通过协程与精细的 Linux cgroups v2 目录切片，将数百个 Agent 会话组织为高并发 Actor；
-   - 负责在 Agent 等待模型回复时执行内存 Checkpoint，并在事件到来时亚秒级复苏。
-2. **`ax-gateway-proxy`（零信任网络护栏）**：
-   - 基于 Envoy 与自定义 Go/Wasm ExtProc 插件构建；
-   - 劫持沙箱的所有出站网络流量（Egress Traffic）。沙箱内甚至不需要配置代理环境变量，所有 TCP/HTTP 流量被 iptables 透明重定向至此网关；
-   - 阻止一切未经白名单批准的外部连接，并把沙箱内可能无意打印或外泄的平台级 API Key 动态替换为一次性握手令牌。
-3. **`gVisor (runsc)` 沙箱隔离层**：
-   - 提供硬件级隔离的安全性，同时保留轻量级容器的启动开销。
+### 控制面只做三件事：准入、调和与注册
+
+- **`ax-controller-manager`**：监听 `ax.io/v1alpha1` CRD，驱动 `Task`、`Workspace`、`Gateway`、`Model` 的调和循环，把调度请求下发给 Worker；
+- **`ax-webhook-server`**：在对象落盘前做 Schema 校验，强制注入 gVisor 运行时，并拒绝非法的 Gateway 通配符；
+- **`ax-agent-registry`（可选）**：缓存技能包与 MCP 镜像元数据，减少节点端首次加载时间。
+
+### 数据面把三件事做深：多路复用、出站收敛与系统调用隔离
+
+- **`agent-substrate-worker`**：常驻节点，在进程内用协程与 cgroups v2 切片组织大量 Actor；等待期挂起，事件到达时恢复；
+- **`ax-gateway-proxy`**：基于 Envoy 与 ExtProc 插件，透明劫持沙箱出站流量，按白名单放行并剥离敏感头；
+- **`gVisor (runsc)`**：提供用户态内核边界，在保留容器级启动开销的同时缩小宿主机攻击面。
 
 ---
 
-## 二、 生产集群安装与环境前置要求
+## §2 先把 gVisor 运行时与 AX 控制面装对，后面的声明才有意义
 
-在运行首个 AX 任务之前，集群必须具备支持 gVisor 的运行时环境。
+在提交第一份清单之前，集群必须满足两个前置：节点能运行 `runsc`，控制面能通过 Webhook 强制沙箱。否则后面的 YAML 只是看起来正确。
 
-### 1. 节点前置检查：确认 gVisor RuntimeClass 就绪
-登录任意 Kubernetes 1.28+ 工作节点，确保底层已安装 `runsc`，并在 containerd 中配置了运行时管道：
+### 节点前置：RuntimeClass 不存在时，沙箱声明会被静默降级
 
 ```bash
+# 不变式：节点必须已注册 gvisor RuntimeClass，否则 Task 可能回退到 runc
 # 1. 验证节点物理宿主机是否具备 runsc 可执行文件
 runsc --version
 # 输出示例: runsc version release-20260815.0 (x86_64)
@@ -127,6 +132,7 @@ kubectl get runtimeclass
 若未注册，应用以下极简 `RuntimeClass` 声明：
 
 ```yaml
+# 不变式：RuntimeClass 是沙箱声明的落地锚点，name 必须与 Task 的 securityContext 对齐
 # gvisor-runtimeclass.yaml
 apiVersion: node.k8s.io/v1
 kind: RuntimeClass
@@ -135,10 +141,12 @@ metadata:
 handler: runsc
 ```
 
-### 2. 通过官方 Helm 部署 AX 控制平面
-Google 提供了开箱即用的 Helm Chart：
+如果 `kubectl get runtimeclass` 没有 `gvisor`，先应用上面的声明；否则 `securityContext.sandbox: gVisor` 可能被忽略，Agent 实际运行在共享内核的 runc 中。
+
+### 控制面安装：Helm 只负责组件就绪，不负责安全默认值
 
 ```bash
+# 不变式：安装参数必须显式打开凭据脱敏与默认沙箱，不能依赖 Chart 默认值
 # 1. 添加 Google AX 官方仓库
 helm repo add google-ax https://charts.agentexecutor.io
 helm repo update
@@ -154,12 +162,13 @@ helm install ax-core google-ax/ax-operator \
 # 3. 校验组件就绪状态
 kubectl get pods -n ax-system -o wide
 ```
-输出应展示 `ax-controller-manager`、`ax-webhook` 以及就绪的 `agent-substrate-worker` Pod 处于 `Running` 状态。
 
-### 3. 安装并配置开发者命令行工具 `ax`
-`ax` 是官方专门为开发者打造的交互式 CLI，其语法设计完全继承了 `kubectl` 的肌肉记忆，但针对 Agent 的流式输出、终端交互与快照调试进行了深度特化。
+安装完成后，`kubectl get pods -n ax-system` 应看到控制器、Webhook 与 Worker 就绪。Worker 副本数决定资源池上限，后续 Actor 密度受它约束。
+
+### CLI 前置：`ax doctor` 检查的是控制面合同，不是网络连通性
 
 ```bash
+# 不变式：ax CLI 只操作声明式 API，本地不保存 Agent 状态
 # 1. 下载并安装 ax 二进制
 curl -fsSL https://dl.agentexecutor.io/cli/install.sh | bash
 
@@ -177,22 +186,25 @@ ax doctor
 # [✓] gVisor RuntimeClass detected
 ```
 
+`ax doctor` 的检查项对应四层合同：API Server、CRD、Worker 池与 RuntimeClass。任何一项失败，都应先修集群，而不是改 YAML 绕过。
+
 ---
 
-## 三、 四大声明式原语实战：一套可直接运行的生产级 YAML 清单
+## §3 四份清单各自只回答一个问题：模型、出口、工作区与任务
 
-理解 AX 的最好方式不是看抽象规范，而是亲手写一套完整的资源清单。假设我们要编排一个专门负责**“支付微服务重构与自动化单元测试补全”**的自主 Coding Agent。
+理解 AX 的最好方式不是背规范，而是写一套能跑的最小清单。下面的例子编排一个支付服务重构 Agent，四份 YAML 分别绑定一个责任边界：
 
-我们需要依次声明：
-1. **`Model`**：声明 LLM 访问端点与凭证；
-2. **`Gateway`**：声明沙箱出站网络白名单；
-3. **`Workspace`**：预先加载 Git 仓库与 Python 虚拟环境；
-4. **`Task`**：装配上述资源，下发具体的执行指令。
+1. **`Model`**：声明 LLM 端点、凭据引用与预算；
+2. **`Gateway`**：声明沙箱能访问的外部域名与端口；
+3. **`Workspace`**：预加载仓库、存储与 MCP 工具；
+4. **`Task`**：装配前三者并下发执行指令。
 
-### 1. `Model`：大模型连接与预算配额管理
-杜绝在代码里明文硬编码 `OPENAI_API_KEY` 或 `GEMINI_API_KEY`。在 AX 中，模型被视作第一等受控基础设施：
+### Model 把凭据与预算从代码里拿出来
+
+明文 API Key 一旦进入沙箱，提示词注入就可能把它带出。AX 把模型访问收敛为 `Model` 对象，凭据只以 Secret 引用形式存在。
 
 ```yaml
+# 不变式：凭据只以 Secret 引用进入控制器，沙箱永远拿不到明文 Key
 # 01-model.yaml
 apiVersion: ax.io/v1alpha1
 kind: Model
@@ -215,10 +227,12 @@ spec:
       name: claude-3-7-sonnet
 ```
 
-### 2. `Gateway`：出站网络零信任围栏
-Agent 在自主执行过程中需要从 GitHub 拉代码、向企业内部代码分析平台推报告，但**绝不允许其随意扫描内网或连接未授权公网服务器**：
+### Gateway 用白名单回答“Agent 能访问哪里”
+
+Agent 需要拉代码、装依赖、推报告，但不应随意扫描内网。`Gateway` 把出站访问变成显式声明，未列出的域名默认拒绝。
 
 ```yaml
+# 不变式：未列入 rules 的出站连接默认拒绝，私网网段必须显式屏蔽
 # 02-gateway.yaml
 apiVersion: ax.io/v1alpha1
 kind: Gateway
@@ -247,10 +261,12 @@ spec:
       - "X-Vault-Token"
 ```
 
-### 3. `Workspace`：代码仓库预热与 MCP 工具托管
-传统 Pod 最让人崩溃的就是每次启动花几十秒克隆几百兆的仓库。`Workspace` 原语使得环境准备与 Agent 执行生命周期完全解耦：
+### Workspace 把环境准备从执行期剥离
+
+传统 Pod 每次启动都要重新克隆仓库、装依赖。`Workspace` 把仓库、存储与 MCP 工具定义为可复用的环境单元，执行期只负责消费。
 
 ```yaml
+# 不变式：工作区状态与 Task 生命周期解耦，CoW 差分层负责快速重置
 # 03-workspace.yaml
 apiVersion: ax.io/v1alpha1
 kind: Workspace
@@ -284,10 +300,12 @@ spec:
                 key: dsn
 ```
 
-### 4. `Task`：编排装配与执行下发
-最后，我们编写 `Task` 实体，将上述定义拼装在一起，并设定资源配额与具体指令：
+### Task 只装配引用，不复制配置
+
+`Task` 不内联模型 Key、网络规则或仓库地址，只引用前三个对象。这样同一套环境可以被多个任务复用，审计也能沿引用链回溯。
 
 ```yaml
+# 不变式：Task 只声明期望状态与引用，实际执行由控制器调和到 Worker
 # 04-task.yaml
 apiVersion: ax.io/v1alpha1
 kind: Task
@@ -320,12 +338,14 @@ spec:
 
 ---
 
-## 四、 极客体验：`ax` CLI 全生命周期运维与排障实录
+## §4 ax CLI 把 Agent 运维压缩成 apply、watch、logs、ssh 四个动作
 
-准备好上述 YAML 后，我们可以直接使用 `ax` 命令行发起一整套现代化的 Agent 编排流水线。
+四份清单准备好后，CLI 的价值不是“更酷”，而是把声明提交、状态观测、日志追踪与沙箱排障收敛到同一条操作链。
 
-### 1. 一键提交任务并观察集群调度
+### apply 提交的是期望状态，不是一次性命令
+
 ```bash
+# 不变式：apply 只写期望状态，重复执行应保持幂等
 # 批量应用配置清单
 ax apply -f 01-model.yaml
 ax apply -f 02-gateway.yaml
@@ -336,71 +356,78 @@ ax apply -f 04-task.yaml
 ax get tasks
 ```
 
-控制台将输出清晰的结构化状态表格：
+`ax apply` 与 `kubectl apply` 一样，把清单写入 API Server。控制器随后调和出 Actor；若清单引用了不存在的 Workspace 或 Gateway，失败会停在 Task 状态里，而不是在 CLI 返回时暴露。
 
 ```text
+# 不变式：SUSPENDED 列反映 Actor 是否已让出 CPU，而不是任务是否失败
+# 示例输出
 NAME                        STATUS       SUSPENDED   WORKSPACE                 MODEL            AGE   NODE
 payment-refactor-job-001    Starting     false       payment-repo-workspace    gemini-2-5-pro   3s    node-us-c1-04
 code-review-agent-082       Suspended    true        frontend-dashboard        claude-3-7       42m   node-us-c1-02
 ```
 
-### 2. `ax watch`：交互式观测状态机跃迁
-Agent 的运行状态非常复杂（在思考、在等待流式响应、在调用本地 Shell、在挂起休眠）。`ax watch` 提供了一个如同 `htop` 般的实时动态 TUI 界面：
+### get 与 watch 回答两个不同问题：现在有什么、正在变成什么
 
 ```bash
+# 不变式：watch 只订阅状态投影，断线重连不会改变任务本身
+# 实时观测任务状态机与阶段跃迁
 ax watch payment-refactor-job-001
 ```
 
 ```text
+# 不变式：SUSPENDED 表示已交出 CPU，RUNNING 才允许执行工具
 ┌── Task: payment-refactor-job-001 [Namespace: default] ──────────────────────┐
-│ Status: RUNNING (Executing Tool)    Active Time: 00:04:12    Cost: $0.142    │
+│ Status: RUNNING (Executing Tool)    Active Time: <elapsed>   Cost: <metered> │
 │ Node: node-us-c1-04                 Sandbox: gVisor (runsc)  PID: 10482      │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ Lifecycle State Machine:                                                    │
-│ [Pending] ──> [Prewarming Workspace] ──> [Running] ──> [Suspended (0.8s)]   │
+│ [Pending] ──> [Prewarming Workspace] ──> [Running] ──> [Suspended (亚秒级)] │
 │                                                ▲               │            │
 │                                                └────── [Resumed] ◄──────────┘
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ Current Phase: Invoking Shell                                               │
 │ Command: pytest tests/test_billing.py -v                                    │
-│ Egress Traffic: 12.4 KB/s [Gateway: payment-agent-egress (Allowlisted)]     │
+│ Egress Traffic: active [Gateway: payment-agent-egress (Allowlisted)]        │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-仔细观察状态跃迁：
-- 当 Agent 把修改好的代码写入磁盘并调用大模型生成单元测试时，状态栏在 **800 毫秒内闪烁切换为 `Suspended`**；
-- 此时检查底层节点的 CPU 监控，该任务占用的 CPU 配额**立刻被降为 0**；
-- 当 LLM 吐出第一批 Token 时，任务以惊人的速度直接 `Resumed`，无缝拉起。
+`ax watch` 的关键不是动画，而是把生命周期状态与资源占用放在同一屏。看到 `Suspended` 时，节点不应再为该 Actor 计入 CPU 配额；看到 `Running` 时，才应出现工具调用与出口流量。
 
-### 3. `ax logs -f`：追踪流式思考与工具执行流
+### logs 把思考链、工具调用与底层输出分成三条流
+
 ```bash
+# 不变式：日志必须保留阶段标记，否则无法区分模型决策与环境执行失败
+# 持续跟踪 Agent 的思考链与工具调用日志
 ax logs -f payment-refactor-job-001
 ```
 
-终端将清晰以不同颜色区分 Agent 的内心思考链（Thinking Trace）、工具输入以及底层执行输出：
-
 ```text
+# 不变式：THINKING、TOOL_CALL、TOOL_OUTPUT 必须可区分
 [THINKING] 扫描到 billing/reconcile.py 第 142 行存在浮点数相除操作，可能引发精度截断。
 [TOOL_CALL] Workspace.writeFile -> billing/reconcile.py
 [TOOL_OUTPUT] File written successfully (24 lines modified).
 [THINKING] 正在生成对应的 pytest 单元测试...
 [AGENT SUBSTRATE] Turn complete. Suspending actor state to memory cache.
-... (等待模型流式响应 12 秒，期间不消耗节点 CPU 周期) ...
-[AGENT SUBSTRATE] Model stream arrived. Resuming actor in 140ms.
+... (等待模型流式响应，期间不消耗节点 CPU 周期) ...
+[AGENT SUBSTRATE] Model stream arrived. Resuming actor (亚秒级).
 [TOOL_CALL] Bash.execute -> pytest tests/test_billing.py -v
-[TOOL_OUTPUT] ===================== 12 passed in 1.45s =====================
+[TOOL_OUTPUT] ===================== 12 passed =====================
 ```
 
-### 4. `ax ssh`：穿透 gVisor 物理沙箱排查疑难杂症
-当 Agent 在执行代码时卡住或遇到意想不到的环境依赖错误时，平台工程师最痛苦的就是无法复现现场。在传统 K8s 中，由于 Pod 可能处于 CrashLoop 或已经完成退出，现场极其脆弱。
+三类日志混在一起时，排障会退化成猜谜。AX 用不同通道区分模型决策、工具输入与执行输出，至少能先判断失败发生在哪一层。
 
-AX 提供了杀手级特性 —— **`ax ssh`**。它允许你在不破坏当前 Agent 运行时状态的前提下，直接穿透到 Agent 所在的 gVisor 沙箱内部：
+### ssh 穿透的是沙箱边界，不是宿主机
+
+当 Agent 卡住或遇到环境依赖错误时，平台工程师最痛苦的是无法复现现场。在传统 K8s 中，Pod 可能已 CrashLoop 或退出，现场极其脆弱。`ax ssh` 允许在不破坏运行时状态的前提下进入 Agent 的 gVisor 沙箱：
 
 ```bash
+# 不变式：调试会话与 Agent 共享沙箱视图，但不得绕过 Gateway 的出站策略
+# 穿透 gVisor 沙箱开启调试子 shell
 ax ssh payment-refactor-job-001
 ```
 
 ```text
+# 不变式：沙箱内的未授权出站连接仍应被 Gateway 拒绝
 Connecting to sandbox payment-refactor-job-001 via gVisor Sentry bridge...
 Spawned debug sub-shell in /workspace. Notice: You are within runsc sandbox.
 
@@ -420,16 +447,18 @@ curl: (7) Failed to connect to www.google.com port 443: Connection refused by AX
 (sandbox-env) root@ax-sandbox:/workspace# exit
 Connection closed.
 ```
-这不仅验证了交互排障的丝滑程度，更直接证明了 **Gateway 的出站白名单在沙箱内部被内核级透明强制拦截**！
+
+`ax ssh` 解决的是“现场已消失”的问题：只要 Actor 还在，就能进入同一挂载命名空间查看文件与进程。它同时也是验证 Gateway 是否真正生效的手段——沙箱内发起的未授权连接应当被拒绝。
 
 ---
 
-## 五、 端到端运转剖析：一个执行回合（Turn）的内部时序闭环
+## §5 一个 Turn 的闭环由“计算—挂起—唤醒”三次状态跃迁构成
 
-为了彻底看清控制面与数据面如何协同，我们梳理出一个 Agent 单次回合（Turn）从指令下发到执行完成的真实时序图：
+把前面的组件放回时间轴，一个 Turn 的闭环可以压缩成三段：沙箱内计算、等待 I/O 时挂起、事件到达后恢复。控制面只负责把期望状态写回 etcd。
 
 ```mermaid
 sequenceDiagram
+    %% 不变式：只有计算期占用 CPU，等待期必须释放配额并由事件唤醒
     autonumber
     actor Dev as 开发者 / CLI
     participant K8s as K8s API (etcd)
@@ -474,41 +503,64 @@ sequenceDiagram
     Dev->>K8s: ax watch 收到完成信号
 ```
 
-在这个闭环中，**整个生命周期的核心精髓就是“只有真正在执行计算的几百毫秒才消耗 CPU，其余漫长的等待期全部处于静默冻结”**。这就是为什么单台节点能够容纳数十倍于传统 K8s 的 Agent 规模。
+> **图 2**：一个 Turn 的控制流与数据流：声明经控制器落到 Worker，沙箱在计算与等待之间切换，Gateway 在出站路径上做白名单与脱敏。
+
+这张时序图解释了密度的来源：CPU 只在 `Sandbox` 执行本地脚本或工具时被占用；等待 LLM 与人工审批的阶段，Actor 处于挂起态。控制面写回 etcd 的是 `Task` 状态，不是每一轮的内存页。
 
 ---
 
-## 六、 生产落地三大陷阱与防御建议
+## §6 生产落地先防三类静默失败：降级、漏配与存储错配
 
-在实际生产集群中使用 AX 时，以下三个“深坑”必须提前防范：
+AX 的多数事故不是组件崩溃，而是配置看起来生效、实际没有生效。三类静默失败的共同点是健康检查看不到，只有安全审计、依赖安装或并发恢复时才会暴露。
 
-### 1. 宿主机内核模块缺失导致 gVisor 静默降级
-- **事故现象**：Task 跑得非常顺畅，但安全团队扫描发现 Agent 竟然可以直接看到宿主机的 `/proc/cpuinfo` 和所有物理网卡。
-- **底层根因**：节点未正确配置 `RuntimeClass`，或 containerd 配置中回退到了裸 `runc`。
-- **防御准则**：在 `ax-webhook` 配置中启用 `strictSandboxValidation: true`。凡未命中 `runsc` 运行时的节点，严禁创建任何 `Task`。
+| 静默失败 | 表面症状 | 根因 | 防御动作 |
+| --- | --- | --- | --- |
+| 沙箱降级 | Task 正常运行，但能看到宿主机信息 | RuntimeClass 缺失或 containerd 回退到 runc | 开启 `strictSandboxValidation`，拒绝非 `runsc` 节点 |
+| 网关漏配 | `pip`/`npm` 超时，Agent 陷入重试 | 元数据域名与下载 CDN 域名不同 | 用 `ax inspect gateway --audit-logs` 生成补丁 |
+| 存储错配 | 并发恢复时尾延迟明显抬升 | CoW 差分层落在网络盘 | 差分层使用本地 NVMe，完成后异步归档 |
 
-### 2. Gateway 白名单漏配导致的“神秘超时”
-- **事故现象**：Agent 在执行 `pip install pytest` 时频繁报错 `ReadTimeout` 或连接失败，Agent 不明所以陷入重试死循环。
-- **底层根因**：很多依赖管理工具（如 npm、pip）其元数据服务与包下载 CDN 域名并不相同。例如 pip 不仅要放行 `pypi.org`，还必须放行 `files.pythonhosted.org`。
-- **防御准则**：善用 `ax inspect gateway <name> --audit-logs`，网关会精确打印拦截日志（Blocked Domain），根据审计日志一键生成推荐的补丁声明。
+> **表 1**：三类静默失败都不体现在组件存活探针上，必须用运行时校验、出口审计与存储选型分别设门禁。
 
-### 3. Workspace 存储卷选型不当引发挂起唤醒抖动
-- **事故现象**：当同时有 100 个 Agent 被唤醒时，系统的 Resume 耗时从 200ms 飙升至 5 秒以上，出现严重的 I/O 等待尖刺。
-- **底层根因**：将 `Workspace` 挂载在基于网络的低性能 NFS 或云厂商普通分布式块存储（EBS/云硬盘）上，无法承受并发的 CoW 随机快照读写。
-- **防御准则**：**Workspace 的临时差分层必须强制使用节点本地 NVMe SSD（Local SSD / hostPath 配额卷）**；只有当任务完成需要归档时，再异步将最终产物推至远程对象存储。
+### 沙箱降级：Task 能跑，但隔离已经消失
+
+- **事故现象**：Task 运行顺畅，但安全扫描发现 Agent 能看到宿主机的 `/proc/cpuinfo` 与物理网卡；
+- **底层根因**：节点未正确配置 `RuntimeClass`，或 containerd 配置回退到裸 `runc`；
+- **防御准则**：在 `ax-webhook` 中启用 `strictSandboxValidation: true`，未命中 `runsc` 的节点严禁创建 `Task`。
+
+### 网关漏配：依赖装不上，Agent 却只会重试
+
+- **事故现象**：`pip install` 频繁 `ReadTimeout`，Agent 不明所以地循环重试；
+- **底层根因**：依赖工具的元数据服务与包下载 CDN 往往不是同一个域名，只放行主域名不够；
+- **防御准则**：用 `ax inspect gateway <name> --audit-logs` 查看被拦截域名，再按审计日志补白名单。
+
+### 存储错配：挂起恢复被网络盘拖成尾延迟
+
+- **事故现象**：并发唤醒升高时，Resume 尾延迟明显抬升，出现 I/O 等待尖刺；
+- **底层根因**：`Workspace` 差分层挂在低性能 NFS 或普通分布式块存储上，无法承受并发 CoW 随机读写；
+- **防御准则**：差分层强制使用节点本地 NVMe；任务完成后再异步把最终产物推到远程对象存储。
 
 ---
 
-## 总结与专栏预告
+## 总结与重点回溯
 
-通过本文的实战演练，我们彻底厘清了 Google AX 的底座全景：
-1. **控制面遵循标准的 Kubernetes 哲学**：使用 `ax.io/v1alpha1` CRD 驱动一切，开发者零心智负担上手；
-2. **数据面依托 Agent Substrate 与 gVisor**：彻底破除了一 Pod 一 Agent 的算力浪费，将 Actor 密集多路复用与零信任沙箱做成了云原生标准件；
-3. **`ax` CLI 提供极致调试体验**：让 Agent 的运维、追踪和排障如同传统 Linux 进程般透明可控。
+AX 的工程价值在于把 Agent 的“声明、隔离、恢复、排障”拆成可独立验证的四层，而不是把复杂度藏进一个 CLI。只要四层合同有一层没闭合，表面上的成功就会在安全审计或并发恢复时暴露。
 
-但是，一个最关键的技术迷局依然笼罩在底层：**Agent Substrate 到底是如何在单个 Worker Pod 内部组织成百上千个 Agent 的？它的协程调度与 cgroups 隔离是如何协作的？**
+判断一次 AX 部署是否可信，可以按本文顺序反查：RuntimeClass 是否真的生效、四份清单是否只通过引用装配、Turn 等待期是否真的让出 CPU、生产陷阱是否有对应的观测与门禁。
 
-下一篇，我们将直接拆解 AX 最核心的数据面黑盒：**《核心底座：Agent Substrate 高密度 Actor 多路复用与资源池化》**，深入剖析其底层运行时与协程调度引擎的每一行核心设计！
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 |
+| --- | --- | --- | --- |
+| AX 是集群级基础设施而非 Agent 框架 | 若只需单机提示词编排，引入 AX 属于过度设计 | §1 | 图 1 |
+| 控制面只写期望状态 | 控制器或 Webhook 不可用时，声明无法落地 | §1、§4 | 图 1 |
+| gVisor RuntimeClass 必须在节点侧就绪 | 节点未安装 `runsc` 时会静默回退 `runc` | §2、§6 | 表 1 |
+| 四份清单通过引用装配 | 引用对象缺失时 Task 停在失败态 | §3 | 图 1 |
+| `apply` 幂等而 `watch` 只观测 | CLI 不是状态存储，断线不影响控制器调和 | §4 | 图 2 |
+| 等待期必须挂起并释放 CPU | 快照过大或存储过慢时，恢复尾延迟会抬升 | §5、§6 | 图 2、表 1 |
+| Gateway 白名单要覆盖元数据与 CDN 域名 | 只放行主域名会导致依赖安装超时 | §6 | 表 1 |
+| CoW 差分层应落在本地 NVMe | 网络盘在并发恢复时成为瓶颈 | §6 | 表 1 |
+
+> **表 2**：本文八条核心判据的成立前提、失效边界与正文证据位置回溯。
+
+*(注：文中的恢复时延与并发规模用于说明状态机行为，不是生产压测结果；实际表现取决于快照大小、节点存储与上游模型延迟。系列下一篇将拆解 Agent Substrate 如何在单 Worker 内组织大量 Actor。)*
 
 ---
 
@@ -516,7 +568,6 @@ sequenceDiagram
 
 1. **Google AX 开源项目代码仓库**：[github.com/google/ax](https://github.com/google/ax)
 2. **Google AX 官方快速上手与架构规范**：[agentexecutor.io/docs/getting-started](https://agentexecutor.io/docs/getting-started)
-3. **Google gVisor 架构与安全模型**：[gvisor.dev/docs/architecture_guide](https://gvisor.dev/docs/architecture_guide/)
+3. **Google gVisor 架构与安全模型**：[gvisor.dev/docs/architecture_guide/](https://gvisor.dev/docs/architecture_guide/)
 4. **Kubernetes CRD 与 Operator 设计规范**：[kubernetes.io/docs/concepts/extend-kubernetes/operator/](https://kubernetes.io/docs/concepts/extend-kubernetes/operator/)
 5. **Model Context Protocol (MCP) 生产规范与集成**：[modelcontextprotocol.io](https://modelcontextprotocol.io)
-

@@ -1,7 +1,8 @@
 ---
-title: "CRD 多版本无损演进与 Conversion Webhooks：Hub-and-Spoke 拓扑模型与 etcd 存储迁移实战"
+title: "CRD 多版本无损演进、Hub-and-Spoke 转换与 etcd 存储迁移"
 description: "Kubernetes Operator 与 Controller-Runtime 内核第 4 篇：深入拆解自定义资源（CRD）从 v1alpha1 到 v1beta1、v1 的多版本生命周期演进。详解 Hub-and-Spoke（星型拓扑）模型、conversion.Hub 与 conversion.Convertible 双向转换接口，分析无损数据往返（Lossless Round-tripping）的 Annotation 暂存设计，以及利用 kube-storage-migrator 完成 etcd 底层数据平滑升迁的生产全流程。"
 publishedAt: "2026-11-26"
+updatedAt: '2026-12-07'
 tags:
   - "Kubernetes"
   - "Operator"
@@ -14,13 +15,25 @@ featured: false
 draft: false
 ---
 
-**TL;DR：** 生产级 Kubernetes 平台最忌讳的是“破坏性升级”。当业务平台演进迭代时，我们不可能要求成百上千个业务方同步修改 YAML 并停机发布。Kubernetes 的声明式 API 哲学要求：**同一个资源可以同时以多种版本（如 `v1alpha1`、`v1beta1`、`v1`）被不同客户端并发读取和写入，而底层 etcd 中只持久化单一标准存储版本（Storage Version）**。实现这一魔法的工业级方案是 **Conversion Webhook** 与 **Hub-and-Spoke（中心星型）拓扑模型**。本文深度剖析 `conversion.Hub` 与 `conversion.Convertible` 的接口契约，详解如何在结构演进中通过 Annotation 机制实现无损数据往返（Lossless Round-tripping），并给出利用 `kube-storage-migrator` 完成 etcd 底层数据无缝升级的落地全景。
+**TL;DR：** 生产平台不能要求成百上千个业务方同步改 YAML 再停机升级。Kubernetes 的声明式 API 允许同一资源以多个版本被读写，但 etcd 只持久化一个存储版本。本文拆解 Hub-and-Spoke 如何把 N 个版本的网状转换收敛为 O(N)，解释 `conversion.Hub` / `Convertible` 的契约，并给出基于 Annotation 的无损往返与 `kube-storage-migrator` 的存量数据迁移路径。
+
+## 前言
+
+CRD 的版本演进有一个容易被低估的约束：客户端并不共享同一个发布节奏。旧版 Operator、业务方脚本、巡检工具可能仍在使用 `v1alpha1`，而平台团队想尽快把存储版本推进到 `v1`。
+
+如果为了升级而要求所有客户端同时切换，升级就变成一次全站停机；如果放任每个版本各自直连，转换逻辑会随版本数量平方增长。Conversion Webhook 解决的正是这个夹缝：让多版本并存，同时把 etcd 的物理格式收敛到单一版本。
+
+> **核心命题卡**
+> - **核心问题**：如何在不停机、不要求客户端同步升级的前提下，让同一 CRD 的多个版本并发读写，而 etcd 只保存一个稳定存储版本？
+> - **核心判断**：版本转换必须收敛为 Hub-and-Spoke 星型拓扑，所有 Spoke 只与 Hub 双向转换；无法被 Hub 表达的字段必须显式暂存，否则一次写入就会造成永久丢失。改 `storage: true` 只影响新写入，存量数据仍需迁移工具重写。
+> - **适用边界**：适用于需要长期兼容多客户端版本的 CRD；单版本内部字段调整或可接受停机重建的资源，不必引入 Conversion Webhook 与迁移链路。
+> - **跳读索引**：网状 vs 星型拓扑 → §1；Hub/Convertible 契约与转换时机 → §2；无损往返 → §3；存储迁移 → §4；总结反查 → 文末
 
 ---
 
-## 一、 CRD 版本演进的两难困境：全网状转换 vs 星型拓扑
+## §1 为什么 N 个版本不能两两直连：网状转换的 O(N²) 债务与星型拓扑的收敛
 
-如果一个自定义资源定义（CRD）拥有 3 个版本（$v_1, v_2, v_3$），如果要让任意版本的客户端都能读取由其他版本写入的数据，最朴素的做法是为每两个版本之间编写双向转换逻辑：
+假设 CRD 有 3 个版本，要让任意版本客户端读取其他版本写入的数据，最朴素的做法是给每对版本写一份双向转换。版本少时还能忍受，版本一多就会失控。
 
 ```mermaid
 flowchart LR
@@ -38,16 +51,29 @@ flowchart LR
     end
 ```
 
-- **全网状转换（Mesh）**：随着版本数量 $N$ 的增长，需要维护 $N(N-1)$ 条转换通道，代码复杂度呈 $O(N^2)$ 爆炸，且极易引发环形转换死锁或字段丢失；
-- **Hub-and-Spoke（星型拓扑）**：Controller-Runtime 强制推行星型拓扑模型。开发者选定一个稳定版本（通常是最新的 `v1`）作为 **Hub（中心枢纽）**，其余所有历史版本（`v1alpha1`、`v1beta1`）仅需与 Hub 实现**一对一的双向转换**，系统维护复杂度骤降为 $O(N)$。
+> **图 1**：网状模型把转换责任摊到每对版本之间；星型模型把责任收敛到 Hub，Spoke 只关心自己与 Hub 的映射。
+
+两种拓扑的差异不只是代码行数：
+
+| 维度 | 全网状 Mesh | Hub-and-Spoke 星型 |
+| --- | --- | --- |
+| 转换通道数量 | `N(N-1)` 条单向或 `N(N-1)/2` 对双向 | `N-1` 组 Spoke↔Hub |
+| 复杂度随版本增长 | `O(N²)` | `O(N)` |
+| 新增版本的成本 | 需要与所有存量版本建立映射 | 只需实现与 Hub 的一对转换 |
+| 主要失效模式 | 环形转换、路径不一致、字段在多次跳转中丢失 | Hub 表达不了的字段需显式暂存 |
+
+> **表 1**：Hub-and-Spoke 用“所有版本都经过 Hub”换取线性复杂度，代价是 Hub 必须成为字段语义的唯一权威。
+
+为什么 controller-runtime 强制星型？因为转换的方向越多，越难保证“A→B→C”和“A→C”得到同一结果。把所有路径压成 Spoke→Hub→Spoke 后，任意两个版本之间的转换只有一条确定的组合路径，审计和测试都从平方级降到线性级。
 
 ---
 
-## 二、 核心接口契约：`conversion.Hub` 与 `conversion.Convertible`
+## §2 为什么转换契约只有两个接口：API Server 在内存里完成版本协调
 
-在 `sigs.k8s.io/controller-runtime/pkg/conversion` 包中，仅有两个纯粹的核心接口：
+`sigs.k8s.io/controller-runtime/pkg/conversion` 只定义了两个核心接口。接口越窄，越不容易在版本演进中绑死实现。
 
 ```go
+// 不变量：Hub 是类型标记；Spoke 必须同时实现 ConvertTo 与 ConvertFrom
 // Hub 标记该类型是所有版本转换的中心枢纽
 type Hub interface {
     Hub() // 空方法，作为编译期类型标记
@@ -65,12 +91,10 @@ type Convertible interface {
 }
 ```
 
-### 2.1 转换时机：API Server 的内部协调状态机
-
-当客户端向 `kube-apiserver` 发起请求时，Conversion Webhook 的触发流程如下：
+转换发生在 API Server 的请求路径上，而不是控制器里。客户端请求哪个版本，API Server 就从 etcd 读出存储版本，再按需调用 Webhook 转换：
 
 ```mermaid
-flowchart TD
+flowchart LR
     Client["客户端使用 v1beta1 请求 GET /apis/.../v1beta1/redisclusters/my-redis"] --> APIServer["kube-apiserver"]
     APIServer --> ReadEtcd[("从 etcd 读取持久化数据<br/>(存储版本当前为 v1 Hub)")]
     ReadEtcd --> Check{"客户端请求版本 == 存储版本?"}
@@ -80,19 +104,27 @@ flowchart TD
     Exec --> SendResp["返回转换后的 v1beta1 给客户端"]
 ```
 
-无论是 `GET`、`LIST`、`CREATE` 还是 `UPDATE`，`kube-apiserver` 都会在内存中协调这一转换，对上层调用方完全透明。
+> **图 2**：转换对客户端透明，但每次跨版本读写都多了一次 API Server 到 Webhook 的网络往返；版本命中存储版本时才能短路。
+
+这里有一个常被忽略的性能边界：`GET` 单个对象、`LIST` 大量对象、`CREATE` 与 `UPDATE` 都会触发转换，但触发次数不同。`LIST` 的转换成本与返回对象数量线性相关，因此大列表在跨版本读取时比单对象读取更容易放大延迟。
 
 ---
 
-## 三、 无损数据往返（Lossless Round-tripping）的工程艺术
+## §3 为什么无损往返必须依赖 Annotation 暂存：Hub 表达不了的字段不能静默丢失
 
-在版本演进过程中，最棘手的问题是**字段的生命周期不对称**：
-- 场景：`v1alpha1` 中有一个临时字段 `spec.legacyTimeout`，在 `v1` 中被废弃并移除；
-- 危机：当 `v1alpha1` 的客户端更新了 `legacyTimeout`，经过 `ConvertTo(v1)` 存入 etcd 后，由于 `v1` 没有该字段，如果不做特殊处理，这个数据就**永久丢失**了！后续如果其他工具使用 `v1alpha1` 再次读取，`legacyTimeout` 将凭空消失。
+版本演进时，字段的生命周期并不对称。`v1alpha1` 里的 `spec.legacyTimeout` 可能在 `v1` 中被废弃；如果转换只拷贝共有字段，这个值在写入 etcd 的那一刻就消失了。
 
-### 3.1 解决方案：基于 Annotation 的不可见字段暂存机制
+更隐蔽的是“往返丢失”：`v1alpha1` 客户端写入 `legacyTimeout`，经 `ConvertTo(v1)` 存盘；另一个仍用 `v1alpha1` 的工具读回时，字段已经不存在。它不会报错，只会让旧客户端看到一份被悄悄改写的配置。
 
-Controller-Runtime 提供了官方的字段暂存包（`controller-runtime/pkg/conversion`），利用内部 Annotation 将当前 Hub 无法表达的历史字段序列化保存：
+| 字段类型 | Hub 能否表达 | 转换策略 | 失败后果 |
+| --- | --- | --- | --- |
+| 共有字段 | 能 | 直接映射 | 无 |
+| 语义演进字段 | 能 | 显式类型/枚举转换 | 映射错误会导致语义漂移 |
+| Hub 不存在的历史字段 | 不能 | 序列化暂存到 Annotation，读回时还原 | 不暂存则永久丢失 |
+
+> **表 2**：无损往返的关键不是“把所有字段都塞进 Hub”，而是承认 Hub 有表达边界，并为边界外的字段设计显式暂存。
+
+controller-runtime 提供的官方做法，是把 Spoke 的完整对象序列化后写入 Hub 的 Annotation，读回时再提取：
 
 ```go
 // v1beta1 版本的实现
@@ -105,6 +137,7 @@ import (
 
 // ConvertTo 将 v1beta1 转换为 v1 (Hub)
 func (src *RedisCluster) ConvertTo(dstRaw ctrlconversion.Hub) error {
+    // 不变量：共有字段显式映射，Hub 无法表达的字段必须暂存而非丢弃
     dst := dstRaw.(*v1.RedisCluster)
 
     // 1. 常规共有字段直接拷贝
@@ -123,6 +156,7 @@ func (src *RedisCluster) ConvertTo(dstRaw ctrlconversion.Hub) error {
 
 // ConvertFrom 从 v1 (Hub) 还原为 v1beta1
 func (dst *RedisCluster) ConvertFrom(srcRaw ctrlconversion.Hub) error {
+    // 不变量：先还原共有字段，再用暂存数据覆盖 Spoke 独有字段
     src := srcRaw.(*v1.RedisCluster)
 
     // 1. 共有字段反向还原
@@ -135,13 +169,13 @@ func (dst *RedisCluster) ConvertFrom(srcRaw ctrlconversion.Hub) error {
 }
 ```
 
-通过这一精巧的机制，Kubernetes 确保了：**无论一个对象在多少个版本之间反复横跳读取修改，所有历史版本的特有属性绝不丢失**。
+这个机制的代价也要说清楚：Annotation 会随对象一起进入 etcd，暂存内容越大，对象体积越大；如果暂存的是整个旧对象，还需要注意它可能包含 `status` 等不应回写的字段。无损不等于无成本。
 
 ---
 
-## 四、 生产实战：零停机 etcd 存储迁移（Storage Migration）
+## §4 为什么改 `storage: true` 不等于存量数据已迁移：物理格式漂移与重写路径
 
-在 CRD 声明中，我们可以配置多个版本，但**必须且只能指定一个版本作为 `storage: true`**：
+CRD 可以声明多个 `served: true` 的版本，但只能有一个 `storage: true`。这个字段只决定“以后新写入的数据用哪个版本序列化”，不会回头改写 etcd 里已有的旧对象。
 
 ```yaml
 apiVersion: apiextensions.k8s.io/v1
@@ -159,28 +193,19 @@ spec:
           path: /convert
       conversionReviewVersions: ["v1"]
   versions:
+    # 不变量：served 控制对外版本，storage 控制 etcd 唯一物理格式
     - name: v1alpha1
       served: true
-      storage: false # 废弃存储
+      storage: false # 不再接收新写入
     - name: v1beta1
       served: true
       storage: false
     - name: v1
       served: true
-      storage: true  # 当前官方唯一持久化版本
+      storage: true  # 唯一持久化版本
 ```
 
-### 4.1 存量数据的“存储版本漂移”危机
-
-修改 CRD 的 `storage: true` 只是决定了**以后新写入的数据**以 `v1` 保存。在此之前已经写入 etcd 的成千上万条存量数据，**在底层物理上依然是老旧的 `v1alpha1` JSON 文本**！
-
-如果有一天集群要彻底废弃并移除 `v1alpha1` 代码：
-1. 一旦移除了 `v1alpha1` 的转换支持；
-2. API Server 从 etcd 读出旧格式数据时会因为找不到解码反序列化器而**全部瘫痪报反序列化错误**。
-
-### 4.2 使用 `kube-storage-migrator` 进行全量无损刷库
-
-必须在下线老版本前，执行存量数据的后台平滑重写：
+存量数据的风险在移除旧版本时才爆发：etcd 里仍有 `v1alpha1` 的 JSON，而 API Server 已经找不到对应的解码器，读取会直接失败。因此下线 `v1alpha1` 之前，必须先把存量对象重写为 `v1`。
 
 ```mermaid
 flowchart LR
@@ -190,22 +215,38 @@ flowchart LR
     APIServer -->|"4. 按照最新的 storage: true 重新写回 etcd"| Etcd[("etcd (物理格式更新为 v1)")]
 ```
 
-通过执行一次平滑的读取并原地更新（Dry-run No-op Update），所有老旧数据在 etcd 中被静默重写为最新的 `v1` 物理存储格式，此时才具备了在下个版本中彻底移除 `v1alpha1` 的安全前提。
+> **图 3**：迁移工具并不直接改 etcd，而是借 API Server 的转换与写入路径做一次原地重写；这也是它能复用 Conversion Webhook 的原因。
+
+迁移的顺序可以收敛成三步：
+
+1. **先上线 Hub 与所有 Spoke 的转换**，确认新旧版本双向读写都能通过。
+2. **再把 `storage: true` 切到 Hub**，让新写入使用新格式。
+3. **最后运行 `kube-storage-migrator` 重写存量**，确认无旧格式残留后，才允许移除旧版本。
+
+| 阶段 | 动作 | 验证点 | 回退方式 |
+| --- | --- | --- | --- |
+| 1 | 部署 Conversion Webhook | 跨版本 GET/LIST/CREATE/UPDATE 全部通过 | 关闭 Webhook，恢复单版本 |
+| 2 | 切换 storage 版本 | 新对象以 Hub 格式写入 | 改回旧 `storage: true` |
+| 3 | 重写存量数据 | etcd 中无旧版本物理格式 | 保留旧版本代码与解码器直至验证完成 |
+
+> **表 3**：迁移不是一次开关操作，而是“转换可用 → 新写入切换 → 存量重写 → 旧版本下线”的顺序约束。
 
 ---
 
-## 结论与演进思考
+## 总结与重点回溯
 
-CRD 的多版本演进是衡量一个平台型 Operator 是否具备企业级工程素养的分水岭：
-- **Hub-and-Spoke 模型** 将原本指数爆炸的转换关系收敛为线性可控的星型通道；
-- **Lossless Round-tripping** 通过注解暂存捍卫了数据一致性与向前兼容承诺；
-- **Storage Migration 机制** 彻底闭环了从逻辑 API 演进到底层物理 etcd 数据落地的无风险升迁。
+CRD 多版本演进的难点不在“写一个转换函数”，而在维持一条可验证的路径：任意版本写入、任意版本读回，字段语义不漂移，etcd 的物理格式最终收敛。Hub-and-Spoke 把转换关系压成线性，Annotation 暂存补上 Hub 的表达边界，迁移工具则把“逻辑上已经升级”变成“物理上真正升级”。
 
-至此，我们的 Operator 在外部 API 维度已经具备了无懈可击的接入与演进韧性。
+这三者缺一不可：只有星型拓扑，历史字段仍会在转换中丢失；只有字段暂存，网状转换的复杂度仍会失控；只有存储版本切换而没有存量重写，旧格式数据会在某次版本下线时集中爆雷。
 
-然而，在回到 Controller 的核心运行时后，我们必须面对分布式系统的终极挑战：**高可用主备容灾与数据清理安全**。如果有两台 Operator Pod 同时启动，如何确保只有一个在真正工作？当用户敲下 `kubectl delete` 时，如何确保云端挂载的负载均衡器与云盘被彻底回收，而不是直接把底层资源泄漏在机房？
-
-在下一篇文章中，我们将深度剖析 **高可用选主（Leader Election）、协调循环幂等性与 Finalizer 级联安全清理**。
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 所有 Spoke 只与 Hub 双向转换 | 需要选定唯一 Hub；多 Hub 会重新引入网状路径 | §1、§2 | 图 1、表 1 |
+| `ConvertTo` / `ConvertFrom` 必须成对实现 | 单边实现会在回读方向暴露类型断言或字段缺失 | §2 | 图 2、代码块 |
+| Hub 无法表达的字段必须 Annotation 暂存 | 暂存内容会增大对象体积，且需避免回写 `status` 等派生字段 | §3 | 表 2、代码块 |
+| `served` 与 `storage` 是两个独立开关 | 混淆两者会导致误以为“已切换存储版本” | §4 | YAML、表 3 |
+| 切换 `storage: true` 不迁移存量数据 | 旧格式残留会在移除旧版本解码器时集中失败 | §4 | 图 3、表 3 |
+| 存量重写必须走 API Server 转换路径 | 直接改 etcd 会绕过 Conversion Webhook 与合法性校验 | §4 | 图 3 |
 
 ## 参考资料
 

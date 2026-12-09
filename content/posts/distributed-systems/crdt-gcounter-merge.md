@@ -1,5 +1,5 @@
 ---
-title: "CRDT 计数器收敛原理：从半格公理到 G-Counter 与 PN-Counter 实现"
+title: "CRDT 计数器如何在半格公理下收敛并实现 G-Counter 与 PN-Counter"
 description: "无锁多主写入与离线协同依赖 CRDT（无冲突复制数据类型）。本文从半格数学公理出发，推导 G-Counter 只增计数器、PN-Counter 增减计数器与 LWW-Register 寄存器的状态机合并机制与生产权衡。"
 publishedAt: "2026-09-14"
 updatedAt: "2026-10-21"
@@ -9,9 +9,20 @@ featured: false
 series: "系统设计手记"
 ---
 
+## 前言
+
+强一致协议在分区时会牺牲写可用性。CRDT 换了一条路：不协调，只要求所有副本最终收敛到同一状态。这个保证不是工程技巧，而是半格代数——合并满足交换律、结合律与幂等性。
+但“最终一致”不等于“任意场景可用”。本文用 7 项确定性断言说明收敛，也把体积膨胀、时钟漂移和因果语义的边界摆出来。
+
+> **核心命题卡**
+> - **核心问题**：跨地域多活与移动端离线协同下，如何在无中心锁、消息乱序且可能重复投递的前提下，让并发写入确定性地收敛到同一状态？
+> - **核心机制**：把状态空间组织成 Join-Semilattice，合并算子满足交换律、结合律与幂等性；G-Counter 将写入隔离到节点私有槽位并逐槽位取 `max`，PN-Counter 拆成 P/Q 两个只增向量相减，LWW-Register 以 `(timestamp, node_id)` 全序决胜。
+> - **适用边界**：只提供最终一致性，不提供线性一致性；LWW 依赖物理时钟，时钟大幅漂移会静默丢弃正常写入；槽位长度随活跃节点数线性膨胀，需 Delta-CRDT 或分层架构收敛体积。
+> - **关键证据**：`experiments/crdt-gcounter/gcounter.py` 纯标准库仿真 7 项断言全部通过——合并顺序无关求和恒为 23、重复合并保持 12、PN-Counter 并发加减收敛为 4、LWW 平局由 node_id 稳定裁决。
+
 **TL;DR：** 在跨地域多活或移动端离线协同场景下，强一致性锁协议（如 2PC、Raft）会因为高网络时延或网络分区而无法提供写可用性。CRDT（Conflict-free Replicated Data Types）通过半格（Semi-Lattice）代数结构，赋予并发写入单调收敛的数学保证。G-Counter 将写入限定在各节点的私有槽位，状态合并通过逐槽位取极大值（`max`）完成，满足交换律、结合律与幂等性。针对减法操作，PN-Counter 拆解为两个正向只增计数器，解决了单槽减法被 `max` 吞噬的悖论。结合 LWW-Register（最后写入胜）的节点决胜规则，构建出无中心协调的分布式数据结构基石。
 
-## 一、破局之钥：强一致性瓶颈与半格公理
+## §1 分区下强一致锁失去写可用性，半格代数把收敛变成可证明的性质
 
 在 CAP 定理的约束下，传统分布式事务为了维护线性一致性，必须在写入路径上执行仲裁确认。当机房跨洋通信（时延 150ms+）或边缘设备断网时，写入被彻底阻塞。
 
@@ -22,7 +33,7 @@ series: "系统设计手记"
 2. **结合律（Associativity）**：\( (x \sqcup y) \sqcup z = x \sqcup (y \sqcup z) \)，多跳传递或批量批处理不改变结果。
 3. **幂等性（Idempotence）**：\( x \sqcup x = x \)，网络重试或重复消息投递不会导致状态重复累加。
 
-## 二、G-Counter（只增计数器）的状态结构与收敛
+## §2 G-Counter 用节点私有槽位加逐槽 max，把合并变成可交换的求和
 
 G-Counter（Grow-Only Counter）是最基础的 CvRDT。每个节点只能单调增加计数。
 
@@ -41,25 +52,27 @@ A 合并 B -> [max(5,0), max(0,7), max(0,0)] = [5, 7, 0]
 再合并 C -> [max(5,0), max(7,0), max(0,11)] = [5, 7, 11]
 
 当前总计 = 5 + 7 + 11 = 23
+# 不变量：合并结果是各节点槽位的上确界，逐槽位 max 与到达顺序、重复次数均无关
 ```
 
 ```python
 class GCounter:
     def __init__(self, n, i):
         self.v = [0] * n
-        self.i = i
+        self.i = i  # 不变量：节点 i 只写自己的槽位 v[i]，跨槽位写会破坏并发合并的因果性
 
     def inc(self, k=1):
-        self.v[self.i] += k
+        self.v[self.i] += k  # 不变量：槽位值单调递增，永不回退，因此 max 不会丢失已有增量
 
     def merge(self, other):
+        # 不变量：逐槽位 max 即半格 join，天然满足交换律、结合律与幂等性
         merged = [max(a, b) for a, b in zip(self.v, other.v)]
         c = GCounter(len(merged), self.i)
         c.v = merged
         return c
 
     def total(self):
-        return sum(self.v)
+        return sum(self.v)  # 不变量：总和等于各槽位独立增量之和，与合并路径无关
 ```
 
 ### 2. 状态机断言验证
@@ -69,7 +82,7 @@ class GCounter:
 - **重复合并幂等**：`A.merge(B).merge(B).merge(A)` 的总数依然是 12，无二次膨胀。
 - **槽位可见性**：节点 A 写入增量 3，节点 B 与之合并后立即在其私有视图中读取到 `[3, 0]`。
 
-## 三、减法难题：PN-Counter 的双半格解构
+## §3 PN-Counter 把减法拆成两个只增半格，否则 max 会吞掉减操作
 
 G-Counter 无法直接支持减法。如果节点直接将私有槽位从 5 扣减到 4，当它与远端持有旧值 5 的副本合并时，`max(4, 5)` 将返回 5，减法操作会被静默擦除。
 
@@ -92,19 +105,20 @@ class PNCounter:
     def __init__(self, n, i):
         self.p = [0] * n
         self.q = [0] * n
-        self.i = i
+        self.i = i  # 不变量：P 与 Q 都是只增向量，减法只能体现为 Q 的自增
 
     def inc(self, k=1):
-        self.p[self.i] += k
+        self.p[self.i] += k  # 不变量：累加只写入正向槽位
 
     def dec(self, k=1):
-        self.q[self.i] += k
+        self.q[self.i] += k  # 不变量：扣减转为负向槽位自增，避免被 max 吞掉旧值
 
     def value(self):
-        return sum(self.p) - sum(self.q)
+        return sum(self.p) - sum(self.q)  # 不变量：有效值等于两向量之和的差，允许为负
 
     def merge(self, other):
         c = PNCounter(len(self.p), self.i)
+        # 不变量：P、Q 分别独立取逐槽位 max，两个半格互不干扰
         c.p = [max(a, b) for a, b in zip(self.p, other.p)]
         c.q = [max(a, b) for a, b in zip(self.q, other.q)]
         return c
@@ -112,7 +126,7 @@ class PNCounter:
 
 在测试中，节点 X 并发执行（+10, -3），节点 Y 并发执行（+5, -8）。两节点双向合并后，无论以何种顺序合并，最终计算结果恒等于 4，且重复投递的减法合并不会导致重复扣减。
 
-## 四、寄存器赋值：LWW-Register 与决胜裁决
+## §4 LWW-Register 靠 (timestamp, node_id) 全序决胜，时钟漂移会静默丢写
 
 对于非数值类的变量赋值，系统采用 LWW-Register（Last-Write-Wins Register）。
 
@@ -131,14 +145,15 @@ LWW 寄存器维护状态三元组 `(wallclock_ts, node_id, value)`。
 class LWWRegister:
     def __init__(self, node):
         self.node = node
-        self.ts, self.val = -1, None
+        self.ts, self.val = -1, None  # 不变量：初始 (ts, node) 是全序下的最小元
 
     def set(self, ts, val):
         if ts > self.ts:
-            self.ts, self.val = ts, val
+            self.ts, self.val = ts, val  # 不变量：本地写入只接受严格更大的时间戳
 
     def merge(self, other):
         c = LWWRegister(self.node)
+        # 不变量：以 (ts, node_id) 字典序比较，任意合并顺序得到同一赢家
         if (other.ts, other.node) > (self.ts, self.node):
             c.ts, c.val = other.ts, other.val
         else:
@@ -146,7 +161,7 @@ class LWWRegister:
         return c
 ```
 
-## 五、生产落地的三大工程护城河
+## §5 生产落地要补体积、时钟与因果三道护城河
 
 在真实协同服务（如 Figma、Apple Notes、Redis Enterprise）中应用 CRDT，必须克服状态膨胀与时钟漂移风险。
 
@@ -164,7 +179,7 @@ LWW 寄存器依赖系统时钟。如果某个节点的 NTP 时钟向前严重�
 
 在支持集合删除（ORSet）的复杂 CRDT 中，被删除的元素需要打上墓碑标记（Tombstone）。随着运行时间增长，墓碑占用的内存将远超真实数据。系统必须结合稳定版本检查点，在确认全网副本均已知悉删除事实后，批量回收墓碑内存。
 
-## 六、验证实验与边界说明
+## §6 仿真只证明收敛性质，不证明生产规模下的体积与延迟
 
 本机制在 `experiments/crdt-gcounter/gcounter.py` 中完成了纯标准库仿真，7 项断言全部通过：
 - C1：三节点并发自增，任意三种合并顺序最终求和均恒等于 23。
@@ -176,6 +191,20 @@ LWW 寄存器依赖系统时钟。如果某个节点的 NTP 时钟向前严重�
 - C7：时间戳相同时由 node_id 稳定平局裁决。
 
 边界说明：本实验证明了半格代数结构的数学收敛性。真实生产环境中仍需解决网络延迟、拜占庭恶意节点篡改以及长时间离线设备合并时的内存抖动问题。
+
+## 总结与重点回溯
+
+回到开头：CRDT 用半格代数换取无协调收敛——只要合并满足交换、结合、幂等，消息乱序与重复投递都不改变最终状态。G-Counter 把写入隔离到节点私有槽位，PN-Counter 用两个只增半格表达减法，LWW 用全序决胜。代价是状态体积、物理时钟依赖与因果语义，这些都不是仿真能替生产证明的。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 合并满足交换/结合/幂等才可无协调收敛 | 状态空间构成 Join-Semilattice | §1 | 正文 |
+| G-Counter 用私有槽位 + 逐槽 max | 只增语义；减法需另建结构 | §2 | 实验断言 |
+| PN-Counter 拆成 P/Q 两个只增半格 | 减法不能被单槽 max 表达 | §3 | 实验断言 |
+| LWW 依赖物理时钟，漂移会丢写 | 需要可信时钟或混合逻辑时钟 | §4 | 实验断言 |
+| 状态体积随活跃节点线性增长 | 需 Delta-CRDT 或分层收敛 | §5 | 正文 |
+
+> **表 1**：全文可复核判据及其成立前提；未列入此表的推断不应被当作结论。
 
 ## 参考资料
 

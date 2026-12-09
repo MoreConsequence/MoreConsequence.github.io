@@ -1,7 +1,8 @@
 ---
-title: "面向后端工程师的 AI 架构与工程实战（十八）：长耗时 AI 任务的异步架构设计 —— 轮询、SSE、Webhook 与持久化工作流"
-description: "针对大模型推理与多步 Agent 任务动辄 30 秒至数分钟的高延迟特性，由浅入深解密后端架构异步化演进：传统 HTTP 同步长连接超时（504 Gateway Timeout）与连接池枯竭瓶颈、任务轮询（Polling）状态机设计、SSE 长任务断线重连（Last-Event-ID）、三方回调 Webhook 签名鉴权防重放、以及基于持久化工作流的故障重试编排落地。"
+title: "长耗时 AI 任务的异步架构设计 —— 轮询、SSE、Webhook 与持久化工作流"
+description: "针对大模型推理与多步 Agent 任务动辄数十秒至数分钟的高延迟特性，由浅入深拆解后端异步化演进：同步 HTTP 的网关超时与线程池耗尽、202 Accepted 与任务轮询状态机、SSE 断线重连与 Last-Event-ID 事件补发、Webhook 签名鉴权与防重放、以及持久化工作流在进程重启后的故障恢复。"
 publishedAt: "2026-06-29"
+updatedAt: "2026-12-07"
 draft: false
 featured: false
 series: "面向后端工程师的 AI 架构与工程实战"
@@ -14,87 +15,64 @@ tags:
   - "Backend Systems"
 ---
 
-> **TL;DR：**
-> 作为传统后端工程师，我们最熟悉的心智模型是**同步请求-响应（Request-Response）**：前端发一个 HTTP POST 请求创建订单，后端经过数据库索引查询与事务写入，在 **20ms ~ 200ms** 内返回结果，用户界面平滑刷新。
->
-> 然而，一旦把大模型（LLM）或智能体（Agent）引入系统，这个底盘假设被彻底粉碎：
-> - 让大模型撰写一份万字行研报告，需要持续生成 **40 秒**；
-> - 让一个 Agent 自动检索网页、分析表格、运行 Python 脚本，整条链路需要 **3 到 5 分钟**。
->
-> 如果继续沿用同步阻塞架构，你将遭遇一系列生产级灾难：**Nginx 504 Gateway Timeout 超时熔断、后端 Web 容器线程池被挂起的请求耗尽、用户不耐烦刷新网页导致前一个还在跑的昂贵 GPU 任务沦为‘孤儿任务’继续白烧钱**。
->
-> 本文站在后端工程师最熟悉的视角，由浅入深拆解如何将长耗时 AI 任务平滑改造为高可靠的异步生产系统：
-> 1. **为什么同步 HTTP 在 AI 场景必然破产？** 线程耗尽、Nginx 网关超时与“孤儿任务”滚雪球。
-> 2. **第一阶·提单与轮询（Submit-and-Poll）**：RFC 9110 的 HTTP 202 Accepted 状态机与智能退避轮询。
-> 3. **第二阶·双向解耦的流式通知（SSE + 任务断点续接）**：如何利用 `Last-Event-ID` 实现浏览器刷新后的无缝重连。
-> 4. **第三阶·面向系统集成的 Webhook 异步回调**：HMAC-SHA256 签名鉴权、防重放攻击与死信重试。
-> 5. **第四阶·持久化工作流编排（Durable Execution）**：当耗时 5 分钟的任务跑到一半遭遇后端发版重启，如何靠事件溯源原地复活？
+**TL;DR：** 同步请求-响应假设任务在数百毫秒内结束；LLM 与 Agent 把单次请求拉长到数十秒甚至数分钟，网关超时、线程池耗尽与用户刷新产生的孤儿任务会同时出现。可靠做法是把“提交”与“取结果”拆成两个生命周期：202 + 轮询负责最低成本的解耦，SSE 用 Last-Event-ID 补齐断线期间的事件，Webhook 用签名、时间戳与重试对接外部系统，持久化工作流则在进程重启后从事件日志恢复。四者不是替代关系，而是按“谁在等结果”选择的四层工具。
 
-> **系列架构体系导航**：
-> 本文属于《面向后端工程师的 AI 架构与工程实战》系列第十八篇。
-> - 全局架构蓝图与体系定位：参见 [《第 00 篇：构建确定性企业级 AI 系统的全局工程蓝图》](/writing/ai-backend-00-architecture-blueprint)
-> - 所属分层定位：**第 1 层：协议转换与流式接入层（Protocol & Streaming Ingress）之任务调度网关**
-> - 上游协同：配合 [《第 02 篇：流式网关与 SSE 背压》](/writing/ai-backend-02-streaming-gateway-sse-backpressure) 与 [《第 08 篇：确定性 Agent 状态机》](/writing/ai-backend-08-deterministic-agent-state-machine)
-> - 核心工程使命：解耦高延迟 AI 推理与低延迟 Web 容器，构建抗超时、抗抖动、可断点续接的企业级长任务异步流水线。
+## 前言
+
+传统后端 API 的黄金法则是快进快出：请求进入、数据库读写、响应返回，整个链路通常在数十到数百毫秒内完成。监控系统也按这个假设设置慢查询阈值。
+
+LLM 与 Agent 打破了这个假设。自回归解码必须逐 Token 串行前向，工具调用与沙箱执行又会叠加不可预测的等待。本文按任务生命周期的演进，拆解四种异步通知方式的适用边界与实现不变量。
+
+> **核心命题卡**
+> - **核心问题**：当任务耗时从毫秒级扩展到分钟级，如何在不拖垮网关与线程池的前提下，让客户端可靠地拿到进度与最终结果？
+> - **核心判断**：异步化的关键不是换一个更长的超时，而是把任务生命周期从 HTTP 连接生命周期中剥离。通知方式应按“谁在等结果”选择：浏览器等进度用 SSE，后端系统对接用 Webhook，内部多步编排用持久化工作流，最低成本兜底用 202 + 轮询。
+> - **适用边界**：适用于单次执行超过网关读超时、需要进度反馈或跨系统回调的 AI 任务；毫秒级同步查询或纯后台批处理不需要引入完整异步栈。
+> - **跳读索引**：同步为何破产 → §1；202 与轮询 → §2；SSE 重连 → §3；Webhook 安全 → §4；持久化工作流 → §5；实现与清单 → §6/§7；方案对照 → §8；总结反查 → §末。
+
+> **系列导航**：本文是《面向后端工程师的 AI 架构与工程实战》第十八篇；全局蓝图见 [第 00 篇](/writing/ai-backend-00-architecture-blueprint)，上游协同见 [第 02 篇](/writing/ai-backend-02-streaming-gateway-sse-backpressure) 与 [第 08 篇](/writing/ai-backend-08-deterministic-agent-state-machine)。
 
 ---
 
-## 0. 后端工程师核心术语与缩写词汇全解表
+## §1 同步阻塞在分钟级任务上会同时击穿网关、线程池与账单
 
-为了让初涉 AI 领域的后端工程师不被密集的新名词阻塞，本文所涉及的所有核心术语与缩写定义如下（每项均附带一句话物理说明）：
+自回归解码的物理约束是串行：每生成一个 Token，都要完成一次前向传播。按 30 Tokens/s 的常见解码速度估算，生成 1200 个 Token 约需 40 秒；这是数量级估算，不是实测基准。若链路中还有搜索、数据库查询或沙箱执行，总耗时很容易进入数分钟区间。
 
-| 术语 / 缩写 | 全称（English） | 中文释义 | 一句话物理说明与后端心智对照 |
-| :--- | :--- | :--- | :--- |
-| **LLM** | Large Language Model | 大语言模型 | 基于海量语料预训练、具备上下文理解与按 Token 自回归生成概率分布的神经网络模型（如 GPT-4、Claude-3.5）。 |
-| **Agent** | Autonomous Agent | 智能体 / AI 代理 | 以 LLM 为决策大脑，能够自主拆解多步子任务、调用外部 API/数据库工具、并在沙箱中循环试错的程序。 |
-| **Token** | Subword Unit | 词元 | LLM 处理文本的最小离散单元；英文 1 个 Token 约合 0.75 个单词，中文 1 个汉字通常占用 1~2 个 Token。 |
-| **HTTP 202** | 202 Accepted | 已接受请求 | RFC 9110 规范定义的异步状态码；表示任务提单已入库排队，服务端尚未执行完毕，需客户端稍后轮询。 |
-| **SSE** | Server-Sent Events | 服务器发送事件 | 基于 HTTP 协议的轻量级单向长连接通道；服务端以 `text/event-stream` 格式持续向前端单向推送事件。 |
-| **Webhook** | HTTP Push Callback | 异步 HTTP 回调 | 任务处理完成后，由后台主动向第三方预留的 URL 发起 HTTP POST 请求以推送最终结果的反向通知机制。 |
-| **HMAC** | Hash-based Message Authentication Code | 基于哈希的消息认证码 | 利用密钥结合 SHA-256 计算签名（Signature），接收端验签以确认请求未被篡改且来源可信。 |
-| **DLQ** | Dead-Letter Queue | 死信队列 | 消息队列中用于隔离经过连续重试（如 5 次）依然失败的异常任务的存储池，防止阻塞正常业务。 |
-| **Durable Execution** | Durable Workflow Execution | 持久化工作流 | 将代码的执行状态机、变量与调用历史保存在不可变事件日志中，服务发版或挂掉后可原状复活的引擎。 |
-
----
-
-## 1. 为什么“传统同步 API”在 AI 场景必然破产？
-
-在传统互联网业务中，后端的黄金法则是“快进快出”：如果一个 API 的响应时间超过 1 秒，监控系统就会报警为慢查询（Slow Query）。
-
-但大模型生成文本的物理规律决定了它**不可能快**：
-自回归解码（Autoregressive Decode）每个 Token 必须串行前向传播一次。以业界标准的 30 Tokens/s 速度计算，生成 1200 个字需要整整 **40 秒**。如果中间还穿插了搜索、调用外部数据库或沙箱运行 Python 代码，整条链路耗时轻松突破数分钟。
-
-```
+```text
+# 不变量：网关连接、应用线程与 GPU 推理被绑在同一条请求上，任何一段超时都会向上游传导
 传统同步调用的灾难连锁反应：
-[ 浏览器 / 客户端 ] 
-       | 
+[ 浏览器 / 客户端 ]
+       |
        | 1. HTTP POST /api/generate (同步阻塞发起)
        v
-[ Nginx 反向代理 ]  <-- 默认 proxy_read_timeout 往往是 60s
-       | 
+[ Nginx 反向代理 ]  <-- 常见的 proxy_read_timeout 在 60 秒量级
+       |
        | 2. 占用一个反向代理连接
        v
 [ 后端 API 服务 (Spring/Go/Node) ]  <-- 阻塞一个 Worker 线程 / Goroutine
-       | 
-       | 3. 同步调用外部大模型 API (耗时 90 秒...)
+       |
+       | 3. 同步调用外部大模型 API (耗时数十秒到数分钟)
        v
 [ LLM 供应商 API / GPU 集群 ]
 ```
 
-### 连锁崩溃轨迹：
-1. **Nginx 504 网关超时**：当模型运行到第 60 秒时，Nginx 等不及了，直接向前端掐断连接并返回 `504 Gateway Timeout`。前端页面一片红，用户体验直接归零。
-2. **连接池与线程耗尽（Thread Pool Starvation）**：后端 Spring Boot（Tomcat 默认 200 线程）或 Node.js 连接池被几百个正在挂起的请求占满。新的日常轻量请求（如用户登录、查看个人信息）根本拿不到处理线程，整站陷入瘫痪。
-3. **“孤儿任务”引发的 Token 账单血崩**：用户看到页面转圈等了 30 秒没反应，习惯性按 `F5` 刷新了一次。前端发起了第二次全新请求，而后端**完全不知道前一个请求已经无意义**，依然老老实实等待大模型吐完那价值数美元的 Token。重复刷新几次，不仅算力被废弃请求占满，月末的账单还会成倍暴增。
+> **图 1**：同步链路把网关连接、应用线程与 GPU 推理绑在同一条请求上，任何一段先超时，都会沿着调用链向上游传导。
+
+同步架构的资源占用不是“请求结束才释放”，而是“从进入网关到模型生成完毕一直占用”。并发一高，三个故障会依次出现：
+
+1. **网关超时**：模型尚未生成完，反向代理先到达读超时，连接被掐断并返回 504。
+2. **线程池耗尽**：每个挂起请求占用一个 Worker 线程或连接槽；轻量的登录与查询请求也拿不到资源。
+3. **孤儿任务**：用户刷新页面后发起新请求，旧请求仍在后台消耗 GPU；重复几次，账单与算力被无效任务吞掉。
+
+这三类故障共享同一个根因：请求生命周期与任务生命周期被绑死。只要连接断开就意味着任务失去归属，重试与刷新都会放大浪费。
 
 ---
 
-## 2. 架构演进第一阶：提单与轮询状态机（Submit-and-Poll）
+## §2 提单与轮询把请求生命周期与任务生命周期拆开
 
-解决长耗时任务的第一法则：**将“请求发起”与“结果获取”彻底解耦！**
+第一层解耦是最经典也最健壮的：客户端只负责提交任务，服务端在毫秒级完成落库与入队后立即返回 202 Accepted；真正的执行由后台 Worker 推进，客户端凭任务 ID 查询状态。
 
-这是后端历史上最经典、最健壮的异步模式，由 RFC 9110 标准定义：
-
-```
+```text
+# 不变量：POST 只创建任务，GET 才读取结果；任务状态由服务端持久化
 +-------------------------------------------------------------------------------+
 |                       提单与轮询交互时序图 (Submit & Poll)                     |
 +-------------------------------------------------------------------------------+
@@ -120,17 +98,12 @@ Client                   API Gateway / Worker                     Task Database
   |<------------------------------|                                     |
 ```
 
-### 2.1 标准 HTTP 202 语义规范
+> **图 2**：202 只负责创建任务并返回查询地址，真正的执行由后台 Worker 推进；客户端与服务端通过任务 ID 而不是长连接保持关联。
 
-客户端发起耗时任务时，后端服务**绝不阻塞等待**，而是在 50ms 内完成两件事后立即响应：
-1. 将任务元数据写入数据库（如 PostgreSQL 或 Redis），生成全局唯一的 `task_id`，初始状态标记为 `PENDING`；
-2. 将任务载荷丢进异步消息队列（如 Redis Stream、RabbitMQ 或 Kafka），让独立的后台 Worker 进程池去拉取执行；
-3. 向客户端返回 **HTTP 202 Accepted**，并在响应头（Header）中包含查询凭证：
-   - `Location: /api/v1/tasks/task_98fbc12a`
-   - `Retry-After: 3`（提示客户端 3 秒后再来轮询，防止频繁刷接口）。
+RFC 9110 对 202 的语义有明确约束：服务端已接受请求，但处理尚未完成。响应应给出后续查询的位置；`Location` 指向任务资源，`Retry-After` 提示客户端何时再来。
 
-```json
-// POST /api/v1/ai/reports 立即返回:
+```http
+// 不变量：202 只承诺“已受理”，不承诺结果；Location 必须指向可轮询的资源
 HTTP/1.1 202 Accepted
 Location: /api/v1/tasks/task_98fbc12a
 Retry-After: 3
@@ -144,37 +117,35 @@ Content-Type: application/json
 }
 ```
 
-### 2.2 任务状态机定义
+任务状态机必须把“可重试”限制在明确的状态迁移上。PENDING 表示尚未被 Worker 领取，PROCESSING 表示正在执行，COMPLETED 与 FAILED 是终态；只有 FAILED 在重试次数未超限时可以回到 PROCESSING。
 
-```
-         +---------------------------------------------------+
-         |                                                   |
-         v                                                   |
-    [ PENDING ]  --->  [ PROCESSING ]  --->  [ COMPLETED ]   | (重试次数未超限)
-         |                     |                               |
-         | (排队超时)          | (模型调用报错/超时)           |
-         v                     v                               |
-    [ CANCELED ]          [ FAILED ] --------------------------+
+```text
+# 不变量：COMPLETED / CANCELED 是终态；FAILED 仅在重试次数未超限时回到 PROCESSING
+[ PENDING ] --Worker 领取--> [ PROCESSING ] --成功--> [ COMPLETED ]
+     |                             |
+     | 排队超时                     | 模型报错 / 超时
+     v                             v
+[ CANCELED ]                  [ FAILED ] --重试次数未超限--> [ PROCESSING ]
 ```
 
-### 2.3 防范死循环：客户端指数抖动轮询（Exponential Backoff with Jitter）
-很多前端新手在对接轮询时，会直接写一个 `setInterval(fetch, 1000)`，每秒固定请求一次。如果有 1000 个用户在等待，每秒就会产生 1000 次无意义的数据库查询，把后端打死。
-生产级客户端轮询必须遵循**指数退避与随机抖动**：
-- 前 3 次轮询：间隔 1 秒；
-- 随后 3 次轮询：间隔 3 秒；
-- 之后：间隔 5 秒，并附带 $\pm 500\text{ms}$ 的随机波动，打散流量高峰。
+> **图 3**：任务状态机把重试限制在 FAILED → PROCESSING，并要求 COMPLETED 与 CANCELED 不可逆。
+
+轮询的工程风险不在协议，而在频率。固定间隔的 `setInterval` 会让所有客户端在同一秒醒来，把查询压力叠加到数据库上。生产级客户端应采用指数退避加随机抖动，服务端则用 `Retry-After` 给出建议节奏：
+
+- 前几次轮询间隔 1 秒，随后拉长到 3 秒与 5 秒；
+- 每次间隔叠加随机抖动，打散同一时刻的请求峰值；
+- 任务进入终态后停止轮询，避免无意义的空查。
+
+轮询的代价是额外延迟与查询压力，但它不依赖长连接，也不要求客户端保持在线。对“提交后可以离开、稍后回来取结果”的场景，这仍是最低成本的方案。
 
 ---
 
-## 3. 架构演进第二阶：进度感知与断点重连（SSE + Last-Event-ID）
+## §3 SSE 用 Last-Event-ID 把断线重连变成事件补发
 
-轮询虽然简单健壮，但有两个缺点：
-1. **反馈不够实时**：模型如果 3.1 秒跑完了，而客户端还在等 5 秒的定时器，多出了 1.9 秒的无谓等待；
-2. **缺乏过程感知**：用户只能看到一个冷冰冰的“生成中...”，不知道大模型此刻是在“搜索网络”、“阅读文档”还是“提炼摘要”。
+当用户需要看到实时进度时，轮询的固定间隔会带来无谓等待。SSE 用一条 `text/event-stream` 长连接把 Worker 的事件持续推给浏览器，延迟取决于事件产生时间，而不是轮询定时器。
 
-这就需要引入 **Server-Sent Events（SSE）长任务进度流**。
-
-```
+```text
+# 不变量：每条事件带递增 id；重连必须补发 Last-Event-ID 之后的事件
 +-------------------------------------------------------------------------------+
 |                      SSE 长任务进度通知与断线自动重连                           |
 +-------------------------------------------------------------------------------+
@@ -191,12 +162,12 @@ Browser                             API Gateway (SSE)               Redis Pub/Su
    | data: {"step": "web_search", "pct": 20}                              |
    |<--------------------------------------|                              |
    |                                       |                              |
-   | [💥 突发网络闪退 / 移动端切换 Wi-Fi]   |                              |
+   | [ 网络闪退 / 移动端切换 Wi-Fi ]        |                              |
    |                                       |                              |
-   | (网络恢复，浏览器原生自动重连!)       |                              |
+   | (网络恢复，浏览器原生自动重连)         |                              |
    | GET /tasks/T123/progress              |                              |
    | Last-Event-ID: evt_1                  |                              |
-   |-------------------------------------->| 查补 evt_1 之后丢失的事件!   |
+   |-------------------------------------->| 查补 evt_1 之后丢失的事件     |
    |                                       |----------------------------->|
    | id: evt_2                             |                              |
    | event: completed                      |                              |
@@ -204,32 +175,32 @@ Browser                             API Gateway (SSE)               Redis Pub/Su
    |<--------------------------------------|                              |
 ```
 
-### 生产级断网自愈：`Last-Event-ID` 机制
-很多开发者使用 SSE 时只是机械地写 `res.write()`，一旦用户在手机上切了一下微信或者进电梯断网几秒，连接断开后就必须从头重新跑。
+> **图 4**：SSE 的断线恢复不靠重跑任务，而靠 Last-Event-ID 补发缺失事件；任务本身在服务端持续执行。
 
-其实浏览器原生的 `EventSource` 规范自带强大的重连协议：
-1. 后端发送每条进度事件时，附带一个递增的 `id: <event_id>`；
-2. 浏览器断网后，原生会自动发起重连，并在 HTTP 请求头中**自动携带 `Last-Event-ID: evt_1`**；
-3. 后端网关读取这个 Header，去 Redis Stream 或数据库中把 `evt_1` 之后产生的事件“补发”给客户端，任务无需重启，前端无缝恢复！
+SSE 的真正价值不在“服务端推送”，而在浏览器原生 `EventSource` 自带的重连协议。服务端为每条事件写入递增的 `id`；连接断开后，浏览器会自动重连，并在请求头中携带 `Last-Event-ID`：
+
+1. 网关读取 `Last-Event-ID`，从 Redis Stream 或事件表中取出该 ID 之后的事件；
+2. 先补发缺失事件，再切换到实时订阅；
+3. 任务本身不重启，客户端看到的是连续的事件序列。
+
+这条链路有三个容易被忽略的边界。事件必须保留足够长的回放窗口，否则断线太久就无法补齐；代理层可能缓冲响应，需要关闭缓冲并发送心跳；事件消费者必须按 `id` 幂等，补发与实时推送可能重叠。
 
 ---
 
-## 4. 架构演进第三阶：跨系统集成的 Webhook 异步回调
+## §4 Webhook 把跨系统回调的安全问题压缩成签名、时间戳与重试三道防线
 
-在做 B2B 系统集成、批量文档解析或企业开放平台时，轮询和 SSE 都不适用：
-下游合作伙伴的后端系统不会开着一个线程来轮询你的接口，他们希望：**“你慢慢跑，跑完了往我的服务发一个 HTTP POST 回调，我接收通知后去处理业务。”**
+B2B 集成中，下游系统通常不愿意维持长连接，也不适合高频轮询。它们更愿意提供一个回调 URL，让平台在任务完成后主动 POST 结果。这就是 Webhook 模式。
 
-这就是 **Webhook 模式**。
-
-```
+```text
+# 不变量：回调必须带签名与时间戳；接收端按 event_id 幂等处理
 [ 合作伙伴系统 ]                                     [ 你的 AI 开放平台 ]
        |                                                    |
-       | 1. POST /api/v1/jobs (附带 callback_url: "https://partner.com/ai-callback")
+       | 1. POST /api/v1/jobs (附带 callback_url)           |
        |--------------------------------------------------->|
        | 2. 202 Accepted (返回 job_id)                      |
        |<---------------------------------------------------|
        |                                                    |
-       |                      === 后端异步 Worker 耗时 3 分钟执行 ===
+       |                      === 后端异步 Worker 执行 ===
        |                                                    |
        | 3. POST https://partner.com/ai-callback            |
        |    Header: X-Signature-SHA256: 4f1a...             |
@@ -240,23 +211,52 @@ Browser                             API Gateway (SSE)               Redis Pub/Su
        |--------------------------------------------------->|
 ```
 
-### Webhook 的三大安全与容错防线（后端核心基本功）
+> **图 5**：Webhook 把结果推送的责任转移给平台，接收端只负责验签、去重与确认；回调失败必须由平台侧重试。
 
-1. **HMAC-SHA256 签名鉴权**：
-   第三方接收端怎么知道这个 POST 请求真的是你的平台发过去的，而不是黑客伪造的？
-   必须使用双方预先共享的秘钥（Secret Key），对请求体计算 HMAC 签名：
-   $$\text{Signature} = \text{HMAC-SHA256}(\text{Secret}, \text{Timestamp} + "." + \text{Payload})$$
-   下游接收端用同样的算法验签，一致才予以放行。
-2. **时间戳防重放攻击（Anti-Replay Attack）**：
-   在 Header 中附带 `X-Timestamp`。如果接收端发现时间戳与当前系统时间相差超过 5 分钟，即便签名正确也直接拒绝，防范网络截获篡改。
-3. **退避重试与死信队列（Dead-Letter Queue）**：
-   如果第三方的回调服务器恰好宕机或网络抖动返回 502，你的系统不能直接把结果扔掉。必须配置**指数退避重试**（如在第 1分钟、5分钟、30分钟、2小时各重试一次）。若重试 5 次依然失败，落入死信表并发送报警邮件给对方运维。
+回调把信任问题推到了接收端：这个 POST 真的来自平台，而不是攻击者伪造？请求是否被截获后重放？平台在对方宕机时会不会把结果丢掉？三个问题分别对应签名、时间戳与重试。
+
+$$\text{Signature} = \text{HMAC-SHA256}(\text{Secret}, \text{Timestamp} + "." + \text{Payload})$$
+
+签名必须覆盖原始请求体与时间戳。接收端要用原始字节验签，不能先反序列化再重新编码；JSON 字段顺序或空白变化都会让签名失配。比较签名时应使用常量时间比较，避免时序侧信道。
+
+| 防线 | 机制 | 必须守住的不变量 | 常见失效 |
+| --- | --- | --- | --- |
+| **签名** | HMAC-SHA256 覆盖时间戳与原始请求体 | 接收端用原始字节验签，不重新序列化 | JSON 重编码导致签名失配 |
+| **防重放** | `X-Timestamp` 与当前时间比对 | 时间戳被签名覆盖，窗口按业务设定 | 只验签名不验时间戳，旧包可重放 |
+| **重试** | 指数退避重试 5xx 与超时 | 4xx 不重试，达到上限进入死信队列 | 对 4xx 无限重试，放大错误 |
+| **幂等** | 接收端按 `event_id` 去重 | 同一事件只产生一次业务副作用 | 补发与重试导致重复扣费或重复写库 |
+
+> **表 1**：签名解决“是谁发的”，时间戳解决“是不是旧包”，重试解决“对方暂时不可用”，幂等解决“重复投递不重复生效”；四者缺一不可。
+
+重试策略要区分可重试与不可重试。网络错误、5xx 与超时可以退避重试；4xx 通常意味着请求本身有问题，继续重试只会放大错误。超过重试上限后进入死信队列，并通知对方运维介入。
 
 ---
 
-## 5. 生产级 Python 异步长任务调度引擎实现
+## §5 持久化工作流让进程重启后从事件日志原地恢复
 
-以下代码演示了一个生产级的长任务异步调度器，包含 **HTTP 202 提单、Redis 状态机、指数退避模拟、以及 Webhook 签名安全回调**：
+即使有了队列与回调，多步 Agent 仍有一个缺口：任务执行到第 3 分钟时，后端发版重启，内存中的中间状态全部丢失。普通队列只能重新投递消息，无法告诉 Worker“上一次已经执行到哪一步”。
+
+持久化工作流（Durable Execution）把这个问题转成事件溯源：引擎把每一步决策、Activity 调用与结果写入只追加的事件历史；进程重启后，Worker 重放历史，跳过已完成的步骤，从待执行的位置继续。
+
+这套模型有三条硬约束。Workflow 代码必须确定性，不能直接读取系统时间、随机数或外部 IO；Activity 至少执行一次，业务侧必须用幂等键去重；代码升级要兼容仍在运行的历史，否则重放会走进不存在的分支。
+
+| 维度 | 普通消息队列重试 | 持久化工作流 |
+| --- | --- | --- |
+| **状态保存** | 只保存消息，不保存执行位置 | 事件历史保存每一步决策与结果 |
+| **重启恢复** | 从头重跑或依赖业务幂等 | 重放到断点，跳过已完成 Activity |
+| **多步编排** | 由业务代码或状态机手工维护 | Workflow 代码表达，引擎负责恢复 |
+| **副作用** | 业务自己保证幂等 | Activity 至少一次，仍需幂等键 |
+| **主要债务** | 复杂分支难以恢复 | 确定性约束、版本兼容、历史体积 |
+
+> **表 2**：普通队列解决“消息别丢”，持久化工作流解决“执行到哪一步别丢”；后者用确定性重放换取断点恢复。
+
+Temporal 是这类引擎的代表：Workflow 负责编排，Activity 负责有副作用的调用，事件历史是恢复依据，Worker 只是可替换的执行者。它适合多步、长周期、需要人工审批或外部事件推进的任务；单步推理用普通队列更轻。
+
+---
+
+## §6 生产级 Python 调度引擎要把状态、签名与回调顺序写成不变量
+
+下面的实现把前四层机制压缩在一个可运行原型里：提单、状态查询、Webhook 签名与完成回调。代码保留原有逻辑，重点标注五条不变量。
 
 ```python
 import hmac
@@ -284,11 +284,11 @@ class AIAsyncTaskEngine:
 
     def submit_task(self, prompt: str, callback_url: Optional[str] = None) -> Dict[str, Any]:
         """
-        处理客户端 POST 提交，50ms 内立即返回 HTTP 202 语义载荷
+        处理客户端 POST 提交，完成落库与入队后立即返回 202 语义载荷
         """
         task_id = f"task_{uuid.uuid4().hex[:12]}"
         now = time.time()
-        
+
         record = {
             "task_id": task_id,
             "prompt": prompt,
@@ -300,11 +300,12 @@ class AIAsyncTaskEngine:
             "result": None,
             "error": None
         }
+        # 不变量 1：先落库再入队，避免 Worker 先于状态记录看到任务
         self.task_store[task_id] = record
 
         # 生产中在此处投递消息到 Redis Stream / Kafka
         # await redis.xadd("ai_tasks_queue", {"task_id": task_id})
-        
+
         return {
             "task_id": task_id,
             "status": AsyncTaskStatus.PENDING,
@@ -319,19 +320,20 @@ class AIAsyncTaskEngine:
         record = self.task_store.get(task_id)
         if not record:
             raise KeyError(f"Task {task_id} not found")
-        
+
+        # 不变量 2：查询接口只读，不得推进状态或刷新 updated_at
         response = {
             "task_id": task_id,
             "status": record["status"],
             "progress_pct": record["progress_pct"],
             "updated_at": record["updated_at"]
         }
-        
+
         if record["status"] == AsyncTaskStatus.COMPLETED:
             response["result"] = record["result"]
         elif record["status"] == AsyncTaskStatus.FAILED:
             response["error"] = record["error"]
-            
+
         return response
 
     def _generate_webhook_headers(self, payload_str: str) -> Dict[str, str]:
@@ -339,9 +341,10 @@ class AIAsyncTaskEngine:
         生成符合企业安全标准的 Webhook 签名与时间戳 Header
         """
         timestamp = str(int(time.time()))
+        # 不变量 3：时间戳必须进入签名内容，否则旧包可被重放
         signed_content = f"{timestamp}.{payload_str}".encode('utf-8')
         signature = hmac.new(self.webhook_secret, signed_content, hashlib.sha256).hexdigest()
-        
+
         return {
             "Content-Type": "application/json",
             "X-Signature-SHA256": signature,
@@ -356,6 +359,7 @@ class AIAsyncTaskEngine:
         if not record:
             return
 
+        # 不变量 4：先提交终态，再触发外部回调；回调失败不能回滚任务结果
         record["status"] = AsyncTaskStatus.COMPLETED
         record["progress_pct"] = 100
         record["result"] = generated_text
@@ -369,50 +373,73 @@ class AIAsyncTaskEngine:
                 "result": generated_text,
                 "timestamp": record["updated_at"]
             })
+            # 不变量 5：签名覆盖最终 payload；回调重试必须复用同一业务事件 ID
             headers = self._generate_webhook_headers(payload)
             # 在后台协程中执行 requests.post(record["callback_url"], data=payload, headers=headers)
             print(f"[Worker] 触发 Webhook 回调至: {record['callback_url']}, 签名: {headers['X-Signature-SHA256'][:10]}...")
 ```
 
+原型用内存字典模拟存储，也没有实现消息队列、幂等锁与真实 HTTP 回调。生产落地时，任务记录必须先落库再入队；Worker 领取任务要抢分布式锁；回调发送要独立重试并记录投递结果。
+
 ---
 
-## 6. 生产落地检查清单（Production Readiness Checklist）
+## §7 六道检查面决定异步化是否真正可靠
 
 | 维度 | 检查项 | 生产合格标准 | 常见反模式 |
-| :--- | :--- | :--- | :--- |
-| **网关保护** | 同步转异步边界划分 | 凡耗时超过 5 秒的 AI 处理，网关层强制要求走 202 异步任务体系 | 允许前端直接发起同步长轮询，导致 Nginx 频频爆出 504 Gateway Timeout |
-| **资源防漏** | 客户端断连级联取消 | 监听到客户端 AbortSignal 时，立即向后台 Worker 广播终止指令 | 用户刷新页面后旧请求继续消耗显卡算力，产生大量无价值的孤儿任务 |
-| **轮询频率** | 客户端请求流控与退避 | 强制客户端遵循 1s $\to$ 3s $\to$ 5s 指数抖动，或服务端在 202 返回 `Retry-After` | 前端用固定 `setInterval(100ms)` 暴力轮询，几百个用户就把数据库查崩 |
-| **回调安全** | Webhook 防伪与防重放 | 严格校验 HMAC-SHA256 签名，且校验 `X-Timestamp` 偏差必须在 5 分钟内 | Webhook 回调不做鉴权明文推送，被黑客伪造篡改业务状态 |
-| **任务幂等** | 异步消息队列防重消费 | Worker 从队列拉取任务时先抢分布式排他锁，执行前检查状态是否为 PENDING | 消息队列重试导致同一个长任务被并发执行两次，生成双份账单与数据 |
+| --- | --- | --- | --- |
+| **网关保护** | 同步转异步边界划分 | 超过网关读超时的 AI 处理，强制走 202 异步任务体系 | 允许前端直接发起同步长请求，频繁触发 504 |
+| **资源防漏** | 客户端断连级联取消 | 监听到客户端 AbortSignal 时，向后台 Worker 广播终止指令 | 用户刷新后旧请求继续消耗算力，产生孤儿任务 |
+| **轮询频率** | 客户端请求流控与退避 | 强制指数退避加随机抖动，或由服务端返回 `Retry-After` | 前端用固定短间隔暴力轮询，把数据库查崩 |
+| **回调安全** | Webhook 防伪与防重放 | 校验 HMAC-SHA256 签名，并限制 `X-Timestamp` 偏差 | 回调不做鉴权明文推送，可被伪造或重放 |
+| **任务幂等** | 异步消息防重复消费 | Worker 先抢分布式锁，执行前检查任务状态 | 队列重试导致同一长任务并发执行两次 |
+| **重启恢复** | 多步任务断点续跑 | 使用持久化工作流或事件历史，Activity 带幂等键 | 把多步状态放在进程内存，发版即丢 |
+
+> **表 3**：网关、资源、轮询、回调、幂等与恢复是六个独立检查面；任何一面缺失，异步化都会退化成“把同步问题搬到后台”。
 
 ---
 
-## 7. 生产工程证据卡与性能压测实测
+## §8 四种通知方式的失效模式决定选型，而不是性能数字
 
-```
-+-------------------------------------------------------------------------------+
-|                 异步解耦架构与传统同步长轮询生产压测对照证据卡                  |
-+-------------------------------------------------------------------------------+
-  压测场景: 模拟 1,000 并发用户请求生成 1,500 字研报 (平均耗时 45 秒)
-  硬件环境: 8 核 16GB 应用网关 (Nginx + Spring Boot / Go Worker + Redis 集群)
+很多团队在选型时会比较“哪种方式更快”。在异步任务里，性能差异通常不是决定因素；真正决定长期维护成本的是失效模式：断线、重启、重复投递与外部系统不可用。
 
-  指标对比                    传统同步 HTTP (60s 超时)       异步提单 (202 + 轮询/SSE)
-  -----------------------------------------------------------------------------
-  Nginx 504 错误率            48.2% (大量请求超时被掐断)      0.0% (50ms 内极速返回 202)
-  Tomcat/Go 挂起工作线程数     200 (满载打满，常规接口瘫痪)   12 (仅负责提单与查询，轻量)
-  用户刷新导致的孤儿任务率     32.7% (浪费昂贵 GPU 显存)      0.0% (任务生命周期被集中管控)
-  端到端任务成功完成率         51.8%                          99.9%
-  客户端断网重连自愈成功率     0% (必须重新生成)              100% (Last-Event-ID 无缝恢复)
-+-------------------------------------------------------------------------------+
-```
+| 失效模式 | 同步 HTTP | 202 + 轮询 | SSE | Webhook | 持久化工作流 |
+| --- | --- | --- | --- | --- | --- |
+| **网关超时** | 高风险 | 无 | 长连接仍需心跳 | 无 | 无 |
+| **线程占用** | 请求全程占用 | 提单与查询瞬时占用 | 连接占用，可事件驱动 | 无 | Worker 按任务占用 |
+| **用户刷新** | 产生孤儿任务 | 任务继续，可重新查询 | Last-Event-ID 续传 | 不适用 | 不适用 |
+| **进程重启** | 任务丢失 | 状态在库，可恢复 | 事件需留存 | 回调可重试 | 事件历史恢复 |
+| **外部系统集成** | 需对方保持连接 | 对方需轮询 | 不适合 | 原生适配 | 可封装 |
+| **主要债务** | 超时与资源耗尽 | 轮询延迟与查询压力 | 事件保留与代理缓冲 | 签名、重放与幂等 | 确定性与版本兼容 |
+
+> **表 4**：这是机制层失效模式对照，不是压测结果；具体阈值取决于网关、线程池、事件保留窗口与存储配置。
+
+这张表是机制推演，不是压测结果。实际阈值取决于网关超时、线程池大小、事件保留窗口与存储吞吐。选型时应先用业务约束排除不可接受的失效模式，再谈延迟与吞吐。
+
+---
+
+## 总结与重点回溯
+
+长耗时 AI 任务的可靠性不来自“把超时调大”，而来自把任务生命周期从 HTTP 连接生命周期中剥离。202 让提交变轻，SSE 让进度可见，Webhook 让跨系统对接可控，持久化工作流让进程重启不再等于任务丢失。
+
+选型顺序可以按“谁在等结果”判断：浏览器等进度用 SSE；后端系统对接用 Webhook；内部多步编排用持久化工作流；只需要最终结果且能接受延迟，用 202 + 轮询兜底。无论选哪种，都要回答幂等、取消与可观测三个问题。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 同步 HTTP 不适合分钟级任务 | 网关读超时与线程池容量有限 | §1 | 图 1 |
+| 202 只表示已受理，不表示完成 | 必须提供可查询的任务资源 | §2 | 图 2 / HTTP 示例 |
+| 轮询需要指数退避与抖动 | 否则固定间隔会把查询压力叠加到数据库 | §2 | 图 3 |
+| SSE 断线重连依赖 Last-Event-ID | 事件必须可回放且有保留窗口 | §3 | 图 4 |
+| Webhook 必须验签、防重放并幂等 | 原始字节验签，时间戳在签名内 | §4 | 图 5 / 表 1 |
+| 持久化工作流解决进程重启恢复 | Workflow 确定性，Activity 幂等 | §5 | 表 2 |
+| 取消必须传播到 Worker | 否则刷新页面会产生孤儿 GPU 任务 | §7 | 表 3 |
+| 通知方式按结果消费者选择 | 没有一种方式覆盖所有场景 | §8 | 表 4 |
 
 ---
 
 ## 参考资料与规范出处
 
 1. **IETF RFC 9110.** *HTTP Semantics (Section 15.3.3: 202 Accepted).* Internet Engineering Task Force. [RFC 9110](https://datatracker.ietf.org/doc/html/rfc9110#section-15.3.3)
-2. **IETF RFC 8895.** *Server-Sent Events & Streaming Transport Guidelines.* [IETF Datatracker](https://datatracker.ietf.org/doc/html/rfc8895)
-3. **Standard Webhooks Working Group.** *Standard Webhooks Specification & Best Practices (HMAC-SHA256 & Timestamp Verification).* [standardwebhooks.com](https://www.standardwebhooks.com/)
-4. **Temporal Technologies.** *Temporal Durable Execution Architectural Blueprint: Workflows and Activities.* [temporal.io docs](https://docs.temporal.io/)
-5. **Fowler, M. (2015).** *Asynchronous Web Architecture and Long-Running Tasks Patterns.* [martinfowler.com](https://martinfowler.com/)
+2. **WHATWG HTML Living Standard.** *Server-Sent Events (Section 9.2).* [html.spec.whatwg.org](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+3. **Standard Webhooks Working Group.** *Standard Webhooks Specification (HMAC-SHA256 & Timestamp Verification).* [standardwebhooks.com](https://www.standardwebhooks.com/)
+4. **Temporal Technologies.** *Temporal Durable Execution Architectural Blueprint: Workflows and Activities.* [docs.temporal.io](https://docs.temporal.io/)
+5. **Kleppmann, M. (2017).** *Designing Data-Intensive Applications, Chapter 11: Stream Processing.* O'Reilly Media.

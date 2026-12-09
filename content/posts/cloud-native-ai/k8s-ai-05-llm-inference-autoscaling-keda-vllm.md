@@ -1,7 +1,8 @@
 ---
-title: "大模型推理服务（LLM Serving）在 K8s 上的智能弹性伸缩：突破 CPU 阈值，基于 KV Cache 命中率与排队延时（KEDA）的动态调度"
-description: "云原生 AI 算力与大规模大模型调度架构第 5 篇：为什么传统的基于 CPU/内存利用率或 HTTP QPS 的 HPA 弹性策略在 vLLM/Triton 大模型推理集群中彻底失效？深入剖析大模型推理的动态批处理（Continuous Batching）与显存预分配机制，详解 vLLM 的核心指标（排队深度、KV Cache 使用率、TTFT），并给出基于 Prometheus 与 KEDA 构建生产级智能自动伸缩引擎的完整落地实践。"
+title: "基于 KV Cache 使用率与排队深度的 KEDA 推理服务弹性伸缩"
+description: "云原生 AI 算力与大规模大模型调度架构第 5 篇：为什么传统的基于 CPU/内存利用率或 HTTP QPS 的 HPA 弹性策略在 vLLM/Triton 大模型推理集群中失效？深入剖析大模型推理的动态批处理（Continuous Batching）与显存预分配机制，详解 vLLM 的核心指标（排队深度、KV Cache 使用率、TTFT），并给出基于 Prometheus 与 KEDA 构建生产级智能自动伸缩引擎的完整落地实践。"
 publishedAt: "2026-11-21"
+updatedAt: '2026-12-07'
 tags:
   - "Kubernetes"
   - "KEDA"
@@ -16,13 +17,27 @@ featured: false
 draft: false
 ---
 
-**TL;DR：** 将大模型推理服务（如基于 vLLM、Triton、TensorRT-LLM 部署的开源大模型）部署到 Kubernetes 时，很多团队会习惯性地套用微服务的传统自动扩缩容（HPA）方案——基于 CPU 使用率达到 80% 或 HTTP QPS 超过阈值扩容。然而在实践中，这种策略会瞬间引发两个极端灾难：**要么集群永远不扩容导致用户请求严重超时堆积，要么刚有少量请求就无脑扩出巨量昂贵的 GPU 副本造成算力预算瞬间破产**。本文深度解构大模型推理负载与传统 Web 服务的本质差异，从连续批处理（Continuous Batching）与 KV Cache 预分配机制出发，定位出表征大模型推理饱和度的**真实核心黄金指标**，并详解如何利用 **KEDA（Kubernetes Event-driven Autoscaling）** 打造基于显存饱和度、排队深度与平滑防抖的智能弹性调度系统。
+**TL;DR：** 把 vLLM、Triton 或 TensorRT-LLM 部署到 Kubernetes 时，直接沿用微服务的 HPA 方案——按 CPU 利用率或 HTTP QPS 扩容——往往同时踩中两个极端：要么长期不扩容，请求在队列里持续堆积；要么少量请求就触发大规模 GPU 副本扩张，预算迅速失控。
+
+根因不在 HPA 本身，而在于推理负载的饱和度并不投影到 CPU 与 QPS 上。本文从连续批处理（Continuous Batching）与 KV Cache 预分配出发，说明 vLLM 暴露的排队深度、KV Cache 占用率与 TTFT 为何能表征真实压力，并给出用 KEDA + Prometheus 构建双触发器与防抖策略的生产配置骨架。
+
+## 前言
+
+大模型推理服务看起来像一个 HTTP 服务：有请求、有队列、有超时。但它与传统无状态 Web 服务共享的只有入口协议，资源模型几乎完全不同。模型权重常驻 GPU HBM，KV Cache 在启动时按比例预分配，GPU 的 SM 在连续批处理下被持续填满。
+
+如果继续用 CPU 利用率、宿主内存或 QPS 作为扩容信号，控制面看到的将是一个与真实饱和度脱钩的仪表盘：显存从启动起就接近恒定，CPU 多半空闲，而 QPS 无法区分一个 32K Token 的 Prefill 与一句三 Token 的问候。扩容决策因此必然滞后或过冲。
+
+> **核心命题卡**
+> - **核心问题**：在 GPU 显存预分配与连续批处理的前提下，如何用可观测的推理运行时指标，驱动不震荡、不过冲的 Kubernetes 弹性伸缩？
+> - **核心判断**：CPU、宿主内存与 QPS 都不是推理饱和度的有效代理；排队深度与 KV Cache 占用率才是可直接触发扩容的一手信号，TTFT 则是验证扩容是否生效的业务结果指标。
+> - **适用边界**：面向自托管 vLLM/Triton 等暴露 Prometheus 指标的推理服务；托管 API 或无指标导出的黑盒服务需要改用网关侧排队与延迟代理指标。
+> - **跳读索引**：传统信号为何失效 → §1；黄金三指标 → §2；KEDA 桥接与防抖 → §3；生产 ScaledObject → §4；判据回溯 → §末。
 
 ---
 
-## 一、 为什么传统的 CPU / QPS 弹性扩缩容在大模型推理中全盘崩溃？
+## §1 为什么 CPU 利用率与 QPS 无法度量推理饱和度
 
-大模型推理不是无状态的纯 CPU 计算，它的数学模型与显存布局打破了传统微服务的一切假设：
+大模型推理不是无状态的纯 CPU 计算，它的资源模型与显存布局打破了传统微服务的三条假设：
 
 ```mermaid
 flowchart LR
@@ -39,30 +54,42 @@ flowchart LR
     end
 ```
 
-### 1.1 显存利用率恒定欺骗（Static VRAM Pre-allocation）
+> **图 1**：传统 HPA 的三类信号在推理负载上同时脱钩——CPU 空闲、宿主内存平稳、QPS 无法表达单请求计算量差异。
 
-在启动 vLLM 或 TGI 时，默认参数 `--gpu-memory-utilization 0.9` 会在进程启动的瞬间，**一口气将物理显存的 90% 全部向系统申请锁死**。
-- 这 90% 的显存中，除了一小部分存放固定的模型权重参数外，绝大部分被初始化为**空闲的 KV Cache Block 池**（类似操作系统启动时划分页表）；
-- 从 Kubernetes 监控（如 Prometheus `container_gpu_memory_used_bytes`）看过去，该 Pod 的显存占用率从启动那一刻起**永远恒定在 90%**，无论当前是有 100 个并发请求，还是完全零请求。传统的显存阈值监控彻底失效。
+### 1.1 显存预分配让利用率从启动起就失去区分度
 
-### 1.2 GPU SM 计算利用率常态饱和（Continuous Batching）
+在启动 vLLM 或 TGI 时，默认参数 `--gpu-memory-utilization 0.9` 会在进程启动阶段一次性向系统申请约九成物理显存。
+- 这部分显存除存放固定的模型权重外，绝大部分被初始化为空闲的 KV Cache Block 池（类似操作系统启动时划分页表）；
+- 从 Prometheus 的 `container_gpu_memory_used_bytes` 看过去，该 Pod 的显存占用从启动那一刻起就接近恒定，无论当前有一百个并发请求还是完全空闲；
+- 因此，以显存阈值作为扩容信号，要么永远不触发，要么在启动后立刻误触发。
 
-在连续批处理（Continuous Batching）机制下，只要队列中存在待处理的 Token，GPU 的 Streaming Multiprocessor（SM）就会被矩阵乘法指令填满。
-- 即使当前系统只在处理 2 个轻量请求，GPU 计算利用率也会显示为 95%~99%；
-- 调度器如果看到 95% 就盲目扩容，会导致系统为了 2 个请求凭空扩出数张昂贵的 A100/H100 节点。
+### 1.2 连续批处理让 GPU 利用率长期处于高水位
 
-### 1.3 请求计算复杂度的极端不对称性（Prompt Length Disparity）
+在连续批处理（Continuous Batching）机制下，只要队列中存在待处理 Token，GPU 的 Streaming Multiprocessor（SM）就会被矩阵乘法指令持续填充。
+- 即使系统只处理两个轻量请求，监控也可能把 GPU 计算利用率渲染为接近饱和；
+- 调度器若直接以“GPU 利用率高”为扩容依据，就会为极少量请求扩出多张昂贵的 A100/H100 节点；
+- GPU 利用率适合判断“卡是否在干活”，不适合判断“现有副本是否已经服务不过来”。
 
-在 Web 接口中，每个 API 请求的处理耗时通常在一个量级（几十毫秒）。而大模型推理中：
-- 场景 A：用户发送一段 32,000 Token 的长文档进行摘要，Prefill 阶段涉及 $O(N^2)$ 的全注意力矩阵运算，消耗数十秒算力与数 GB 的 KV Cache；
-- 场景 B：用户发送一句简单的“你好”（3 Token），计算耗时不足 5 毫秒。
-- 单纯统计 QPS（每秒请求数）完全无法反映后端系统的真实负载。1 个长文本请求就能直接挤爆显存，而 100 个短文本请求系统却依然游刃有余。
+### 1.3 QPS 无法表达请求计算量的数量级差异
+
+Web 接口中，每个请求的耗时通常处于同一量级；大模型推理则不是：
+- 一个 32,000 Token 的长文档摘要，Prefill 阶段涉及 $O(N^2)$ 的全注意力矩阵运算，消耗数十秒算力与数 GB 的 KV Cache；
+- 一句“你好”只有几个 Token，计算耗时通常在毫秒级；
+- 因此，单纯统计 QPS 无法反映后端真实负载：一个长请求就可能挤爆显存，而一百个短请求系统仍可能游刃有余。
+
+| 传统信号 | 在推理负载上的表现 | 失效根因 |
+| --- | --- | --- |
+| CPU 利用率 | 多半空闲 | 计算主要发生在 GPU |
+| 宿主内存 | 相对平稳 | 权重与 KV Cache 位于 GPU HBM |
+| HTTP QPS | 与计算量弱相关 | 单请求计算量可相差数量级 |
+
+> **表 1**：三类传统信号都只能观测到与 GPU 服务能力弱相关的侧面。
 
 ---
 
-## 二、 穿透表象：大模型推理的“黄金三指标”
+## §2 穿透表象：vLLM 暴露的三个黄金指标
 
-要实现精准的自动扩缩容，必须深入大模型推理引擎（以 vLLM 暴露的 `/metrics` 为标准）的内部运行时指标：
+要实现精准扩缩容，必须读取推理引擎内部运行时指标。以 vLLM 暴露的 `/metrics` 为例，可直接用于弹性决策的指标可以收敛为三类：
 
 ```mermaid
 flowchart LR
@@ -74,29 +101,33 @@ flowchart LR
     end
 ```
 
-### 2.1 指标一：`vllm:num_requests_waiting`（等待队列深度）
+> **图 2**：KEDA 从 vLLM 指标中提取排队深度、KV Cache 占用率与 TTFT，经 PromQL 聚合后喂给 HPA。
 
-- **物理含义**：当前已经到达服务但**由于 GPU 显存或算力已无空闲 Slot 而被迫滞留在系统排队队列中的请求数**；
-- **扩容临界点**：健康的大模型服务应该具有近乎为 0 的排队深度。一旦 `num_requests_waiting > 0` 且持续数秒，说明当前所有在线副本的批处理通道全部满载，新来的请求正在遭受严重的端到端延迟恶化，**这是最直接、最紧急的扩容触发信号**。
+### 2.1 `vllm:num_requests_waiting`：排队深度是最直接的扩容信号
 
-### 2.2 指标二：`vllm:gpu_cache_usage_factor`（KV Cache 实际使用率）
+- **物理含义**：已到达服务、但因 GPU 显存或算力没有空闲 Slot 而滞留在排队队列中的请求数；
+- **判断边界**：健康的大模型服务应接近零排队。一旦 `num_requests_waiting > 0` 且持续数秒，说明所有在线副本的批处理通道都已满载；
+- **使用方式**：它反映的是“当前已经服务不过来”，适合作为最紧急的扩容触发器，而不是用于长期容量规划。
 
-- **物理含义**：在预分配的显存池中，当前正在被推理上下文实际占用的物理 Block 比例（值域 0.0 ~ 1.0）；
-- **危险警戒线**：
-  - 当该值达到 **0.80~0.85** 时，系统进入高度饱和预警区；
-  - 一旦达到 **1.0**，vLLM 将被迫触发**抢占机制（Preemption）**——将低优先级请求的 KV Cache 强行释放或换出到 Host 内存（Swap-out），导致该请求后续必须重新执行极其昂贵的重新计算（Recomputation），用户体验产生灾难性卡顿。
-  - 因此，**KV Cache 占用率突破 0.8 是最佳的预扩容（Proactive Scaling）触发点**。
+### 2.2 `vllm:gpu_cache_usage_factor`：KV Cache 占用率给出提前量
 
-### 2.3 指标三：TTFT 与 TPOT（业务体验时延 SLA）
+- **物理含义**：在预分配的显存池中，当前被推理上下文实际占用的物理 Block 比例（值域 0.0 ~ 1.0）；
+- **警戒区间**：工程上通常把 0.80~0.85 视为高度饱和预警区；一旦逼近 1.0，vLLM 将触发抢占机制（Preemption），把部分请求的 KV Cache 释放或换出到 Host 内存；
+- **代价**：被抢占的请求后续必须重新执行 Prefill 重计算（Recomputation），表现为明显的尾延迟抖动；
+- **使用方式**：在占用率突破预警区间时提前扩容，比等排队堆积后再扩容更平滑。
 
-- **TTFT（Time to First Token）**：首 Token 延迟，反映 Prefill 阶段的排队与计算开销；
-- **TPOT（Time Per Output Token）**：Token 生成速率（Decoding 速度），反映 GPU 显存带宽与并发 Decoding 负荷。通常保持 TPOT 在 20ms~50ms 之间才能保证流畅的“打字机流式输出”。
+### 2.3 TTFT 与 TPOT：验证扩容是否真正改善体验
+
+- **TTFT（Time to First Token）**：首 Token 延迟，主要反映 Prefill 阶段的排队与计算开销；
+- **TPOT（Time Per Output Token）**：Token 生成速率，反映 Decoding 阶段的显存带宽与并发负荷；
+- **使用方式**：二者不适合直接作为扩容触发器，但适合作为结果指标，验证扩容后用户体验是否恢复；
+- **边界**：TTFT 对输入长度高度敏感，跨请求聚合时必须先按输入长度分桶，否则分位数会被长请求主导。
 
 ---
 
-## 三、 基于 KEDA 与 Prometheus 的架构设计
+## §3 KEDA 如何把自定义 PromQL 接入原生 HPA
 
-Kubernetes 原生 HPA 无法直接根据复杂的自定义 PromQL 表达式进行计算。**KEDA（基于事件驱动的自动伸缩器）** 提供了桥接能力：
+Kubernetes 原生 HPA 无法直接消费复杂的自定义 PromQL 表达式。KEDA 在这里承担的是桥接角色：把 Prometheus 查询结果转换为 HPA 可消费的外部指标。
 
 ```mermaid
 flowchart TD
@@ -108,19 +139,20 @@ flowchart TD
     end
 ```
 
-### 3.1 解决缩容震荡（Scale-down Thrashing）与平滑防抖
+> **图 3**：KEDA 不替代 HPA，而是把 Prometheus 的 PromQL 结果转换成 HPA 能读取的外部指标，再由 HPA 执行扩缩容。
 
-由于大模型容器镜像庞大（30GB+）且模型权重加载至 GPU 显存通常需要 **1 到 3 分钟**（冷启动代价极高）：
-- **扩容必须极速敏感**：发现排队立即扩容；
-- **缩容必须极其缓慢保守**：一旦流量出现瞬时低谷就立即销毁 Pod，数分钟后流量反弹将遭遇长达数分钟的“冷启动空窗期”。
+### 3.1 冷启动代价决定了扩容要快、缩容要慢
 
-必须在 HPA 的 `behavior` 中配置**长达 10~15 分钟的稳定窗口（Stabilization Window）**，并限制单次缩容的最大步长。
+大模型容器镜像体积大，模型权重加载到 GPU 显存通常需要数十秒到数分钟，冷启动代价远高于普通 Web 服务。
+- **扩容必须敏感**：排队一旦出现就应尽快增加副本，否则请求会在队列中持续恶化；
+- **缩容必须保守**：流量瞬时低谷就销毁 Pod，反弹时会遭遇分钟级的冷启动空窗；
+- **实现方式**：在 HPA `behavior` 中设置较长的缩容稳定窗口（例如十分钟量级，按镜像与权重加载实测调整），并限制单次缩容步长。
 
 ---
 
-## 四、 生产级配置：KEDA ScaledObject 完整实战
+## §4 生产级 ScaledObject：双触发器与防抖边界
 
-以下为一个支撑生产级千万级流量的大模型推理服务配置，结合了等待队列与 KV Cache 占用率双重触发机制：
+下面的配置骨架把排队深度与 KV Cache 占用率并列为两个触发器，并为扩容与缩容分别设置不对称策略。阈值是起点而非结论，必须按模型、输入长度分布与实测冷启动时间回归调整。
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -133,60 +165,68 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: qwen-72b-vllm
-  minReplicaCount: 2  # 保底常驻 2 副本，杜绝完全冷启动
-  maxReplicaCount: 16 # 最大预算上限 16 副本 (128 卡)
-  cooldownPeriod: 300 # 冷却时间 5 分钟
-  pollingInterval: 15 # 每 15 秒评估一次 Prometheus 指标
-  
+  # 不变量：保留最低副本数，避免流量归零后全部冷启动
+  minReplicaCount: 2
+  # 不变量：以 GPU 预算上限约束最大副本数，防止扩容击穿成本边界
+  maxReplicaCount: 16
+  # 不变量：两次缩容评估之间留出冷却期，避免指标抖动引发反复伸缩
+  cooldownPeriod: 300
+  # 不变量：轮询间隔应小于业务可容忍的排队恶化时间
+  pollingInterval: 15
+
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:
         scaleUp:
-          stabilizationWindowSeconds: 0 # 扩容零等待，瞬时响应
+          # 不变量：扩容不设稳定窗口，排队出现即响应
+          stabilizationWindowSeconds: 0
           policies:
             - type: Percent
-              value: 100               # 激进扩容：允许单次翻倍
+              value: 100
               periodSeconds: 15
         scaleDown:
-          stabilizationWindowSeconds: 600 # 缩容稳定窗口 10 分钟 (防抖)
+          # 不变量：缩容稳定窗口必须覆盖冷启动时间，防止刚缩容就反弹
+          stabilizationWindowSeconds: 600
           policies:
             - type: Pods
-              value: 1                  # 极端保守缩容：每次仅下线 1 个 Pod
+              value: 1
               periodSeconds: 180
 
   triggers:
-    # 触发器 1：排队等待请求数 (反映算力瞬间超载)
+    # 触发器 1：排队深度反映“已经服务不过来”，目标阈值按副本平均排队数设定
     - type: prometheus
       metadata:
         serverAddress: http://prometheus-k8s.monitoring.svc:9090
         metricName: vllm_waiting_requests_average
-        # 统计集群内该模型所有副本平均等待请求数，目标阈值为 2
         query: sum(vllm:num_requests_waiting{model_name="qwen-72b"}) / count(vllm:num_requests_waiting{model_name="qwen-72b"})
         threshold: "2"
 
-    # 触发器 2：KV Cache 物理占用率 (反映显存提前预警)
+    # 触发器 2：KV Cache 占用率反映“即将服务不过来”，用于提前扩容
     - type: prometheus
       metadata:
         serverAddress: http://prometheus-k8s.monitoring.svc:9090
         metricName: vllm_gpu_cache_usage_average
-        # 统计平均 KV Cache 占用率，目标阈值为 0.75 (75%)
         query: avg(vllm:gpu_cache_usage_factor{model_name="qwen-72b"})
         threshold: "0.75"
 ```
 
+两个触发器不是简单叠加：排队深度负责兜住突发流量，KV Cache 占用率负责在抢占发生前给出提前量。缩容侧则必须让稳定窗口覆盖冷启动时间，否则一次短暂的流量低谷就会换来数分钟的推理空窗。
+
 ---
 
-## 结论与演进思考
+## 总结与重点回溯
 
-在 AI 原生时代，传统的基础设施可观测与调度指标已经完成了根本性的范式转移：
-- **CPU / 物理内存 / HTTP QPS** 统治了微服务与 Web 架构的十几年；
-- **排队请求深度（Queue Depth）/ KV Cache 块占用率 / TTFT 延迟分布** 则构成了大模型推理系统的全新中枢神经系统。
+大模型推理的弹性伸缩，本质上不是“把 HPA 换成 KEDA”，而是把扩容信号从通用基础设施指标切换到推理引擎的运行时状态。CPU、宿主内存与 QPS 描述的是机器在不在忙；排队深度与 KV Cache 占用率描述的是服务还能不能接住下一个请求。
 
-通过 KEDA 与 Prometheus 的精确解耦，我们将底层 vLLM 引擎的计算-显存特征无缝融入了 Kubernetes 原生调度体系，既守住了高并发下的用户体验底线，又杜绝了昂贵 GPU 节点的无谓浪费。
+一旦这条信号链建立，KEDA 只是把 PromQL 结果翻译成 HPA 能消费的指标，真正决定稳定性的仍是阈值、冷却期与扩容步长是否与冷启动代价匹配。下表把本文的关键判据压缩成可回溯索引：
 
-然而，在解决了单卡虚拟化、分布式训练、镜像加速与在线服务弹性之后，还有一个更底层的物理瓶颈隐藏在多卡服务器之中：**在拥有 8 张 GPU 的单台物理机内部，跨 NUMA 节点与跨 PCIe Switch 的数据传输时延相差数倍；一旦 Pod 被随意调度到不相匹配的 CPU Socket 与网卡上，大模型通信吞吐将暴跌 40%**。
-
-在下一篇（完结篇）中，我们将彻底深入硬件拓扑的微观底层，解密 **Kubernetes 拓扑感知调度（Topology-Aware Scheduling）与全新的 DRA（Dynamic Resource Allocation）规范**。
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 |
+| --- | --- | --- | --- |
+| CPU、宿主内存与 QPS 不能作为推理饱和度代理 | GPU 计算为主、权重常驻 HBM；若推理跑在 CPU 或指标缺失则不成立 | §1 | 图 1、表 1 |
+| 排队深度是“已过载”的直接信号 | 需引擎暴露 waiting 队列指标；无指标的黑盒服务需网关侧代理 | §2.1、§3 | 图 2 |
+| KV Cache 占用率用于提前扩容 | 阈值需按模型与上下文长度回归；逼近 1.0 会触发抢占与重计算 | §2.2、§4 | 图 2 |
+| 扩容快、缩容慢的不对称策略 | 冷启动为分钟级时成立；若权重可秒级加载可缩短稳定窗口 | §3.1、§4 | 图 3 |
+| TTFT/TPOT 用作结果指标而非触发器 | 需按输入长度分桶；跨桶聚合的分位数不可直接比较 | §2.3 | 图 2 |
 
 ## 参考资料
 

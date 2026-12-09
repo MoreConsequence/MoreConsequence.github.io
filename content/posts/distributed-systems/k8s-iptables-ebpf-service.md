@@ -1,5 +1,5 @@
 ---
-title: "Service 不是转发是线性遍历：iptables 规则链 vs eBPF O(1)"
+title: "Service 不是虚拟 IP 转发而是 iptables 规则链的线性遍历与 eBPF O(1) 直查的成本分界"
 description: "K8s Service 的默认实现（kube-proxy iptables）不是'转发'，是让每个新连接在 NAT 规则链里逐条匹配：每个 Service 占一组 DNAT 规则，匹配成本与规则规模线性相关，规则上万时 CPU 与建连延迟双涨、conntrack 表满还会丢包。IPVS 用内核哈希表把查表降到 O(1)，eBPF/Cilium 把 datapath 压进内核态和网卡、去掉 iptables 与 conntrack 开销。选型是'规则规模 × 性能预算'的账，不是信仰题。"
 publishedAt: "2026-08-16"
 tags: ["Kubernetes", "网络", "eBPF"]
@@ -8,6 +8,17 @@ featured: false
 series: "系统设计手记"
 ---
 
+## 前言
+
+“Service 是一个虚拟 IP，内核把包转发到后端”是最常见的描述，但默认实现里并没有一个转发实体：kube-proxy 把每个 Service 翻译成一组 DNAT 规则，流量到达 ClusterIP 的代价是在规则链里逐条匹配。
+把这笔成本和 IPVS、eBPF 的 datapath 放在一起，选型就变成一道算术题：规则规模乘以新建连接率。本文用推导与模拟步数说明这条成本曲线，并明确尚未产出真实集群基准。
+
+> **核心命题卡**
+> - **核心问题**：K8s Service 的 ClusterIP 流量在默认 iptables 数据面里实际发生了什么，"虚拟 IP 转发"的成本从哪里来？
+> - **核心机制**：每个新连接在 KUBE-SERVICES 链上从链头逐条匹配到命中（平均 N/2 次），再进入该 Service 的链按 `statistic` 规则选 Endpoint（平均 E/2 次），DNAT 映射写入 conntrack 后，同一连接的后续包不再重走规则链；IPVS 把服务表换成内核哈希表做 O(1) 查表，eBPF/Cilium 用 BPF map 直查并绕开 iptables 与 nf_conntrack。
+> - **适用边界**：线性成本摊在"每个新连接"而非"每个包"上，因此规则量伤害的是新建连接率高的短连接负载；几百个 Service 且连接复用充分的集群，遍历成本落在噪声里，换 datapath 回不了本。上游 IPVS 自 v1.35 弃用、v1.36 移除，nftables 自 v1.33 GA，但 nftables 默认链同样按线性匹配，只有显式写集合/哈希结构才 O(1)。
+> - **关键证据**：规则总量 ≈ N×(E+1)、每连接平均匹配 ≈ N/2+E/2 的推导表与 `rule-match-sim.go` 跑出的步数逐行一致（其 ns/包计时只是用户态模拟）；机制断言来自 Kubernetes、kube-proxy、Linux nf_conntrack 与 Cilium 官方文档；kind 集群的真实 ms/req/s 基准当前尚未产出。
+
 **TL;DR：** 你以为 Service 是个"虚拟 IP 转发"，其实默认实现里根本没有"转发"这回事——kube-proxy 的 **iptables 模式把每个 Service 翻译成一组 DNAT 规则**，流量到达 ClusterIP 的代价是**在 NAT 规则链里从链头逐条匹配到命中**。匹配成本与规则规模线性相关：N 个 Service × E 个 Endpoint ≈ N×(E+1) 条规则，每个新连接平均要扫 N/2 条外层规则再加 E/2 条 Endpoint 规则。规则上万时，**新建连接率高的服务**CPU 与延迟双涨，conntrack 表满还直接丢新连接。**IPVS 把服务表换成内核哈希表，查表 O(1)、与规则规模无关**；**eBPF（Cilium）更进一步把 datapath 压进内核态/网卡**，用 BPF map 做 O(1) 直查并去掉 iptables 与 nf_conntrack 的开销。选型是"规则规模 × 性能预算"的账：几百个 Service 时线性成本在噪声里，上万 Service、新建连接率高的集群才轮到换 datapath。
 
 
@@ -15,12 +26,15 @@ series: "系统设计手记"
 
 ![K8s Service 路由转发进化：iptables O(N) 链式线性遍历 vs Cilium eBPF O(1) BPF 映射](../../../public/images/k8s-service-iptables-linear-vs-ebpf-o1-routing.svg)
 
-## 一、先立反直觉：Service 不是虚拟 IP，是内核里的一串 DNAT 规则
+> **图 1**：iptables 走链式线性匹配，eBPF 走 map 直查；差距来自结构，不是实现优化。
+
+## §1 Service 不是虚拟 IP，是内核里的一串 DNAT 规则
 
 ClusterIP 听起来像虚拟 IP：一个地址，一堆后端。但在 iptables 模式里，**内核里不存在"ClusterIP 转发"这个动作**。kube-proxy 做的事情是：watch 到 Service 和 Endpoint 变化后，用 iptables 规则把"目标为 ClusterIP:port 的新连接"**改写（DNAT）成某个 Endpoint 的 PodIP:port**。
 
 ```mermaid
 flowchart TD
+    %% 不变量：DNAT 只在每个新连接的首个包上求值，命中后映射写入 conntrack，同一连接的后续包不再重走 KUBE-SERVICES 链
     P["eth0 收包（到 ClusterIP:port）"] --> A["PREROUTING (nat)<br/>KUBE-SERVICES 链：N 条规则逐条匹配"]
     A -- "命中第 i 个 Service 的规则" --> B["KUBE-SVC-&lt;i&gt; 链：E 条 statistic 规则<br/>按概率选一个 Endpoint"]
     B --> C["KUBE-SEP-&lt;j&gt; 链：DNAT → PodIP:port"]
@@ -28,6 +42,8 @@ flowchart TD
     D --> F["FORWARD + POSTROUTING<br/>MASQUERADE 源地址伪装"]
     F --> G["路由进 Pod 的 veth"]
 ```
+
+> **图 2**：新连接从链头逐条匹配到命中，DNAT 结果写入 conntrack 后，同一连接的后续包才复用。
 
 iptables 的匹配语义是**"从链头往下逐条匹配，第一条命中即处理并返回"**。所以"流量到了 Service"这个动作，在默认实现里真实发生的事是：**遍历了 KUBE-SERVICES 链上 N 条规则，直到命中的那一条**，再跳进这个 Service 自己的链，再遍历 Endpoint 规则完成 DNAT。
 
@@ -37,7 +53,9 @@ iptables 的匹配语义是**"从链头往下逐条匹配，第一条命中即�
 
 ![K8s 容器网络数据平面演进：iptables (O(N) 链) vs IPVS (哈希表) vs Cilium eBPF (XDP 零拷贝)](../../../public/images/k8s-iptables-vs-ipvs-vs-cilium-ebpf-dataplane.svg)
 
-## 二、kube-proxy 的三条路：userspace / iptables / IPVS
+> **图 3**：三代 datapath 的位置不同：规则链、内核哈希表、网卡与套接字旁路。
+
+## §2 kube-proxy 三条路的差别在 datapath 位置与选路结构
 
 | 模式 | datapath 在哪 | 选路机制 | 典型形态 | 主要代价 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -45,11 +63,13 @@ iptables 的匹配语义是**"从链头往下逐条匹配，第一条命中即�
 | **iptables** | 内核 netfilter | NAT 规则链，逐条匹配 | 长年默认 | 匹配成本随 Service/Endpoint 规则量线性涨 |
 | **IPVS** | 内核 IPVS 模块 | 哈希表查虚拟服务 + 调度器选真实后端 | 大集群推荐 | 查表 O(1)，但有内核版本与 L4 粒度限制 |
 
+> **表 1**：三种模式的 datapath 位置与选路机制不同，代价也不同。
+
 官方文档明确写了大集群建议转向 IPVS 的理由：iptables 模式下规则随 Service/Endpoint 增长、内核要逐条遍历，CPU 与延迟随之上升。userspace 模式早已退出主路径，现在讨论选型其实是 iptables / IPVS / eBPF 三者。
 
 **上游动向（核对日期 2026-08-16）：** Kubernetes 已启动用 **nftables** 替代 kube-proxy 的 iptables/IPVS 数据面工作，IPVS 模式自 v1.35 弃用（KEP-5495）、v1.36 移除，nftables 自 v1.33 GA。方向是明确的：iptables 的线性语义迟早要换。本文讲的"线性 vs 哈希直查"的成本结构，换到 nftables 上依然成立——nftables 默认链同样是线性匹配，只有明确写集合/哈希结构才 O(1)。
 
-## 三、iptables 的实现：线性匹配的成本模型与 conntrack 的角色
+## §3 iptables 的线性匹配成本摊在每个新连接上
 
 ### 规则量与每连接成本
 
@@ -70,6 +90,8 @@ iptables 的匹配语义是**"从链头往下逐条匹配，第一条命中即�
 | 5,000 | 4 | 25,000 | ~2,502 |
 | 10,000 | 4 | 50,000 | ~5,002 |
 
+> **表 2**：规则总量与平均匹配次数是推导值，模拟步数与之逐行一致。
+
 ### 一个必须讲对、也常被讲错的点：线性遍历按"新连接"计，不是按"每个包"
 
 **DNAT 规则只在每个新连接的首个包上求值。** 内核 nf_nat 的逻辑是：首个包走完规则链、把 NAT 映射写进 conntrack 连接表；此后同一条连接的包直接从 conntrack 表项里取映射做地址改写，**不再重走 KUBE-SERVICES 链**。所以线性成本是**摊到每个新连接上**的，不是每个包。
@@ -88,7 +110,9 @@ iptables 的 DNAT 依赖 conntrack：每个新连接占一条连接表项，回�
 
 ![Cilium eBPF sock_ops 零拷贝旁路：从网卡驱动 XDP 到同节点 Socket 快速重定向](../../../public/images/cilium-ebpf-sockops-socket-bypass-flow.svg)
 
-## 四、IPVS：内核哈希表的 O(1) 直查，大集群为什么换
+> **图 4**：Cilium 的 sockops/sk_msg 在套接字层直通，跨节点仍需回退到 XDP/TC 路径。
+
+## §4 IPVS 用哈希表换 O(1) 查表，但仍要付 conntrack
 
 IPVS 是内核里独立的 L4 负载均衡模块。它不靠"遍历规则找 Service"，而是维护一张**按 (协议, 地址, 端口) 哈希的服务表**：收到包先哈希查表命中虚拟服务（O(1)，与集群里有多少 Service 无关），再走调度器（round-robin / least-conn 等）选一个真实后端。kube-proxy 的 IPVS 模式只是把 Service/Endpoint 同步成内核的 Virtual Server / Real Server（走 netlink），查表和选路全在内核。
 
@@ -101,11 +125,13 @@ IPVS 是内核里独立的 L4 负载均衡模块。它不靠"遍历规则找 Ser
 | 连接跟踪 | 依赖 nf_conntrack，表满丢包 | Service 选路用自带连接表（conn_tab），不依赖 nf_conntrack 做 DNAT 映射 |
 | 规则面 | 随 N×E 线性增长 | 每 Service 一个 VS，规模不敏感 |
 
+> **表 3**：iptables 与 IPVS 的差别在查表结构与 conntrack 成本，不在“是否内核态”。
+
 **为什么大集群换 IPVS**：把"查 Service"从 O(规则数) 降成 O(1)，datapath 的固定成本与集群规模解耦，几千上万 Service 时 CPU/延迟曲线不再跟着规则量爬。
 
 **取舍（为什么不是银弹）**：IPVS 是纯 L4，做不了 7 层分发；NAT / DR / TUN 三种转发模式各有前提（DR 要求后端回包直连、TUN 要求内核支持）；kube-proxy 的 IPVS 模式仍会留少量 iptables 兜底规则（MASQUERADE、hairpin、个别协议回退），只是不随 Service 数线性增长。另外要诚实：IPVS 的 O(1) 是"查服务表"常数，least-conn 这类调度器本身是 O(后端数) 的——只是单个 Service 的后端数，和全局 Service 规模解耦了。
 
-## 五、eBPF / Cilium：把 datapath 压进内核态和网卡，去掉 iptables 与 conntrack 开销
+## §5 eBPF/Cilium 把 datapath 压进内核态，绕开 iptables 与 conntrack
 
 Cilium 的 kube-proxy replacement（`kubeProxyReplacement=true`）直接**不装 kube-proxy**（kubeadm `--skip-phases=addon/kube-proxy`），Service 的 ClusterIP / NodePort / LoadBalancer / ExternalIP 全部用 eBPF 程序实现。hook 点三处，越靠前越快：
 
@@ -119,7 +145,7 @@ Cilium 的 kube-proxy replacement（`kubeProxyReplacement=true`）直接**不装
 
 **取舍（为什么不是所有集群都换）**：eBPF 换来的性能是拿内核版本下限（5.x+）和排障复杂度换的——问题排查从 `iptables-save` 变成 `bpftool` / map dump；程序加载、内核兼容、CNI 升级都是新增运维面。纯性能账上几百个 Service 的小集群根本回不了本。**eBPF 真正的卖点是顺带的**：同一套 datapath 还能做网络策略、可观测（L7 指标）、多集群——Cilium 的性价比来自"一套 BPF 数据面覆盖 LB + 策略 + 观测"，而不是只为了快那几微秒。
 
-## 六、结论：怎么选，算"规则规模 × 性能预算"
+## §6 选型算“规则规模 × 新建连接率”，不是算 Service 数量
 
 | 场景 | 建议 | 为什么 |
 | :--- | :--- | :--- |
@@ -127,6 +153,8 @@ Cilium 的 kube-proxy replacement（`kubeProxyReplacement=true`）直接**不装
 | Service 数千、新建连接率高、p99 敏感 | IPVS 或 eBPF | 连接率是放大器，规则量 × 连接率才等于真实代价 |
 | 已上 Cilium（策略/多集群/观测） | 直接开 kubeProxyReplacement | 一套 BPF 数据面替代 kube-proxy，避免两套 datapath 并存 |
 | 新集群、上游追踪激进 | 留意 nftables 模式 | iptables 线性语义迟早退役，别在新项目上押旧默认 |
+
+> **表 4**：选型按规则规模与新建连接率，而不是按 Service 数量或版本号。
 
 （同负载下两模式的真实差距，需要用 kind 造 N 个 Service 对照运行 `kind-bench.sh`，并保存 iptables vs IPVS 每轮 ms/req/s；当前没有这份集群原始输出。）
 
@@ -139,9 +167,11 @@ Cilium 的 kube-proxy replacement（`kubeProxyReplacement=true`）直接**不装
 两条可运行路径都在 `experiments/k8s-svc-net/`：
 
 ```bash
+# 不变量：路径一只做用户态 Go 循环模拟，验证匹配步数的线性增长形状，不代表内核 datapath 实测
 # 路径一（秒级，轻量，已验证可运行）：模拟规则匹配步数 + 本机计时
 cd experiments/k8s-svc-net && go run rule-match-sim.go
 
+# 不变量：路径二依赖 docker 与 kind ≥ v0.18，产出的 ms/req/s 才是内核 datapath 的真实基准
 # 路径二（分钟级，需 docker + kind ≥ v0.18）：真集群 iptables vs IPVS 逐轮延迟
 N=200 ROUNDS=20 bash experiments/k8s-svc-net/kind-bench.sh all
 ```
@@ -151,6 +181,20 @@ N=200 ROUNDS=20 bash experiments/k8s-svc-net/kind-bench.sh all
 1. `rule-match-sim.go` 的 ns/包计时两列（验证"线性 vs 常数"的相对形状）；
 2. `kind-bench.sh` 每轮 ms 与 req/s（iptables 随 N 劣化、IPVS 持平）；
 3. `iptables-save | grep -c KUBE-SVC-` 打印出的真实规则数与模型 N×(E+1) 的对照。
+
+## 总结与重点回溯
+
+回到开头：Service 的默认实现不是“虚拟 IP 转发”，而是把 Service 与 Endpoint 翻译成 DNAT 规则，成本落在每个新连接的线性匹配上。IPVS 把查表换成哈希，eBPF 把 datapath 压进内核并绕开 conntrack；但规则量只伤害新建连接率高的负载，连接复用充分的集群换 datapath 回不了本。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| iptables 成本 ≈ N/2 + E/2 次每新连接 | 规则链线性匹配，conntrack 只复用已建连接 | §3 | 表 2 |
+| 规则总量 ≈ N×(E+1) | 每个 Service 一条链加每个 Endpoint 一条规则 | §3 | 表 2 |
+| IPVS 用哈希换 O(1) 查表 | 仍需 Netfilter/conntrack 路径 | §4 | 表 3 |
+| eBPF 绕开 iptables 与 conntrack | 跨节点仍需 XDP/TC 回退 | §5 | 图 4 |
+| 选型算规则规模 × 新建连接率 | 连接复用充分时换 datapath 不划算 | §6 | 表 4 |
+
+> **表 5**：全文可复核判据及其成立前提；未列入此表的推断不应被当作结论。
 
 ## 参考资料
 

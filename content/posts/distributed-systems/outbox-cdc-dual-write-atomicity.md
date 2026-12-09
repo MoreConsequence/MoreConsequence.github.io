@@ -1,5 +1,5 @@
 ---
-title: "双写必有一扇窗：Outbox 与 binlog CDC 的原子性取舍"
+title: "双写必有一扇窗，Outbox 与 binlog CDC 如何用同一事务换回原子性"
 description: "业务库和消息队列各写一份，中间永远隔着一扇窗：要么 DB 提交了 MQ 没发（丢事件），要么 MQ 发了 DB 回滚（脏事件）。事务性 Outbox 把事件塞进业务库同一事务，binlog CDC 把 binlog 当现成的 outbox——两条路的一致性承诺与代价各在哪。"
 publishedAt: "2026-08-16"
 updatedAt: "2026-08-19"
@@ -9,6 +9,17 @@ featured: false
 series: "系统设计手记"
 ---
 
+## 前言
+
+只要业务库与消息队列是两个独立存储，任何“两边各写一份”的实现都必然留下一扇窗：要么库提交了、消息没发出去，要么消息发出去了、事务回滚。这不是网络抖动，而是两个存储之间没有共同事务。
+本文先复现两类反例，再说明事务性 Outbox 与 binlog CDC 如何把事件折进同一个本地事务，以及它们共同留下的最终一致与幂等边界。
+
+> **核心命题卡**
+> - **核心问题**：业务库与消息队列之间不存在共同事务，任何「两边各写一份」的双写都必然留下一扇窗——要么丢事件，要么产生脏事件；如何在不引入 2PC 协调者的前提下获得跨组件一致性。
+> - **核心机制**：把「发消息」折叠进业务库的本地事务。事务性 Outbox 让事件行与业务行同事务提交，再由可重试 relay 承担 at-least-once 投递；binlog CDC 直接复用数据库已提交的 ROW 格式 binlog，把 binlog 当作现成的 outbox。
+> - **适用边界**：两条路都只承诺最终一致 + 消费端幂等。Outbox 的事件延迟下界等于 relay 轮询间隔，业务事务变肥且 outbox 表需要清理；CDC 的事件语义跟随表结构，无法表达业务领域语义，position 落后于 binlog 保留期（MySQL 8.0 `binlog_expire_logs_seconds` 默认 30 天）即永久断流。
+> - **关键证据**：`experiments/outbox-demo/` 的纯 Go 最小演示复现三类失败形状（双写丢事件、relay「发完没标」重发、幂等表吸收重复）；2026-08-19 本机复跑 10 万次原子写 75.31ms（单次约 753ns）仅为内存状态机量级参考，不代表真实 MySQL 与网络延迟。
+
 **TL;DR：** 只要「业务库」和「消息队列」是两个独立存储，任何「两边各写一份」的实现都必然存在一扇窗：要么 **DB 提交成功、MQ 没发出去（丢事件）**，要么 **MQ 发出去了、DB 事务回滚（脏事件）**。这不是网络抖动，是**两个存储之间不存在共同事务**的结构性结果。Transaction Outbox 的解法是把事件表写进业务库的**同一个本地事务**，让「业务提交」与「事件落库」原子发生，再让一个可重试的 relay 去背 at-least-once；binlog CDC（canal / Debezium）则是「把 binlog 当现成 outbox」的偷懒版——它省掉事件表和 relay，代价是事件语义（格式、DELETE、schema 演进、生命周期）全部跟着数据库走。两条路都只承诺**最终一致 + 消费幂等**，区别是这扇窗由谁关、开在哪一层。
 
 
@@ -16,12 +27,15 @@ series: "系统设计手记"
 
 ![双写一致性取舍：本地事务 Outbox 表模式 vs Debezium Binlog CDC 管道架构](../../../public/images/transactional-outbox-cdc-binlog-dual-write.svg)
 
-## 一、双写为什么必有一扇窗：两个反例
+> **图 1**：双写的两条路径各自留下一扇窗：库提交但消息未发，或消息已发但事务回滚。
+
+## §1 双写必有一扇窗，因为两个存储没有共同事务
 
 「双写」就是应用代码自己动手，先写业务库、再发消息：
 
 ```go
 // 伪代码：业务库和消息队列各写一份
+// 不变量：COMMIT 与 Publish 分属两个存储，之间不存在共同提交点
 BEGIN;
   INSERT INTO orders(id, amount, status) VALUES (1001, 880, 'PAID');
 COMMIT;              // ① 写业务库
@@ -33,6 +47,7 @@ mq.Publish(event);   // ② 写消息队列
 **反例一（丢事件窗口）**：DB 的 COMMIT 已经返回成功，进程在 `mq.Publish` 执行前崩溃（或网络超时把 publish 当成失败、随后进程退出）。订单在库里是 `PAID`，消息却永远没发出去。
 
 ```mermaid
+    %% 不变量：DB 提交与消息发送不在同一事务，publish 前崩溃会让事件永久丢失
 sequenceDiagram
     participant App as 应用
     participant DB as 业务库
@@ -44,9 +59,12 @@ sequenceDiagram
     Note over DB: 库里有订单, 下游却不知道
 ```
 
+> **图 2**：丢失窗口：应用在 publish 前崩溃，订单已提交，事件永远没到。
+
 **反例二（脏事件窗口）**：把顺序反过来先发 MQ，或者 DB 的 COMMIT 失败回滚。消息在队列里躺着，库里没有这笔订单，下游按消息去查业务数据，查不到。
 
 ```mermaid
+    %% 不变量：先发消息后写库，事务回滚会留下下游可见的脏事件
 sequenceDiagram
     participant App as 应用
     participant MQ as 消息队列
@@ -56,19 +74,24 @@ sequenceDiagram
     Note over MQ: ② 下游看到"已支付", 库里却没这笔订单
 ```
 
+> **图 3**：脏事件窗口：先发消息后写库，事务回滚后下游仍按消息去查一笔不存在的订单。
+
 两扇窗说的是同一件事：**跨两个存储没有原子性**。单库的原子性靠它自己的提交协议（WAL + 锁）在一台机器内实现；两个存储之间不存在「共同提交」这个动作，两次写之间的任何失败都会让两侧进入不一致。想把两个存储塞进同一个提交，就得引入 2PC 那样的协调者——而[分布式事务：2PC 为什么没人敢用](/writing/distributed-transactions-2pc-saga)讲过，协调者自己的崩溃会让所有参与者悬挂锁死。所以「双写必然有窗」不是实现没写好，是问题形状决定的：要么接受这扇窗，要么付出协调者的代价。
 
 
 
 ![事务外箱模式 (Transactional Outbox)：本地 ACID 事务 + CDC Binlog 异步投递 MQ](../../../public/images/transactional-outbox-pattern-pipeline.svg)
 
-## 二、事务性 Outbox：把事件请进业务事务
+> **图 4**：Outbox 把事件行与业务行放进同一本地事务，relay 只负责可重试投递。
+
+## §2 事务性 Outbox 把事件请进业务事务
 
 Outbox 的思路一句话：与其保证「业务写」和「发消息」原子，不如让「发消息」根本不存在于跨库路径上——事件先作为一行数据写进业务库、和业务同事务提交；真正「发给 MQ」的动作后置，交给一个独立的 relay 进程去做。
 
 ```sql
 BEGIN;
   INSERT INTO orders(id, amount, status) VALUES (1001, 880, 'PAID');
+  /* 不变量：事件行与订单行在同一本地事务内，要么同时可见，要么同时不可见 */
   INSERT INTO outbox(id, event_type, payload, status, created_at)
     VALUES ('evt-1001', 'order.paid', '{"order_id":1001,"amount":880}', 'PENDING', NOW());
 COMMIT;   -- 订单行与事件行, 同一个事务, 要么都可见要么都不可见
@@ -85,8 +108,10 @@ for {
               ORDER BY created_at LIMIT 100;       // 每轮一批
   for _, r := range rows {
     if err := mq.Publish(r.Payload); err == nil {
+      // 不变量：标记必须带 status='PENDING' 条件，避免覆盖其他 relay 实例已发送的行
       UPDATE outbox SET status='SENT' WHERE id=r.id AND status='PENDING';
     }
+    // 不变量：Publish 成功而标记失败时，下一轮会重发同一事件——at-least-once 由此产生
   }
   time.Sleep(100 * time.Millisecond);              // 轮询间隔 = 事件延迟下界
 }
@@ -103,7 +128,7 @@ Outbox 的代价，一条一条数：
 - **outbox 表膨胀**：`SENT` 的历史行不清理会无限增长，定期 delete 本身就是一套运维。
 - **relay 的高可用**：多个 relay 实例要避免同一条被两个实例同时发（用 `UPDATE ... WHERE status='PENDING'` 的行级 CAS 或按分片锁），单实例挂了要有补位。
 
-## 三、binlog CDC：把 binlog 当现成的 outbox
+## §3 binlog CDC 把 binlog 当现成的 outbox
 
 CDC（Change Data Capture）把上一节的问题反过来问：**能不能连 outbox 表都不用自己建？** 答案是能——因为 MySQL 本身已经替你在事务提交的同时写好了这本「变更账」：binlog。只要 binlog 是可复现的格式，里面就有一行一行的「已提交变更事件」，而且这些事件只属于**已提交**的事务——[MySQL 的三条日志](/writing/mysql-redo-undo-binlog)讲过，InnoDB 的 redo 与服务器的 binlog 靠两阶段提交保持一致，未提交事务的变更不会进 binlog。所以 binlog 天然满足「与业务同事务、无脏事件」：**它就是一个数据库帮你写好的 outbox**。
 
@@ -132,7 +157,9 @@ CDC 的代价，对照 outbox 的代价看：
 
 ![分布式双写致命反模式：写 DB + 发 MQ 竞态时序导致数据永久撕裂](../../../public/images/dual-write-race-condition-disaster.svg)
 
-## 四、Outbox 与 CDC：八维对照
+> **图 5**：双写竞态的时序：DB 与 MQ 的提交顺序不同，终态就不同。
+
+## §4 Outbox 与 CDC 的差别在语义来源与延迟下界
 
 | 维度 | 事务性 Outbox | binlog CDC |
 | :--- | :--- | :--- |
@@ -145,23 +172,26 @@ CDC 的代价，对照 outbox 的代价看：
 | schema 演进 | 改自己的 JSON | 跟随表结构，需 schema 管理 |
 | 生命周期 | outbox 表自己清 | binlog 有保留期，追不上即断流 |
 
+> **表 1**：八维对照说明两条路都只承诺最终一致，差异在语义来源、延迟下界与运维成本。
+
 落到**语义承诺差异**：Outbox 承诺「业务提交 ⟺ 我定义的事件可读」在同一个事务里成立，事件是**你的领域语义**；CDC 承诺「每个已提交的行变更都会被日志记录、可以被读到」，事件是**数据库的观察视角**。前者把窗开在你自己控制的表上，后者把窗开在数据库的日志上。
 
 **为什么**这么选：如果下游要消费的是业务流程语义（支付成功、订单创建），事件本来就是业务的一部分，选 Outbox——语义控制全、和业务一起演进；如果下游要的是数据同步（搜索索引、数仓、缓存），你只是想让别人知道「库里发生了什么」，选 CDC——零侵入、天然实时。硬要总结一句：**outbox 是业务主动生产事件，CDC 是数据库被动暴露变更。**
 
-## 五、实验入口：三扇窗各关一次
+## §5 三扇窗各关一次的实验只证明失败形状，不证明生产延迟
 
 实验在 `experiments/outbox-demo/`，一个纯 Go、无外部依赖的最小演示（内存 store 用一把锁模拟「业务 + 事件同事务」），依次演示三件事：双写的丢事件窗口、outbox 的「发完没标」重发、消费端幂等表吸收重复。
 
 ```bash
 cd experiments && go run ./outbox-demo
+# 不变量：demo 用内存 store 的单把锁模拟「业务 + 事件同事务」，只验证失败形状与投递语义
 ```
 
 预期输出四段：① 双写路径下订单已提交但事件丢失；② relay 第一轮 publish 后「崩溃」没标记，第二轮重发同一条，MQ 收到 2 条；③ 消费端幂等表命中，业务实际只执行 1 次；④ 末尾输出一次「业务+事件原子写」的开销量级。
 
 > 边界：demo 第 4 段输出的是内存状态机的量级参考（本机 2026-08-19 复跑：10 万次原子写 75.31ms、单次约 753ns；2026-08-18 首次记录为 53.96ms/约 539ns，两次都在几百 ns 量级；原始输出见 `evidence/outbox-cdc-dual-write-atomicity/2026-08-19-local/run.out`），证明的是失败形状与一致性语义，不是真实 MySQL/网络的延迟数字。真实环境的 relay 轮询间隔、事务 fsync 与 CDC 端到端延迟属于生产验证项，本文不据此下性能结论。
 
-## 六、结论：跨组件一致性的最小单元是同一事务
+## §6 跨组件一致性的最小单元是同一事务
 
 把三条路放回同一个问题——跨组件原子性怎么获得：
 
@@ -172,6 +202,20 @@ cd experiments && go run ./outbox-demo
 所以结论不是一个方案，是一个判断标准：**跨组件一致性的最小单元是「同一事务」**——你能把多少个「必须一起发生」的写放进同一个本地事务，你就不需要多少跨库魔法；放不进去的部分（MQ、下游库），一律用 at-least-once + 幂等兜底，而不是继续加协调者。
 
 下一步可执行的动作：把你系统里最核心的「业务写 + 发消息」代码画一遍时序，标出这扇窗在哪；然后决定是自己建 outbox 表还是接 CDC——如果接 CDC，先查两件事：`binlog_format` 是不是 ROW、binlog 保留期够不够你的消费链路追（position 落后就断流）；无论走哪条路，消费端先把幂等表建起来。
+
+## 总结与重点回溯
+
+回到开头：双写的问题不是“写得不够小心”，而是两个存储之间没有共同事务。Outbox 把事件折进业务库的本地事务，再用 relay 承担 at-least-once；CDC 直接把 binlog 当现成 outbox。两条路都只承诺最终一致加消费端幂等，延迟下界、语义来源与运维成本不同，不能互相替代。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 双写必有一扇窗 | 两个存储没有共同事务 | §1 | 图 2、图 3 |
+| Outbox 把事件写进同一事务 | 业务行与事件行同库同事务提交 | §2 | 图 4 |
+| CDC 复用已提交的 binlog | 事件语义跟随表结构 | §3 | 正文 |
+| 两条路都只承诺最终一致 | 消费端必须幂等 | §4 / §6 | 表 1 |
+| 本地演示只证明失败形状 | 10 万次原子写不代表真实网络延迟 | §5 | 正文 |
+
+> **表 2**：全文可复核判据及其成立前提；未列入此表的推断不应被当作结论。
 
 ## 参考资料
 

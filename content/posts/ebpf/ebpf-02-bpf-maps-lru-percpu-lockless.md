@@ -1,7 +1,8 @@
 ---
-title: "BPF Maps 内存与无锁并发：Hash、Array、Per-CPU 与 RingBuffer 极速状态共享"
+title: "BPF Maps 的 Hash、Array、Per-CPU 与 RingBuffer 无锁并发设计"
 description: "Linux 内核级可观测性与 eBPF 系统工程第 2 篇：深度拆解内核态与用户态双向低延迟数据交互的核心枢纽——BPF Maps。从 RCU（Read-Copy-Update）与无锁哈希表底层内存排布切入，系统推导高并发多核场景下共享计数器引发的 MESI 缓存伪共享风暴与 Per-CPU Map 独立缓存行物理隔离方案；对比传统 BPF Perf Buffer 内存碎片与无序问题，详析 Linux 5.8 引入的 BPF RingBuffer 单一全局无锁环形队列、零拷贝两阶段提交（Reserve-Submit）与 Epoll 自适应唤醒机制，并交付具备内存屏障保证的 C++20 环形队列模拟引擎。"
 publishedAt: "2026-10-31"
+updatedAt: '2026-12-07'
 tags: ["eBPF", "Linux内核", "BPF_MAP", "无锁队列", "RingBuffer", "系统设计"]
 series: "Linux 内核级可观测性与 eBPF 系统工程"
 category: "操作系统与内核工程"
@@ -9,13 +10,27 @@ draft: false
 featured: true
 ---
 
-**TL;DR：** eBPF 程序虽然运行在内核态，但它面临着极其严苛的隔离铁律：**它无法直接调用 `kmalloc` 动态分配堆内存，无法使用任何可能导致线程阻塞的互斥锁（Mutex/Semaphore），更无法直接调用外部系统调用向磁盘写文件**。为了在纳秒级低开销约束下实现内核态状态维护、跨探针数据聚合、以及向用户态守护进程（如 Cilium、Datadog Agent、BCC）高速投递海量监控事件，Linux 内核设计了统一的状态存储枢纽——**BPF Maps**。从基于 RCU（Read-Copy-Update）保证安全并发读写的经典 Hash/Array 结构，到彻底解决多核 CPU 缓存一致性风暴的 **Per-CPU 隔离映射**；再到 Linux 5.8 彻底废弃历史包袱、开创内存利用率提升数倍且天然保序的 **BPF RingBuffer（无锁环形缓冲区）**。BPF Maps 将现代操作系统内核的无锁并发设计推向了物理极致。本文系统解构各大 Map 类型的底层内存布局、并发模型演进、以及两阶段预留提交（Reserve-Submit）的零拷贝实现原理。
+**TL;DR：** eBPF 程序不能 `malloc`、不能阻塞、也不能直接写盘，内核态与用户态之间的状态共享只能交给 BPF Maps。本文沿着并发模型演进拆解三类结构：Hash/Array 的 RCU 读写、Per-CPU Map 用物理隔离消除缓存行颠簸，以及 Linux 5.8 的 RingBuffer 用单一 MPSC 队列与 Reserve-Submit 两阶段提交同时解决乱序、内存浪费与栈上限。
 
 ---
 
-## 一、 内核与用户态的桥梁：BPF Map 核心生命周期
+## 前言
 
-BPF Map 是常驻在内核空间中的键值对存储结构。
+eBPF 运行在内核态，却受一组比用户态更硬的约束：没有 `kmalloc`，不能用会阻塞的互斥锁，也不能直接发起写盘系统调用。
+
+于是所有跨探针状态、聚合计数与事件外发都必须落到 BPF Maps。理解 Maps 的关键不在 API，而在每种结构如何用不同的并发原语换取吞吐、内存与顺序性。
+
+> **核心命题卡**
+> - **核心问题**：在内核态不可阻塞、不可动态分配堆内存的约束下，BPF Maps 如何同时满足高频写、跨核聚合与有序事件外发？
+> - **核心判断**：三种 Map 结构对应三种竞争点转移方式——Hash/Array 用 RCU 把读路径移出锁竞争，Per-CPU 用物理副本把缓存行竞争移到用户态汇总，RingBuffer 用单一 MPSC 队列把顺序与容量收回到一个发布协议。
+> - **适用边界**：面向高频内核事件与 per-CPU 计数场景；需要全局强一致或跨核事务语义的状态不适用本文的最终一致模型。
+> - **跳读索引**：Map 生命周期与双向访问 → §1；Hash/Array 与 RCU → §2；Per-CPU 与缓存行 → §3；Perf Buffer 到 RingBuffer → §4；Reserve-Submit → §5；C++20 仿真 → §6；总结反查 → §末。
+
+---
+
+## §1 BPF Maps 是内核态与用户态之间唯一的状态契约
+
+BPF Map 是常驻内核空间的键值存储。eBPF 程序通过辅助函数访问它，用户态进程通过 `bpf(2)` 系统调用或 `mmap` 访问同一份内存。它是两侧唯一被验证器与内核共同认可的状态边界。
 
 ```mermaid
 flowchart LR
@@ -31,22 +46,42 @@ flowchart LR
     end
 ```
 
-### 1. 双向访问的本质差异
+> **图 1**：内核态与用户态共享同一份 Map 实体，但访问路径不同：前者走辅助函数与验证器约束，后者走文件描述符或 mmap 映射。
 
-- **内核态访问**：在 eBPF 程序中，通过特权 BPF 辅助函数（Helper Functions）访问 Map。验证器要求返回的指针必须在前置非空校验后才能解引用，且指针的有效生命周期严格绑定在当前探针执行周期内；
-- **用户态访问**：用户态进程通过 `bpf(2)` 系统调用传入 Map 的文件描述符（FD）进行增删改查；对于环形缓冲区，更是可以通过 `mmap(2)` 直接将内核内存映射到用户虚拟地址空间，**实现端到端绝对零拷贝！**
+### 1.1 两侧访问路径的约束并不对称
+
+- **内核态访问**：通过特权 BPF 辅助函数访问 Map。验证器要求返回指针在前置非空校验后才能解引用，且指针有效期绑定在当前探针执行周期内。
+- **用户态访问**：通过 `bpf(2)` 传入 Map 文件描述符完成增删改查；环形缓冲区还可通过 `mmap(2)` 把内核内存直接映射到用户虚拟地址空间。
+
+这种不对称决定了 Maps 的设计目标：内核侧要纳秒级、不可阻塞；用户侧要批量、可阻塞。后续所有结构差异都围绕这条分界展开。
 
 ---
 
-## 二、 经典 Maps 剖析与 MESI 缓存行风暴
+## §2 Hash 与 Array 用 RCU 区分读路径与写路径
 
-在生产环境中，根据读写频次与键值分布，我们需要在不同特性的 Map 间权衡：
+在生产环境中，根据读写频次与键值分布，需要在不同特性的 Map 间权衡：
 
 | Map 类型 | 底层核心数据结构 | 查找/更新时间复杂度 | 并发保护机制 | 最佳生产适用场景 |
 | :--- | :--- | :--- | :--- | :--- |
 | **`BPF_MAP_TYPE_ARRAY`** | 连续物理内存扁平数组 | **严格 $O(1)$** | 无锁原子更新 | 键为小整数且连续的统计计数器、配置项 |
 | **`BPF_MAP_TYPE_HASH`** | 拉链法哈希桶 + 预分配节点池 | $O(1)$ 平均 | RCU 读无锁 + 细粒度自旋锁 | 任意长度 Key（IP、端口、进程名）状态表 |
 | **`BPF_MAP_TYPE_LRU_HASH`** | 哈希表 + 节点淘汰双向链表 | $O(1)$ 平均 | Per-CPU 本地 LRU 链表缓冲 | 连接跟踪表（Conntrack）、防止 DDoS 打满内存 |
+
+> **表 1**：三类经典 Map 的差异不在查找复杂度，而在写路径如何避免全局锁、以及容量满时由谁承担淘汰成本。
+
+`ARRAY` 的键是连续整数，值存放在连续物理内存中，查找退化为一次边界检查加一次偏移，因此是严格 $O(1)$ 且无需锁。代价是键空间固定，不能删除元素。
+
+`HASH` 用拉链法桶加预分配节点池。读路径依赖 RCU：读者在无锁状态下拿到节点指针，写者先构造新节点再原子替换，旧节点等宽限期结束后回收。
+
+`LRU_HASH` 在哈希表上叠加淘汰链表，并把 LRU 维护拆到 Per-CPU 本地链表，避免每次查找都去抢全局链表锁。它适合连接跟踪这类需要容量上限的状态表。
+
+RCU 的边界也要说清楚：它只保护“读已发布节点”这一动作，不保护读者对节点内容的后续修改。需要原子更新的值仍应使用原子指令，或改走 Per-CPU 结构。
+
+---
+
+## §3 Per-CPU Maps 用物理隔离消除缓存行颠簸
+
+如果在一台多核服务器上，把一个 XDP 丢包计数器放进普通的全局 `BPF_MAP_TYPE_ARRAY`，所有核心会对同一个缓存行执行原子加。
 
 ```mermaid
 flowchart LR
@@ -67,26 +102,29 @@ flowchart LR
     end
 ```
 
-### 1. 缓存行颠簸（Cache Bouncing）的惨痛代价
+> **图 2**：共享计数器把竞争压在同一个缓存行上，Per-CPU Map 则把写入点分散到各核专属槽位，把汇总成本推迟到用户态。
 
-如果在一台 64 核的物理服务器上，部署了一个挂载在网卡驱动上的 XDP 丢包计数器，且该计数器保存在一个普通的全局 `BPF_MAP_TYPE_ARRAY` 中：
-- 64 个 CPU 核心同时以数千万 PPS 的速率处理报文，并执行 `__sync_fetch_and_add(&val, 1)`；
-- 包含 `val` 的那块 **64 字节 CPU 缓存行（Cache Line）** 将在 64 个 CPU 核心的 L1/L2 缓存之间高频发生 MESI 状态流转（从 Shared 强行降级为 Invalidated）；
-- **总线事务被打满，CPU 算力 80% 消耗在等待缓存一致性广播上，网络吞吐直接暴跌 70%！**
+### 3.1 共享计数器为何在多核上退化
 
-### 2. Per-CPU Maps 的硬件级物理隔离
+原子指令本身是无锁的，但缓存一致性协议仍要求同一缓存行在核间串行化。包含计数器的 64 字节缓存行会在各核 L1/L2 之间反复失效，总线事务被一致性广播占满。
 
-为了打破缓存一致性瓶颈，Linux 提供了 **`BPF_MAP_TYPE_PERCPU_ARRAY` 与 `BPF_MAP_TYPE_PERCPU_HASH`**：
-- 内核在初始化时，为每一个 CPU 物理核心分配一份**完全独立的内存副本**；
-- 核心 0 执行探针时，`bpf_map_lookup_elem` 直接返回核心 0 专属内存的指针；
-- **全链路不需要任何原子指令（Atomic）、不需要互斥锁，100% 命中本核心的本地 L1 缓存！**
-- 只有当用户态进程发起批量查询时，才一次性把所有核心的局部计数汇总求和。
+结果是 CPU 周期大量消耗在等待缓存行归属，而不是业务计算。核数越多，这种竞争越明显；它不是某把锁造成的，而是共享写入点的物理结果。
+
+### 3.2 Per-CPU 把竞争点从缓存行移到汇总点
+
+`BPF_MAP_TYPE_PERCPU_ARRAY` 与 `BPF_MAP_TYPE_PERCPU_HASH` 在初始化时为每个 CPU 分配独立内存副本。核心 N 执行 `bpf_map_lookup_elem` 时直接拿到核心 N 的副本。
+
+- 单核写入不需要原子指令，也不需要互斥锁；
+- 写入命中本核心的本地 L1 缓存，不触发跨核缓存行失效；
+- 用户态批量查询时，才一次性汇总所有核心的局部值。
+
+代价是每个 CPU 都占用一份内存，且跨核读取不再强一致。它适合高频写、低频汇总的计数器，不适合要求全局强一致的共享状态。
 
 ---
 
-## 三、 从 Perf Buffer 到 RingBuffer 的架构代际跃迁
+## §4 RingBuffer 用单一 MPSC 队列替代 Perf Buffer
 
-在需要将内核态事件（如进程启动、TCP 握手日志、异常系统调用）持续外发到用户态时，Linux 内核经历了从 **Perf Buffer** 向 **BPF RingBuffer** 的重大演进。
+当需要把内核事件（如进程启动、TCP 握手日志、异常系统调用）持续外发到用户态时，Linux 经历了从 Perf Buffer 到 RingBuffer 的架构演进。
 
 ```mermaid
 flowchart TD
@@ -110,26 +148,30 @@ flowchart TD
     end
 ```
 
-### 1. Perf Buffer 的三大致命原罪
+> **图 3**：Perf Buffer 按核切分容量与顺序，RingBuffer 则把多核生产者收进同一队列，由单一消费者统一收割。
 
-在 Linux 5.8 之前，业界普遍使用 `BPF_MAP_TYPE_PERF_EVENT_ARRAY`：
-1. **严重的内存碎片浪费**：它必须为每个 CPU 核心开辟一个独立的环形缓冲区。对于 128 核服务器，若每核分配 4MB，仅缓冲区就要吃掉 **512MB 内存**！且空闲核心的内存完全无法被繁忙核心借用；
-2. **事件时间序错乱（Out-of-Order）**：一个短命进程如果先在 CPU 0 上创建套接字，紧接着被调度到 CPU 1 上发起连接，由于两个独立的 Perf Buffer 刷新间隔不同，用户态收到的事件极易发生**时序颠倒**；
-3. **高频丢包风险**：突发流量打满某个特定核心时，该核心的 Perf Buffer 瞬间溢出丢包，而其他核心的 Buffer 却完全空闲。
+### 4.1 Perf Buffer 的三个结构性问题
 
-### 2. BPF RingBuffer（Linux 5.8+）的终极救赎
+1. **内存按核预留**：每个 CPU 各有一个独立环形缓冲区。例如 128 核、每核 4MB 的配置下，仅缓冲区就要占用约 512MB，空闲核心的容量无法借给繁忙核心。
+2. **事件顺序错乱**：一个短命进程先在 CPU 0 创建套接字，再被调度到 CPU 1 发起连接，两个缓冲区刷新节奏不同，用户态收到的事件可能时序颠倒。
+3. **单核溢出拖累全局**：突发流量打满某个核心时，该核心的 Perf Buffer 先溢出丢包，其他核心的缓冲区却仍然空闲。
 
-Andrii Nakryiko 在 Linux 5.8 合并了 **BPF RingBuffer（`BPF_MAP_TYPE_RINGBUF`）**，彻底改写了这一局面：
-- **全局单一多生产者单消费者（MPSC）模型**：所有 CPU 核心共同向同一个连续的全局环形队列提交事件；
-- **天然全局严格保序**：事件根据写入时间线全局单调递增，彻底根除跨核乱序；
-- **内存按需动态共享**：任意核心只要产生数据即可写入，不存在单核挤爆而其他核闲置的容量浪费；
-- **内存占用锐减 90%**：单台服务器只需分配一个 8MB 的全局环形队列即可满足千万级吞吐需求。
+### 4.2 RingBuffer 把顺序与容量收回到一个队列
+
+Andrii Nakryiko 在 Linux 5.8 合并了 `BPF_MAP_TYPE_RINGBUF`，把多核事件收进一个全局 MPSC 队列：
+
+- **单一 MPSC 模型**：所有 CPU 向同一个连续环形队列提交事件；
+- **全局保序**：事件按写入时间线单调递增，跨核乱序被消除；
+- **容量动态共享**：任意核心都能使用剩余空间，不再按核数线性预留；
+- **用户态单次映射**：一个消费者进程通过 `mmap` 直接读取，无需为每个核心开线程。
+
+内存占用因此随实际事件速率增长，而不是随 CPU 核数增长；具体缓冲区大小仍取决于事件速率、保留窗口与丢包策略。
 
 ---
 
-## 四、 零拷贝两阶段提交：Reserve-Submit 原语
+## §5 Reserve-Submit 把数据写入从栈搬到环形缓冲区
 
-为了进一步消除内核栈空间的压力，BPF RingBuffer 引入了颠覆性的 **两阶段提交机制**：
+RingBuffer 的第二个收益，是把事件数据的写入位置从 eBPF 栈搬到环形缓冲区本身。
 
 ```mermaid
 flowchart LR
@@ -144,19 +186,32 @@ flowchart LR
     end
 ```
 
-### 1. 规避 512 字节栈限制
+> **图 4**：传统 Perf 提交需要先在栈上构造完整事件再拷贝，Reserve-Submit 则直接在队列槽位写入，把栈占用压缩为一个指针。
 
-eBPF 虚拟机为了防止栈溢出破坏内核线程栈，强制规定：**单个程序的栈空间上限仅为 512 字节！**
-- 如果需要外发一个包含复杂网络五元组与元数据的 300 字节结构体，在栈上分配会瞬间逼近红线；
-- `bpf_ringbuf_reserve` **直接在全局环形队列的目标物理槽位上申请内存**，返回一段裸内存指针；
-- eBPF 程序直接像操作结构体指针一样原地写入字段；
-- 调用 `bpf_ringbuf_submit` 后，硬件原子自增生产者游标，**中间过程无任何栈分配、无任何多余拷贝！**
+### 5.1 512 字节栈上限
+
+eBPF 虚拟机为防止栈溢出破坏内核线程栈，规定单个程序的栈空间上限为 512 字节。一个包含完整五元组与元数据的结构体很容易逼近这条红线。
+
+`bpf_ringbuf_reserve` 直接在环形队列的目标槽位上预留内存并返回裸指针；程序像操作结构体指针一样原地写入字段，再调用 `bpf_ringbuf_submit` 发布。整个过程不需要在栈上容纳完整事件，也不需要额外的中间拷贝。
+
+### 5.2 两阶段提交的可见性边界
+
+两阶段提交把“占位”和“发布”拆开。`reserve` 原子推进生产者游标，但此时槽位内容尚未就绪；`submit` 在数据写完后置位提交标志，消费者才允许读取。
+
+| 维度 | `bpf_perf_event_output` | `reserve` + `submit` |
+| --- | --- | --- |
+| 数据路径 | 先在栈上构造完整事件，再拷贝进缓冲区 | 直接在缓冲区槽位原地写入 |
+| 栈占用 | 需要容纳完整事件结构 | 只需保存返回指针 |
+| 可见性 | 调用即提交 | reserve 预留，submit 发布 |
+| 失败模式 | 缓冲区满时丢弃 | reserve 返回 NULL，需显式处理 |
+
+> **表 2**：两阶段提交把“占位”和“发布”拆开，使生产者可以在不持锁的情况下原地填充，消费者只能看到已提交记录。
 
 ---
 
-## 五、 生产级 C++20 BPF RingBuffer 两阶段提交与无锁并发模拟器
+## §6 用 C++20 仿真验证 Reserve-Submit 的可见性不变量
 
-以下代码用纯现代 C++20 完整实现了 BPF RingBuffer 核心架构：包含 MPSC 原子生产者指针推进、两阶段预留提交（Reserve-Submit）、以及配合内存屏障的用户态无锁消费模型：
+下面的仿真用 C++20 实现一个最小 MPSC 环形队列：`reserve` 推进生产者位置并返回可写槽位，`submit` 用 release 屏障发布提交标志，消费者只收割已提交记录。
 
 ```cpp
 #include <iostream>
@@ -172,7 +227,7 @@ eBPF 虚拟机为了防止栈溢出破坏内核线程栈，强制规定：**单�
 // 模拟 BPF RingBuffer 头描述符 (包含提交状态与数据长度)
 struct alignas(8) RingBufHeader {
     uint32_t len;     // 数据有效长度
-    uint32_t flags;   // 状态位: 0x01 表示数据已完成提交 (COMMITTED)
+    uint32_t flags;   // 不变量：flags 只在 payload 写完后置位，消费者据此区分已提交与填充中的槽位
 };
 
 // 生产级 BPF RingBuffer MPSC 无锁环形队列仿真器
@@ -190,7 +245,7 @@ public:
     void* reserve(uint32_t data_len) noexcept {
         uint32_t total_len = sizeof(RingBufHeader) + ((data_len + 7) & ~7); // 8 字节对齐
         
-        // 原子推进生产者位置
+        // 不变量：producer_pos_ 单调递增，预留窗口不得越过 consumer_pos_
         uint64_t prod = producer_pos_.fetch_add(total_len, std::memory_order_relaxed);
         uint64_t cons = consumer_pos_.load(std::memory_order_acquire);
 
@@ -204,7 +259,7 @@ public:
         uint64_t offset = prod % kBufferCapacity;
         auto* header = reinterpret_cast<RingBufHeader*>(&buffer_[offset]);
         header->len = data_len;
-        header->flags = 0; // 初始未提交状态
+        header->flags = 0; // 初始未提交状态：消费者此时不得读取 payload
 
         return &buffer_[offset + sizeof(RingBufHeader)];
     }
@@ -218,7 +273,7 @@ public:
             reinterpret_cast<char*>(data_ptr) - sizeof(RingBufHeader)
         );
 
-        // 强制写内存屏障，确保 payload 数据完全离开 Store Buffer 后再公布提交标志
+        // 不变量：release 屏障保证 payload 先离开 Store Buffer，再发布提交标志
         std::atomic_thread_fence(std::memory_order_release);
         header->flags = kHeaderCommitted;
     }
@@ -232,7 +287,7 @@ public:
             uint64_t offset = cons % kBufferCapacity;
             auto* header = reinterpret_cast<RingBufHeader*>(&buffer_[offset]);
 
-            // 检查该记录是否已完成提交
+            // 不变量：消费者只推进到已提交记录的末尾，未提交槽位必须停等
             if (header->flags != kHeaderCommitted) {
                 break; // 生产者尚在填充数据，等待就绪
             }
@@ -294,18 +349,26 @@ int main() {
 }
 ```
 
+仿真断言了两条可见性不变量：消费者不会跨过未提交槽位，提交标志发布前 payload 必须已离开 Store Buffer。真实 BPF RingBuffer 还要处理环绕、丢弃计数与多消费者边界，模型只覆盖单消费者路径。
+
 ---
 
-## 六、 总结与下篇预告
+## 总结与重点回溯
 
-BPF Maps 是整个 Linux 动态观测体系的基石：
-- 深刻理解 **Per-CPU 模式**，是化解多核高并发下 MESI 缓存伪共享风暴的终极利器；
-- 拥抱 **BPF RingBuffer 两阶段预留提交机制**，一劳永逸终结了历史 Perf Buffer 的内存浪费与跨核乱序原罪；
-- 以 **零拷贝原地修改（In-Place Modification）** 彻底攻克了 512 字节虚拟栈容量的极限约束。
+**核心设计法则：BPF Maps 的选型不是 API 偏好，而是把并发成本放到正确位置——读多写少交给 RCU，高频计数交给 Per-CPU，事件外发交给单一 MPSC 队列。**
 
-然而，仅仅拥有高效的存储结构还不够——如果我们要监听内核中的关键系统调用（如 `sys_enter_openat`）或网络协议栈内部函数，**传统的 `kprobe` 探针依赖 CPU 软中断与断点指令，单次挂钩开销高达数微秒；而现代 Linux 推出了零开销的 BPF Trampoline（蹦床技术）！**
+从 Hash/Array 到 Per-CPU，再到 RingBuffer 与 Reserve-Submit，每一次演进都在回答同一个问题：竞争点应该落在缓存行、全局锁，还是生产者与消费者之间的发布协议上。
 
-下一篇，我们将进入内核探针执行引擎的内部，深度解构 **《内核探针与 BPF Trampoline：从 kprobe 软中断断点（int3`）到 fentry/fexit 零开销桩函数的架构演进》**！
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表与代码锚点 |
+| --- | --- | --- | --- |
+| Hash/Array 用 RCU 分离读写路径 | 只保护读已发布节点；节点内容仍需原子更新 | §2 | 表 1、`kernel/bpf/hashtab.c` |
+| Per-CPU Map 用独立副本消除缓存行竞争 | 每核一份内存；跨核读取非强一致，需用户态汇总 | §3 | 图 2、Per-CPU 汇总模型 |
+| RingBuffer 用单一 MPSC 队列统一顺序与容量 | 单消费者路径成立；多消费者需额外协议 | §4 | 图 3、`BPF_MAP_TYPE_RINGBUF` |
+| Reserve-Submit 规避 512 字节栈上限 | reserve 失败必须显式处理；提交前槽位不可读 | §5 | 图 4、表 2 |
+| 提交标志必须晚于 payload 发布 | 依赖 release 屏障；缺失会把未写完数据暴露给消费者 | §5、§6 | C++20 仿真、`bpf_ringbuf_submit` |
+| 仿真只验证可见性不变量 | 模型不含环绕与多消费者；结论限于所建模路径 | §6 | C++20 仿真 |
+
+> **表 3**：六条判据把“Map 为什么快”拆成可复核的并发前提；每条都标注了失效边界，避免把局部模型当成生产结论。
 
 ## 参考资料
 

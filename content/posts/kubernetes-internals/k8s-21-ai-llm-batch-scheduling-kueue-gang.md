@@ -1,8 +1,8 @@
 ---
-title: "千卡集群大模型训练批量调度：Kubernetes Kueue、Gang Scheduling 与多队列公平借还拓扑"
+title: "大模型训练批量调度、Kueue 与 Gang Scheduling 公平借还"
 description: "深度拆解 2025/2026 云原生 AI 与大模型训练集群最核心的批调度架构。传统 Kubernetes 默认调度器是‘单 Pod 独立逐个决策’的，在大规模分布式训练（PyTorch DDP/FSDP、Megatron-LM、Ray）场景下，极易引发致命的‘哲学家就餐式’抢卡死锁（Deadlock）。深度剖析 CNCF 顶级项目 Kueue：作业级配额管理（Job-level Quotas）、全有或全无调度（Gang Scheduling / All-or-Nothing）、层级队列（LocalQueue 与 ClusterQueue）与队列群组（Cohort）动态借用归还机制；逆向分析抢占优先级与容灾撤销状态机，彻底释放万卡算力吞吐。"
 publishedAt: "2026-07-02"
-updatedAt: "2026-10-29"
+updatedAt: '2026-12-06'
 tags: ["Kubernetes", "面试题", "Kueue", "AI训练", "GangScheduling", "批调度", "系统设计"]
 category: "系统架构设计与资深实战"
 draft: false
@@ -10,13 +10,26 @@ featured: false
 series: "Kubernetes 架构内核与生产实战"
 ---
 
+## 前言
+
+两个团队各提交 512 卡训练作业，集群只有 800 卡。kube-scheduler 逐个 Pod 贪心绑定，两个作业各拿到 400 卡，谁都不肯让，NCCL 通信环闭合不了，一千多张卡空转一整夜。
+
+根因不是调度器慢，而是它的决策粒度是单 Pod，而分布式训练的可用性是 0 或 1：少一个 Rank，整个作业都跑不出一步梯度。Kueue 不改 kube-scheduler，而是在它上面用 Workload 做作业级准入，凑齐全量才解开 SchedulingGates。本文沿死锁成因、门控机制、Cohort 借还与拓扑约束四条线划边界。
+
+> **核心命题卡**
+> - **核心问题**：kube-scheduler 以单 Pod 独立贪心决策，无法满足分布式训练对资源“全有或全无”的离散需求，多个作业各自抢到部分 GPU 后会长久卡在 `init_process_group` 握手阶段，形成持卡互不相让的死锁空转。
+> - **核心机制**：Kueue 在 kube-scheduler 之上以 Workload 为粒度做作业级准入；先用原生 SchedulingGates 挂起全部 Pod，待 ClusterQueue 与 Cohort 配额凑齐全量后原子解开，再由 kube-scheduler 完成物理绑定；Cohort 负责闲时借用与忙时抢占回收。
+> - **适用边界**：仅对能准确声明 Pod 总数的批式训练作业（PyTorchJob、RayCluster 等）成立；有 SLA 的在线推理必须隔离到独立队列，不与可抢占的 Batch 作业混排。
+> - **关键证据**：Kubernetes KEP-3521 定义的 Pod Scheduling Readiness 与 SchedulingGates；Kueue `ClusterQueue` 中的 `nominalQuota`、`borrowingLimit` 与 `preemption` 字段；NCCL 通信环要求全部 Rank 到齐才能闭合。
+
 **TL;DR：** 标准 Kubernetes 调度器（kube-scheduler）从第一天起就是为了**微服务无状态应用**设计的——其核心假设是“每个 Pod 都是独立的，先来先调度，能起几个算几个”。然而，在进入 2024~2026 年大模型百亿/千亿参数分布式训练时代后，这一假设引发了灾难性的**调度死锁（Deadlock）**：分布式训练作业（如 64 个 Worker、共需 512 张 GPU 卡）必须**全部同时就位**才能建立 NCCL AllReduce 通信环；如果作业 A 抢到了 300 张卡，作业 B 抢到了 250 张卡，两者各执一半且互不相让，集群便彻底陷入“零产出、空烧钱”的资源冻结状态。为了终结这一乱象，Kubernetes 官方联合 CNCF 推出了新一代批调度中枢——**Kueue（k8s.io/kueue）**。Kueue 在不侵入替换底层 kube-scheduler 的前提下，从更上层的**作业控制平面（Job-level Orchestration）** 引入了 **Gang Scheduling（全有或全无调度）**、**层级队列（LocalQueue / ClusterQueue）** 与 **Cohort 跨团队算力借用/抢占（Borrowing & Preemption）状态机**，成为现代万卡 AI 智算中心最核心的算力中枢。
 
 ---
 
-## 一、 核心痛点与演进背景：从“万卡集群空转死锁”到“Kueue 算力中枢”的连环追问
+## §1 单 Pod 贪心调度在多作业争卡时必然互锁
 
 ```text
+# 不变量：三个问题分别指向决策粒度、作业原子性与跨队列借还。
 核心架构挑战：
   "我们在千卡 H100 集群上同时运行算法团队的多个分布式大模型预训练作业（如 PyTorchJob 和 Ray 集群）。
    上周五晚上两个团队同时提交了 512 卡训练作业，结果到了周六早晨一看：
@@ -40,6 +53,7 @@ series: "Kubernetes 架构内核与生产实战"
 资深平台架构师在被问及该场景时，必须能够清晰解构**作业级编排与单 Pod 绑定的分层模型**，推导 Kueue 的优雅解耦范式：
 
 ```mermaid
+%% 不变量：单个作业要么拿到全量配额，要么一个 Pod 都不放行。
 flowchart LR
     subgraph Problem["分布式训练死锁困境 (Deadlock)"]
         direction TB
@@ -59,13 +73,16 @@ flowchart LR
     Problem ==>|"架构解法"| Solution
 ```
 
+> **图 1**：两个 512 卡作业各抢到 400 卡，NCCL 环闭合不了，Kueue 在作业维度做全量门控。
+
 ---
 
-## 二、 分布式训练的物理本质：为什么必须“全有或全无”？
+## §2 分布式训练的可用性只有 0 和 1
 
 在大模型分布式训练中（如基于 NVIDIA Megatron-LM 或 DeepSeek-V3），进程之间并非各自独立处理业务，而是通过 **NCCL（NVIDIA Collective Communications Library）** 组织成跨节点的物理通信环路（Ring AllReduce / Tree AllReduce）。
 
 ```mermaid
+%% 不变量：通信环要求全部 Rank 到齐；任一个 Pending 都会让整组卡在握手阶段。
 sequenceDiagram
     autonumber
     participant Worker0 as Node 1: Worker 0 (GPU 0..7)
@@ -79,17 +96,20 @@ sequenceDiagram
     Note over Worker0,Worker1: Kubelet 检测到退出码 1，重新拉起，陷入无限重启与死锁空耗！
 ```
 
+> **图 2**：任一 Rank 未就位，其余 Worker 在 init_process_group 处等到超时并崩溃重启。
+
 **物理铁律**：对于分布式训练作业，**可用性是离散布尔值（0 或 1）**。拿到 99% 的资源等于 0，少跑一个 Pod，整个千卡作业都无法产生任何梯度迭代！因此，必须在**作业（Job / Workload）维度**实现原子准入控制——即 **Gang Scheduling（成组调度）**。
 
 ---
 
-## 三、 Kueue 核心架构与解耦哲学：零侵入的高维编排
+## §3 Kueue 用 SchedulingGates 把准入与绑定拆开
 
 与直接替换 `kube-scheduler` 的传统批调度器不同，**Kueue（k8s.io/kueue）** 的设计哲学是**“正交解耦（Orthogonal & Non-Intrusive）”**：
 - **上层 Kueue 负责“何时放行作业（When to admit a Job）”**；
 - **底层 kube-scheduler 负责“把具体 Pod 放置在哪台宿主机（Where to bind a Pod）”**。
 
 ```mermaid
+%% 不变量：Kueue 不修改 kube-scheduler；门控解除前调度器完全忽略该 Pod。
 flowchart LR
     subgraph UserSpace["算法作业提交"]
         direction TB
@@ -117,12 +137,15 @@ flowchart LR
     ClusterQueue -.->|"满足 Gang 准入移除 Gate"| GateWait
 ```
 
+> **图 3**：Kueue 管何时放行，kube-scheduler 管绑到哪台机器，两者通过 SchedulingGate 衔接。
+
 ### 3.1 核心原语：SchedulingGates 巧妙化解抢跑
 
 Kueue 之所以能够不修改 kube-scheduler 源码就实现防死锁，核心在于利用了 Kubernetes 原生特性——**SchedulingGates（调度门控）**。
 1. 当研发提交一个 `PyTorchJob` 时，Kueue 的 Webhook 会在所有的 Pod Spec 中注入一个门控：
    ```yaml
    spec:
+     # 不变量：门控未解开前，kube-scheduler 不会为该 Pod 寻找节点或抢占任何资源
      schedulingGates:
      - name: kueue.x-k8s.io/admission
    ```
@@ -132,13 +155,14 @@ Kueue 之所以能够不修改 kube-scheduler 源码就实现防死锁，核心�
 
 ---
 
-## 四、 队列群组（Cohort）与算力借用/抢占状态机
+## §4 Cohort 让闲时借用与忙时回收同时成立
 
 在真实企业中，最昂贵的莫过于算力闲置。比如：自动驾驶部门分配了 400 张卡，大语言模型部门分配了 600 张卡。周日白天自动驾驶部门没有任何训练任务，这 400 张卡能否借给大模型部门跑紧急任务？周一自动驾驶团队上班提交任务时，又如何平滑收回？
 
 Kueue 引入了 **Cohort（队列群组）** 模型，定义了严密的**算力借用与抢占（Borrowing & Preemption）状态机**：
 
 ```mermaid
+%% 不变量：抢占只针对可驱逐的低优先级 Workload，且必须先完成 Checkpoint 再释放配额。
 stateDiagram-v2
     [*] --> Idle: 部门 A (自动驾驶) 暂无作业，400卡空闲
     Idle --> Borrowed: 部门 B (LLM) 提交 800卡超额作业，借用部门 A 闲置算力
@@ -159,6 +183,8 @@ stateDiagram-v2
     Restored --> [*]
 ```
 
+> **图 4**：配额空闲时可被借用，所有者出现赤字时触发驱逐，Checkpoint 落盘后归还算力。
+
 ### 4.1 借用机制（Borrowing）的数学表达
 
 在 `ClusterQueue` 配置中，可以定义基础名义配额（`nominalQuota`）与借用上限（`borrowingLimit`）：
@@ -171,6 +197,7 @@ kind: ClusterQueue
 metadata:
   name: llm-team-cq
 spec:
+  # 不变量：借用只在同一 Cohort 内生效，Cohort 之外的配额既不可见也不可借
   cohort: ai-super-cohort # 加入统一的算力联邦
   resourceGroups:
   - coveredResources: ["nvidia.com/gpu"]
@@ -178,16 +205,18 @@ spec:
     - name: "h100-flavor"
       resources:
       - name: "nvidia.com/gpu"
+        # 不变量：实际可用上限 = nominalQuota + borrowingLimit，超出后占用部分记为借用态
         nominalQuota: 600       # 基础保底卡数
         borrowingLimit: 400     # 允许最多向兄弟部门借 400 卡
   preemption:
+    # 不变量：抢占只在配额所有者出现亏损时触发，且受害者必须是允许被驱逐的低优先级 Workload
     reclaimWithinCohort: Any    # 当本部门缺卡时，允许从 Cohort 中回收算力
     withinClusterQueue: LowerPriority # 允许本队列内高优先级抢占低优先级
 ```
 
 ---
 
-## 五、 2025/2026 演进新篇：Kueue 与全拓扑感知的化学反应
+## §5 拓扑感知与断点续训补上准入之后的约束
 
 在 2025 年的生产实践中，Kueue 不仅管“数量”，更进一步与 **Topology-Aware Scheduling（拓扑感知调度）** 和 **DRA（动态资源分配）** 深度融合：
 1. **多层机架拓扑绑定（Multi-Rack Topology）**：大模型训练不仅要 512 张卡，更要求这 512 张卡必须收敛在**同一个 NVLink 交换机（NVLink Switch）域或同一组 Spine 交换机下**，否则跨机房网络延迟会拖垮全局速度。Kueue 能够感知拓扑结构，直接在 Workload 准入阶段确保整机分配；
@@ -195,7 +224,7 @@ spec:
 
 ---
 
-## 六、 架构决策复盘与生产级核心要点总结
+## §6 选型先看作业声明精度与在线推理隔离
 
 ### 6.1 现场 2 分钟极速电梯演讲
 
@@ -213,7 +242,23 @@ spec:
 3. **区分训练任务与推理任务的队列隔离**：推理服务（Serving）具有严格的 SLA 与实时性，必须绑定在专有独立队列，严禁与支持抢占的 Batch 训练任务混排在同一个无优先级的 Cohort 中；
 4. **底层与 DRA 动态资源协同**：在启用 Kubernetes 1.31+ 的 DRA（动态资源分配）场景下，确保 Kueue 的版本升级至 v0.8+，使其原生理解 ResourceClaimTemplate，避免由于底层驱动资源未申报导致上层队列虚假放行。
 
----
+## 总结与重点回溯
+
+回到开头的问题：为什么两个作业会把集群锁死？因为 kube-scheduler 的决策单位是 Pod，它只保证每个 Pod 有地方放，不保证一个作业能凑齐。两个作业各拿一部分卡，NCCL 环永远闭合不了，资源既被占住又不产出。
+
+Kueue 的做法是把决策粒度抬到 Workload：先用 SchedulingGates 把 Pod 挂起，调度器完全忽略它们；等 ClusterQueue 与 Cohort 凑齐全量配额，再原子解开，交给 kube-scheduler 绑定。Cohort 负责让闲置配额可借、所有者出现赤字时再收回。边界也很明确：作业必须准确声明 Pod 总数，在线推理要与可抢占的 Batch 队列隔离。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 单 Pod 贪心调度无法保证作业凑齐 | 多作业并发争抢同一资源池 | §1 | 图 1 |
+| 分布式训练可用性是 0 或 1 | 任一 Rank 缺失则通信环无法闭合 | §2 | 图 2 |
+| SchedulingGates 让调度器忽略未准入 Pod | 门控名由 Kueue 注入并负责解除 | §3 | 图 3 |
+| Kueue 与 kube-scheduler 正交解耦 | 不替换调度器，保留原生生态 | §3 | 图 3 |
+| Cohort 支持闲时借用与忙时回收 | 借用上限与抢占策略需显式配置 | §4 | 图 4 |
+| 抢占前必须留出 Checkpoint 窗口 | 依赖 terminationGracePeriodSeconds 与存储 | §5 | 图 4 |
+| 在线推理必须与 Batch 队列隔离 | 有 SLA 的负载不能被抢占 | §6 | 图 4 |
+
+> **表 1**：七条判据把批调度拆成决策粒度、原子准入、配额借还与抢占安全四层。
 
 ## 参考资料与权威规范
 

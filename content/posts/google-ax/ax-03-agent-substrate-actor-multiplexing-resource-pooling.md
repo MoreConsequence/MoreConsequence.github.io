@@ -1,7 +1,8 @@
 ---
-title: "核心底座：Agent Substrate 高密度 Actor 多路复用与资源池化"
-description: "深入剖析 Google AX 底层核心计算引擎 Agent Substrate，揭秘如何打破 Pod 物理边界，在单个宿主工作池内高并发编排 500+ Agent Actor，以及协程级调度与 cgroups v2 细粒度资源切片的实现机理。"
+title: "Agent Substrate 高密度 Actor 多路复用与资源池化"
+description: "深入剖析 Google AX 底层核心计算引擎 Agent Substrate 如何打破 Pod 物理边界，在单个宿主工作池内高并发编排数百个 Agent Actor，并解释协程级调度与 cgroups v2 细粒度资源切片的实现机理。"
 publishedAt: "2026-09-28"
+updatedAt: "2026-12-07"
 tags: ["Google AX", "Kubernetes", "AI Agent", "Agent Substrate", "cgroups v2", "并发模型"]
 series: "Google AX 架构解密与云原生 Agent 编排"
 category: "大模型与智能体系统"
@@ -9,45 +10,56 @@ draft: false
 featured: false
 ---
 
-**TL;DR：** 传统 Kubernetes 之所以无法承载大规模 AI Agent，核心矛盾在于“容器隔离层级太粗”：**Pod 是操作系统进程级的粗粒度包装，天然无法适应高并发、低活跃比、状态高度动态的突发 Actor**。Google AX 的突破性核心底座是 **Agent Substrate** —— 一个常驻节点的超融合密集运行时。它在物理上彻底解耦了“Agent 会话”与“Kubernetes Pod”的一对一绑定，将单个庞大的底层 Worker Pod 转化为一个**高密度 Actor 多路复用池（Actor Multiplexing Pool）**。在内部，Agent Substrate 采用“事件驱动异步协程引擎 + Linux cgroups v2 动态子目录切片”的双层资源拓扑：当 Agent 处于计算期时，为其动态挂接微秒级 CPU 配额切片；当 Agent 陷入模型推理或外部 I/O 阻塞时，调度器就地交出物理线程并剥离 CPU 计数，仅保留微量堆上下文。通过这一架构，单个节点承载的活跃 Agent 数量从原生的 30~50 个瞬间跃升至 **500~1000 个**，不仅将服务器 CPU 实际利用率从 3% 提升至 60% 以上，更实现了企业级 Agent 集群在规模化并发下的成本跳水。
+**TL;DR：** 一 Pod 一 Agent 的密度上限，不由节点核数决定，而由“峰值请求 × 空闲占比”共同锁死。Agent Substrate 把 Worker Pod 变成常驻资源池，在进程内用异步协程与 cgroups v2 子目录承载数百个 Actor：计算期挂载配额，等待期写回极小配额并让出 CPU。共享的是调度与资源池，不是用户空间；每个 Actor 仍由 gVisor Sentry 隔开。本文拆解这套双层调度、呼吸式配额与沙箱隔离的边界。
+
+## 前言
+
+传统 Kubernetes 的调度粒度是 Pod。对稳定 QPS 的微服务，这没问题；对一个大部分时间在等模型、等审批的 Agent，Pod 的静态配额会把“等待”也计成“占用”。密度死锁不是节点不够大，而是记账单位错了。
+
+Agent Substrate 的思路是把记账单位从 Pod 下沉到 Actor：Worker Pod 只向 Kubelet 承诺一份固定资源，内部再按 Actor 的活跃状态动态切分。理解它，需要分别看调度、cgroup、隔离与通信四层。
+
+> **核心命题卡**
+> - **核心问题**：如何在不牺牲隔离与状态的前提下，让单个 Worker 承载远超 Pod 数量的 Agent 会话，并在等待期真正归还 CPU？
+> - **核心判断**：密度来自“两层调度 + 动态配额”，安全来自“共享调度池但不共享用户空间”；两者缺一，要么退化成高密但不安全的进程池，要么退化成安全但低密的 Pod 模型。
+> - **适用边界**：适用于空闲占比高、单 Actor 峰值资源可控、需要执行不可信代码的 Agent；持续满负荷或强 GPU 独占的负载不应按此模型估算密度。
+> - **跳读索引**：密度死锁 → §1；双层架构 → §2；cgroups 呼吸式配额 → §3；gVisor 隔离 → §4；连接复用 → §5；与 Ray 的边界 → §6。
 
 ---
 
-## 一、 核心痛点：为什么传统的“一 Pod 一 Agent”会遭遇密度死锁？
+## §1 一 Pod 一 Agent 的密度死锁，来自调度粒度与活跃脉冲不匹配
 
-在深入 Agent Substrate 源码机理之前，我们先通过一组物理数字量化传统 Kubernetes 在多 Agent 场景下的**“密度死锁（Density Deadlock）”**：
+先用一个示例节点把“密度死锁”量化。注意这些数字用于说明负载形状，不是生产压测结果。
 
-假设一个 64 核 256GB 内存的标准生产节点：
-- 如果运行传统微服务（如 Java/Go RPC），每个 Pod 持续承载稳定 QPS，节点塞入 30 个 2 核 Pod，整机 CPU 跑在 60%~75%，属于极佳的健康水准。
-- 但如果运行 30 个 AI Coding Agent Pod：
-  - 每个 Agent 的挂钟生命周期为 30 分钟；
-  - 在这 30 分钟内，Agent 真正调用本地编译器、运行 Python 脚本或执行本地 Git 操作的**真实计算时间累计不足 2 分钟**；
-  - 剩余 **28 分钟**，Agent 都在挂起等待：等待大模型逐字吐出 4000 个 Token（耗时 20s）、等待外部 API 返回、等待研发人员在前端点击“确认重构”。
-
-```
-传统 K8s Pod 资源占用透视：
+```text
+# 不变式：Pod 配额按峰值预留，Agent 的大部分挂钟时间却不产生可运行任务
+传统 K8s Pod 资源占用透视（示例负载）：
 ┌────────────────────────────────────────────────────────────────────────┐
-│ 节点物理 CPU 配额 (64 Cores)                                            │
+│ 节点物理 CPU 配额 (示例: 64 Cores)                                     │
 ├──────────────┬──────────────┬──────────────┬──────────────┬────────────┤
 │ Pod-1 (2C)   │ Pod-2 (2C)   │ Pod-3 (2C)   │ ...          │ Pod-30 (2C)│
-│ [95% 时间空转]│ [95% 时间空转]│ [95% 时间空转]│              │ [95%空转]  │
+│ [大部分空转] │ [大部分空转] │ [大部分空转] │              │ [大部分空转]│
 └──────────────┴──────────────┴──────────────┴──────────────┴────────────┘
-实际整机有效 CPU 利用率：(2 min / 30 min) * 100% ≈ 6.6% ！
+示例整机有效 CPU 利用率：通常仅个位数百分比（负载形状示意，非压测值）
 ```
 
-平台工程师如果尝试**“超卖（Overcommit）”**：把 CPU Requests 设为 0.1 核，Limits 设为 4 核。
-- 致命后果立刻显现：当 10 个 Agent 偶发同时触发本地单元测试或构建时，节点瞬间触发 **CPU 剧烈争抢（Throttling）**，导致所有正在运行的测试超时崩溃；
-- 更严重的是内存超卖：Agent 在执行 Python 脚本或构建静态资源时内存会出现瞬时突发，直接触发 Linux 内核的 **OOM Killer**，将无辜的邻居 Agent 进程就地绞杀。
+> **图 1**：配额按峰值预留、等待期又无法归还，是密度死锁的根源；节点核数只决定上限，不决定有效利用率。
 
-**根因在于：Kubernetes 原生调度器（kube-scheduler）是以 Pod 为不可分割粒度的静态配额分配器，它完全无法感知 Agent 内部以秒级、毫秒级为周期的“活跃-静默”交替脉冲。**
+假设一个 64 核 256GB 的示例节点，运行多个交互式 Coding Agent。每个 Agent 的挂钟生命周期可能长达半小时，但真正执行编译、脚本或 Git 操作的时间只占一小段；其余时间在等 Token、等 API、等人审批。
+
+- 微服务 Pod 持续承载 QPS，CPU 利用率可以稳定在健康区间；
+- Agent Pod 的峰值请求按“编译/测试”预留，空闲期却无法把配额还给邻居；
+- 超卖能提高账面密度，但并发构建会触发 CPU 争抢与内存突发，OOM Killer 会误杀邻居。
+
+根因在于 kube-scheduler 以 Pod 为不可分割粒度做静态配额。它看不到 Pod 内部以秒级、毫秒级交替的“活跃—静默”脉冲，也就无法在静默期把资源重新分配。
 
 ---
 
-## 二、 Agent Substrate 的分层架构解密
+## §2 第二层微调度器：Worker Pod 是资源池，不是 Agent 的宿主
 
-为了粉碎这一死锁，Google 团队抽离出了 **Agent Substrate**。它的本质是：**在 Kubernetes 节点之上，构建专门针对 Agent 工作负载的“第二层轻量级微调度器”**。
+Agent Substrate 不是替代 Kubernetes，而是在节点之上加一层专门服务 Agent 的微调度器：Kubelet 只看到少量 Worker，Worker 内部再调度 Actor。
 
-```
+```text
+# 不变式：Kubelet 只保障 Worker 健康，Actor 的创建、挂起与回收由 Substrate 运行时负责
                   ┌────────────────────────────────────────────────────────┐
                   │          Agent Substrate 物理与逻辑双层架构            │
                   └────────────────────────────────────────────────────────┘
@@ -64,7 +76,7 @@ featured: false
     │                                                                                  │
     │   ┌──────────────────────────────────────────────────────────────────────────┐   │
     │   │  Actor Supervisor & Dispatcher (轻量级协程与事件循环)                      │   │
-    │   │  • 活跃 Actor 注册表 (Active Registry: 500+ Sessions)                     │   │
+    │   │  • 活跃 Actor 注册表 (Active Registry: 数百 Sessions)                     │   │
     │   │  • I/O 多路复用等待队列 (Waiting Queue: 监听 gRPC / LLM SSE / Webhook)     │   │
     │   └───────────────────────┬──────────────────────────────────────────────────┘   │
     │                           │ 派发就绪 Actor                                       │
@@ -86,29 +98,34 @@ featured: false
     └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1. 宿主解耦：将 Worker Pod 作为弹性资源池
-在 Agent Substrate 模式下，Kubelet 不再频繁创建、销毁 Pod。
-- 集群管理员只需预先在每个计算节点上通过 DaemonSet 部署 1~2 个大型的 **`agent-substrate-worker` 容器**（例如声明 32 核 128GB）。
-- Kubelet 只负责保障该 Worker 进程本身的健康；
-- 所有提交到集群的 `Task`（即一个个独立的 Agent），直接被 AX 控制器下发给这个常驻的 Worker，转化为其内部受管的 **Actor 实例**。
+> **图 2**：Agent Substrate 把 Kubelet 的调度粒度收敛为 Worker，把 Agent 的调度粒度下沉为 Actor；两层之间用固定资源合同解耦。
 
-### 2. 双层调度模型（Two-Tier Scheduling）
-- **L1 调度（宏观）**：Kubernetes 的 `ax-controller-manager` 负责将新的 `Task` 路由到拥有足够内存余量的节点 Worker 上。
-- **L2 调度（微观）**：节点内的 `Agent Substrate` 运行时接管该 Task。它不依赖 Linux 原生线程一对一映射，而是基于 **Tokio 异步协程池（Async Task Pool）** 管理 Agent 的思维流、工具回调与网络监听。
+### 宿主解耦：Worker 是资源池，不是 Agent 的宿主
+
+管理员通过 DaemonSet 在节点上部署 1~2 个大型 Worker，声明固定 CPU 与内存。Kubelet 只负责该进程的健康，不再随 Agent 数量创建、销毁 Pod。
+
+提交到集群的 `Task` 被控制器下发给 Worker，转化为内部 Actor。Pod 数量不再随 Agent 数量线性增长，Worker 成为可复用、可超分的资源池。
+
+### 双层调度：L1 选节点，L2 管协程
+
+- **L1（宏观）**：`ax-controller-manager` 根据内存余量与约束把 `Task` 路由到节点 Worker；
+- **L2（微观）**：Substrate 运行时用异步协程池管理 Actor 的思考流、工具回调与网络监听，不依赖 Linux 线程一对一映射；
+- **两层合同**：L1 只承诺 Worker 配额，L2 在配额内做超分与回收，避免调度器同时理解 Pod 与 Actor 两套状态。
 
 ---
 
-## 三、 动态 cgroups v2 切片：微秒级资源抢占与回收
+## §3 呼吸式 cgroups v2 配额让空闲 Actor 真正让出 CPU
 
-Agent Substrate 能够在单个 Worker 内部支撑数百个执行任意命令的 Agent，最硬核的技术在于它对 **Linux cgroups v2 统一层次结构（Unified Hierarchy）** 的动态操控。
+密度能否成立，最终取决于内核是否愿意在 Actor 等待时收回配额。Agent Substrate 用 cgroups v2 的动态 `cpu.max` 做这件事。
 
-### 1. 传统 cgroups 的静态死板
-在标准 Docker/containerd 中，容器启动时由底层 shim 写入 `/sys/fs/cgroup/system.slice/.../cpu.max`。一旦分配了配额，不管进程是否在 sleep，cgroup 控制器都为其维持核算状态机，无法将配额瞬时让渡给真正饥饿的计算进程。
+### 静态 cgroup 的问题不是隔离弱，而是配额不会呼吸
 
-### 2. Substrate 的“呼吸式”动态配额控制器
-Agent Substrate 内置了一个由内核事件驱动的 **动态 cgroups 控制器**。每一个被拉起的 Agent Actor，在宿主机 cgroups v2 目录树下拥有一个动态子控制组：
+标准容器启动时由 shim 写入 `cpu.max`，之后无论进程是否 sleep，配额都留在该 cgroup。对微服务这没问题；对大部分时间在等待的 Agent，静态配额等于把空闲也计成占用。
+
+### 状态跃迁驱动配额：ACTIVE 挂满，WAITING 让出
 
 ```text
+# 不变式：每个 Actor 独占一个 cgroup 子目录，cpu.max 随状态跃迁动态改写
 /sys/fs/cgroup/ax-worker.slice/
   ├── cgroup.subtree_control (+cpu +memory +io)
   ├── actor-001/
@@ -121,9 +138,10 @@ Agent Substrate 内置了一个由内核事件驱动的 **动态 cgroups 控制�
         └── memory.max
 ```
 
-当 Actor 经历状态跃迁时，Substrate 的驱动逻辑如下：
+> **图 3**：每个 Actor 拥有独立 cgroup 子目录；状态机改写的是配额文件，不是进程归属，因此无需搬迁进程。
 
 ```rust
+// 不变式：ACTIVE 与 WAITING 只改 cpu.max，不重建 cgroup，也不搬迁进程
 // 伪代码：Agent Substrate 动态 cgroup 配额状态机
 impl ActorLifecycleManager {
     pub async fn transition_to_active(&self, actor_id: &str) -> Result<()> {
@@ -142,7 +160,8 @@ impl ActorLifecycleManager {
 }
 ```
 
-```
+```text
+# 不变式：配额变化与 Actor 状态跃迁必须同源，避免“状态已挂起但配额未收回”
            Actor 状态跃迁与 cgroups 配额动态伸缩时序
 
      [ Agent 发起模型推理 ]                [ LLM 首包 Token 到达 ]
@@ -150,27 +169,27 @@ impl ActorLifecycleManager {
               ▼                                      ▼
     状态变更为 WAITING                     状态变更为 ACTIVE
     Substrate 写入 cpu.max = 1000          Substrate 写入 cpu.max = 200000
-    释放 99.5% CPU 调度周期                恢复完整双核计算算力
+    释放绝大部分 CPU 调度周期              恢复到该 Actor 的配额上限
     ──────────┬──────────────────────────────────────┬─────────────► 时间轴
               │                                      │
               └───────── 处于极致休眠态 ──────────────┘
-                         节点 CPU 占用 ≈ 0%
+                         节点 CPU 占用接近空闲
 ```
 
-这种被业界称为**“呼吸式配额（Breathing cgroups）”**的机制，确保了哪怕节点上同时挂起 800 个 Agent，宿主机的 CPU 负荷也近乎于零；而只要某一个 Agent 需要执行 `cargo build` 或 `pytest`，它瞬间就能获得满血的物理核心性能。
+> **图 4**：ACTIVE 与 WAITING 的切换只改写 `cpu.max`，不重建 cgroup；等待期让出的配额可以被其他 Actor 立即使用。
+
+这套机制常被称为“呼吸式配额”。它不承诺每个 Actor 永远拥有固定核数，而是承诺：计算期能拿到上限，等待期不占着配额。代价是调度器必须准确识别状态跃迁；一旦状态判断错误，Actor 要么被饿死，要么白白占用资源。
 
 ---
 
-## 四、 进程与内存隔离机制：轻量 Actor 如何运行任意 Shell？
+## §4 共享的是调度池，不是用户空间：gVisor 负责隔离任意 Shell
 
-很多人会产生疑问：*如果多个 Agent 共享一个底层 Worker 进程，那某个 Agent 执行 `rm -rf /` 或者执行死循环，会不会把 Worker 搞崩？*
+多个 Actor 共享一个 Worker 进程，最自然的担心是：一个 Agent 执行 `rm -rf /` 或死循环，会不会拖垮整个 Worker？答案取决于“共享”发生在哪一层。
 
-答案是：**Agent Substrate 共享的是调度与资源池，绝不共享操作系统用户空间！**
+Agent Substrate 共享调度与资源池，但不共享操作系统用户空间。每个 Actor 的代码与 Shell 运行在独立的 gVisor Sentry 中。
 
-### 1. gVisor Sentry 微沙箱化
-每个由 Substrate 派生的 Actor，虽然由同一个父进程进行生命周期调度，但其执行代码与 Shell 的底层运行环境被深深封装在 **独立的用户态内核（gVisor Sentry）** 之中：
-
-```
+```text
+# 不变式：Actor 之间不共享 VFS、PID 命名空间或网络栈，宿主机内核只看到 runsc 的系统调用
                     ┌──────────────────────────────────────────────┐
                     │      Agent Substrate 的沙箱多实例隔离架构    │
                     └──────────────────────────────────────────────┘
@@ -193,20 +212,25 @@ impl ActorLifecycleManager {
   └────────────────────────────────────────┴────────────────────────────────────────┘
 ```
 
-- **文件系统隔离**：Actor-A 只能看见自己专属的挂载命名空间（挂载点映射到各自的 Workspace 目录）；
-- **进程树隔离**：Actor 内部可以通过 `bash` 随意 `fork` 几百个子进程，在它自己的视角里它是 `PID 1`，但所有子进程在宿主机看来，全是由同一个 `runsc` 托管的用户态内存对象；
-- **网络栈隔离**：Agent 内部发起的网络连接直接流经 gVisor 自带的用户态网络协议栈（Go-netstack），随后透明重定向到节点的 `ax-gateway-proxy`，物理宿主机的网卡和网络命名空间根本不暴露给 Agent。
+> **图 5**：共享发生在调度池与资源池，隔离发生在用户态内核；Actor 的破坏性操作被限制在自己的虚拟文件系统与进程树内。
+
+- **文件系统隔离**：Actor 只看到自己的挂载命名空间，挂载点映射到各自的 Workspace 目录；
+- **进程树隔离**：Actor 内可以 `fork` 多个子进程，在它看来自己是 `PID 1`；宿主机只看到 `runsc` 托管的用户态对象；
+- **网络栈隔离**：连接走 gVisor 自带的用户态网络栈，再透明重定向到 `ax-gateway-proxy`，物理网卡不暴露给 Agent。
+
+因此，`rm -rf /` 最多破坏该 Actor 的虚拟文件系统；死循环会被 cgroup 配额与调度器限制在单个 Actor 的份额内。真正的风险转移到运行时自身：如果状态判断或沙箱配置出错，隔离边界就会失效。
 
 ---
 
-## 五、 Actor 多路复用下的高并发通信模型
+## §5 连接合并把数百条会话压成一条上游复用通道
 
-当节点内同时运行数百个 Actor 时，它们如何与外部的控制器及大模型网关高效通信？
+密度提高后，新的瓶颈会从 CPU 转到连接数：如果每个 Actor 都独立向模型供应商建立 TLS 连接，节点很快会耗尽端口与握手预算。
 
-传统模式下，每个 Pod 都需要开启独立的 gRPC / HTTP 客户端连接，导致网络连接数爆炸（Connection Flooding）。在 Agent Substrate 中，Google 引入了**连接合并代理（Connection Multiplexing Proxy）**：
+Agent Substrate 在节点内引入连接合并代理：Actor 与 Worker 之间走 Unix Domain Socket 或共享内存环形缓冲，Worker 对外只维护少量 HTTP/2 或 HTTP/3 复用连接。
 
 ```mermaid
 graph TD
+    %% 不变式：Actor 之间只在本机复用，上游连接由 Substrate 统一池化
     subgraph Agent Substrate Worker Node
         A1[Actor 01 会话] -->|UDS 内部通道| Mux[Substrate 内部流复用引擎]
         A2[Actor 02 会话] -->|UDS 内部通道| Mux
@@ -219,50 +243,62 @@ graph TD
     Out --> K8s[K8s 控制面]
 ```
 
-1. **节点内零拷贝通信**：
-   - Actor 与 Substrate 核心守护进程之间，不走 TCP Loopback，而是走高吞吐的 **Unix Domain Socket (UDS)** 或共享内存环形缓冲区（Shared Memory RingBuffer）；
-2. **上游长连接池化**：
-   - 无论节点内挂载了 10 个还是 500 个 Agent，Substrate 对外向大模型服务商（如 Google Vertex AI / OpenAI）发起请求时，统一走预建好的 **HTTP/2 或 HTTP/3 物理复用连接池**；
-   - 彻底消除了频繁 TLS 握手的开销，将网络往返时延（RTT）损耗压制在微秒级别。
+> **图 6**：节点内用 UDS/共享内存收敛会话，节点外用少量 HTTP/2/3 长连接承接上游；复用发生在连接层，不改变模型侧限流。
+
+- **节点内零拷贝**：Actor 与 Substrate 之间使用 UDS 或共享内存，避免 TCP Loopback 的额外拷贝；
+- **上游长连接池化**：无论节点内有多少 Actor，对外请求复用预建连接，减少重复 TLS 握手；
+- **边界**：复用降低的是连接与握手开销，不改变模型侧的速率限制；配额仍需在 `Model` 或网关层单独治理。
 
 ---
 
-## 六、 架构师视角：Agent Substrate vs. Ray Actor 深入辨析
+## §6 与 Ray Actor 的分水岭不在调度算法，而在“是否假定代码可信”
 
-很多有分布式背景的工程师会问：*“Ray 也是做 Actor 调度的，Agent Substrate 和 Ray 有什么本质不同？”*
-
-理解这两者的分水岭，是高级架构师面试中的绝佳加分项：
+有分布式背景的工程师常把 Agent Substrate 与 Ray Actor 类比。两者都做 Actor 调度，但设计前提相反：Ray 假定代码可信，Substrate 假定代码不可信。
 
 | 对比维度 | Ray Actor 架构 | Google Agent Substrate 架构 |
 | :--- | :--- | :--- |
 | **设计初心** | 分布式 Python 机器学习计算、参数服务器与状态维护 | **完全自主不可信 AI Agent 的云原生编排与长时执行** |
-| **安全隔离能力** | **近乎为零**（多个 Actor 共享 Python 运行时与宿主权限） | **极强**（每个 Actor 强制运行在独立的 gVisor 用户态沙箱内） |
+| **安全隔离能力** | **弱**（多个 Actor 共享 Python 运行时与宿主权限） | **强**（每个 Actor 强制运行在独立的 gVisor 用户态沙箱内） |
 | **代码执行权限** | 仅运行预先定义好的可信 Python 函数与类 | **允许 Agent 执行任意外部生成的 Bash/Python/二进制代码** |
-| **休眠资源释放** | 基于内存驻留，空闲时仍需占用常驻线程与显存 | **毫秒级挂起换出（Suspend）**，等待外部输入时 CPU 彻底归零 |
+| **休眠资源释放** | 基于内存驻留，空闲时仍需占用常驻线程与显存 | **挂起后释放 CPU，恢复时延取决于快照大小** |
 | **云原生对齐度** | 依赖自身 Raylet 与 GCS，与 K8s 调度体系存在两层隔阂 | **原生集成 K8s cgroups v2、CRD 与 OCI 容器运行时规范** |
 | **工具生态集成** | 需手写 Python RPC 封装 | **原生集成 MCP（Model Context Protocol）与 Workspace 热装载** |
 
-> **架构结论**：Ray 适合**“内部受信任的纯计算密集型分布式协同”**；而 Agent Substrate 才是专门解决**“不受信任、拥有外部系统交互权、处于不可预知空等周期”的自主智能体**的唯一工程解。
+> **表 1**：Ray 与 Agent Substrate 的差异不在调度算法，而在信任假设；信任假设决定了是否需要为每个执行单元准备独立沙箱。
+
+这不是说 Ray 不适合 Agent。若 Agent 只调用受信任的 Python 函数、没有任意 Shell 与不可信输入，Ray 的调度与生态更成熟。分水岭在于是否允许执行模型即时生成的任意代码。
 
 ---
 
-## 总结与专栏预告
+## 总结与重点回溯
 
-通过深入剖析 Agent Substrate，我们终于解开了单机支撑千级 Agent 的底座秘密：
-1. **解耦 Pod 与 Actor**：将 K8s 的粗粒度调度转化为超融合 Worker 内部的细粒度多路复用；
-2. **动态 cgroups v2 配额切片**：用“呼吸式”资源供给彻底解决了计算突发与空转浪费的尖锐冲突；
-3. **gVisor 微沙箱化**：在单进程池内实现了军工级的多租户安全隔离。
+**核心设计法则：高密度不是把 Pod 塞得更满，而是把记账单位从 Pod 下沉到 Actor——让配额跟随活跃状态呼吸，让隔离退回到用户态内核。**
 
-然而，还有一个至关重要的状态机环扣尚未揭晓：**当调度器决定将一个正在运行的 Agent 挂起时，它复杂的内存页、打开的文件描述符和进行中的 Bash 进程到底是如何在亚秒级（<1s）内无损冻结并随后毫秒级复苏的？**
+具体地说，Worker 只向 Kubelet 承诺固定资源，Actor 在内部按活跃状态借还配额；调度、cgroup 切片、gVisor 隔离与连接复用各自只负责一段边界。
 
-下一篇，我们将深入内核快照机制的核心腹地：**《状态冻结机制：亚秒级 Suspend 与 Resume 的内存/磁盘快照第一性原理》**！
+这套模型成立的前提是三条边界同时守住：状态跃迁必须准确、cgroup 改写必须与状态同源、沙箱必须真正隔离用户空间。任何一条失守，高密度都会退化成高故障率。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 |
+| --- | --- | --- | --- |
+| 密度死锁源于 Pod 级静态配额 | 负载活跃比高或峰值可预测时，Pod 模型仍更简单 | §1 | 图 1 |
+| Worker Pod 作为固定资源池 | 单 Worker 过大时，故障爆炸半径也随之扩大 | §2 | 图 2 |
+| L1 选节点，L2 管协程 | L2 需要准确掌握 Actor 状态与内存余量 | §2 | 图 2 |
+| cgroups v2 子目录按 Actor 切片 | 内核版本与 cgroup 委托配置必须支持 | §3 | 图 3、图 4 |
+| ACTIVE/WAITING 只改 `cpu.max` | 状态误判会导致饿死或配额泄漏 | §3 | 图 4 |
+| 共享调度池但不共享用户空间 | gVisor 的 I/O 与 GPU 兼容性需单独评估 | §4 | 图 5 |
+| 连接合并降低握手与端口压力 | 不改变模型侧限流，仍需独立配额治理 | §5 | 图 6 |
+| 与 Ray 的分水岭是代码信任假设 | 代码可信且无任意 Shell 时，Ray 更合适 | §6 | 表 1 |
+
+> **表 2**：本文八条核心判据的成立前提、失效边界与正文证据位置回溯。
+
+*(注：文中的节点规格、Actor 数量与利用率区间用于说明负载形状，不是生产压测结果；实际密度受单 Actor 峰值内存、快照策略、gVisor 开销与上游限流共同约束。)*
 
 ---
 
-## 参考资料与权威出处
+## 参考资料
 
 1. **Google AX Agent Substrate 架构规范**：[agentexecutor.io/docs/architecture/substrate](https://agentexecutor.io/docs/architecture/substrate)
 2. **Linux Kernel cgroups v2 官方规范文档**：[kernel.org/doc/Documentation/cgroup-v2.txt](https://www.kernel.org/doc/Documentation/cgroup-v2.txt)
-3. **Google gVisor 用户态内核（Sentry）实现原理解密**：[gvisor.dev/docs/architecture_guide/sentry/](https://gvisor.dev/docs/architecture_guide/sentry/)
+3. **Google gVisor 用户态内核（Sentry）实现原理**：[gvisor.dev/docs/architecture_guide/sentry/](https://gvisor.dev/docs/architecture_guide/sentry/)
 4. **Tokio 异步事件调度器工程实践**：[tokio.rs/tokio/tutorial](https://tokio.rs/tokio/tutorial)
 5. **Ray Distributed Actor 架构白皮书**：[docs.ray.io/en/latest/ray-core/actors.html](https://docs.ray.io/en/latest/ray-core/actors.html)

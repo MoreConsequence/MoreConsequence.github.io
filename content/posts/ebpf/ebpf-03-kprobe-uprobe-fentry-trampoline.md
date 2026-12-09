@@ -1,7 +1,8 @@
 ---
-title: "内核探针与 BPF Trampoline：从 kprobe 软中断断点（int3）到 fentry/fexit 零开销桩函数的架构演进"
-description: "Linux 内核级可观测性与 eBPF 系统工程第 3 篇：深度拆解内核动态插桩技术长达二十年的底层演进史。从传统 kprobe/uprobe 强行改写机器码为 int3（0xCC）软中断断点、触发 IDT 陷入与流水线全清空导致的 2 微秒沉重开销，到 Ftrace 编译器 5 字节 NOP 占位符设计；详析 Linux 5.5 引入的 BPF Trampoline（蹦床技术）如何基于 JIT 动态代码生成直接链接原生寄存器、实现仅需 15 纳秒的超轻量插桩，并深度剖析 fexit 同时捕获函数入参与返回值的优雅架构。"
+title: "内核探针从 kprobe 软中断断点到 BPF Trampoline 零开销桩函数的演进"
+description: "Linux 内核级可观测性与 eBPF 系统工程第 3 篇：拆解内核动态插桩的机制演进。从 kprobe 把首指令改写为 int3、触发异常与单步执行的微架构代价，到 Ftrace 用可热替换的 NOP 占位与 text_poke 修补，再到 Linux 5.5 的 BPF Trampoline 以 JIT 生成原生调用约定桩函数，并让 fentry/fexit 同时拿到入参与返回值。文末以量级代理模型说明两条路径的成本差异与适用边界。"
 publishedAt: "2026-11-01"
+updatedAt: '2026-12-07'
 tags: ["eBPF", "Linux内核", "kprobe", "fentry", "Trampoline", "可观测性", "系统设计"]
 series: "Linux 内核级可观测性与 eBPF 系统工程"
 category: "操作系统与内核工程"
@@ -9,142 +10,157 @@ draft: false
 featured: true
 ---
 
-**TL;DR：** 动态追踪（Dynamic Tracing）是现代系统工程最强大的武器之一：它允许我们在系统运转过程中，对内核或用户态任意函数的入口与出口进行无侵入挂钩（Hook），捕获调用耗时与网络参数。然而，在很长一段时间里，**“观测本身会毁掉性能”** 成为了高频内核调优的魔咒。以经典 **kprobe** 为代表的第一代动态插桩技术，其底层依赖于古老的调试器断点机制：强行将目标内核函数的首条指令替换为 `int3`（`0xCC`）软中断断点；当 CPU 执行到此时，被迫触发 CPU 异常处理流程、清空整个乱序执行流水线、保存全部寄存器现场（`pt_regs`）并进行单步执行（Single-Stepping）——**单次探针调用的物理开销高达 1.5~2.5 微秒（1500~2500 纳秒）！** 如果将 kprobe 挂在每秒执行数百万次的高频网络收发函数（如 `tcp_v4_rcv`）上，系统将被中断风暴瞬间压垮。为了打破这一物理枷锁，Linux 内核历经 Ftrace 演进，最终在 Linux 5.5 迎来了由 Alexei Starovoitov 主导的革命性技术——**BPF Trampoline（蹦床技术）**：基于现代编译器的 `-fpatchable-function-entry` 特性，利用运行时 JIT 动态生成机器码，将探针直接编织进函数的 5 字节 NOP 占位符中，**将插桩开销断崖式压缩至惊人的 15 纳秒以内（性能提升超过 100 倍！）**，并首次实现了单个探针同时捕获函数入参与最终返回值的极简范式。
+# 内核探针从 kprobe 软中断断点到 BPF Trampoline 零开销桩函数的演进
+
+**TL;DR：** 动态追踪要在内核函数入口与出口插桩。第一代 `kprobe` 走调试器断点路线：把目标函数首字节替换为 `int3`，代价由异常陷入、流水线冲刷、`pt_regs` 现场保存和单步执行共同承担。Ftrace 改在函数入口预留可热替换的 NOP，追踪时用 `text_poke` 改写为 `CALL`，但仍要把寄存器整理成通用现场。Linux 5.5 的 BPF Trampoline 用 JIT 生成按原生调用约定取参的专用桩函数，并让 `fexit` 在返回时同时拿到入参与返回值。
+
+## 前言
+
+给一个正在运行的内核函数加观测点，听起来只是往入口写一条跳转指令。真正困难的是：这条指令不能让函数变慢一个数量级，也不能改变它的语义。
+
+`kprobe`、Ftrace 与 BPF Trampoline 代表了三种不同的取舍：用异常换取通用性，用可热替换的桩位换取低开销，再用按函数签名生成的 JIT 桩函数换取原生调用约定。理解这三步，才能判断什么时候该用哪一种探针。
+
+> **核心命题卡**
+> - **核心问题**：在内核函数入口与出口插桩时，如何在不改变函数语义与调用约定的前提下，把单次观测成本压到可接受范围？
+> - **核心判断**：kprobe 的成本主要来自异常往返与通用现场保存，而不是 eBPF 回调；Ftrace 用可热替换的 NOP 消除了异常，但仍受通用分发 ABI 约束；BPF Trampoline 用 BTF 签名生成专用 JIT 桩函数，才把参数传递拉回原生调用约定，并让 fexit 同时拿到入参与返回值。
+> - **适用边界**：面向 x86-64 与较新内核；不同架构的断点指令、ftrace 桩位长度与 trampoline 生成方式不同；对极冷路径，三种方式的绝对开销都不构成瓶颈。
+> - **跳读索引**：kprobe 断点机制 → §1；uprobe 的用户态差异 → §2；Ftrace NOP 热替换 → §3；Trampoline 原生调用约定 → §4；fentry/fexit → §5；量级代理与边界 → §6；判据总表 → §末。
 
 ---
 
-## 一、 经典 kprobe 的机械原理与“中断之殇”
+## §1 为什么 int3 断点是第一代动态插桩的起点
 
-为了理解 BPF Trampoline 的伟大，我们必须先看清楚传统 `kprobe` 在 x86 硬件底层是如何运作的。
+`kprobe` 的通用性来自一个很朴素的技巧：把目标地址上的指令临时换掉。x86-64 上，内核把函数首字节改写为 `0xCC`，也就是 `int3`。CPU 执行到这里时不会继续往下走，而是陷入异常处理程序。
 
-```mermaid
-flowchart TD
-    subgraph KprobeLife["经典 kprobe 执行流程 (耗时 1,500 ~ 2,500 ns!)"]
-        direction TB
-        K1["1. 目标函数首指令被强行覆写为 0xCC (int3 断点指令)"] --> K2["2. CPU 执行到断点, 触发硬件异常 (Trap to IDT Vector 3)"]
-        K2 --> K3["3. CPU 清空乱序执行流水线, 切换特权级, 保存所有寄存器 pt_regs 到内核栈"]
-        K3 --> K4["4. Linux do_int3 中断处理程序通过哈希表查找已注册的 kprobe"]
-        K4 --> K5["5. 执行用户 eBPF 预处理函数 (Pre-handler)"]
-        K5 --> K6["6. 开启 CPU 单步执行标志 (TF Flag), 跳到备份内存执行被替换的原始指令"]
-        K6 --> K7["7. 再次触发 Debug 异常, 清理状态, 恢复寄存器返回原函数 (流程极度繁重!)"]
-    end
-```
-
-### 1. `int3` 软件中断的硬惩罚
-
-在现代超标量 CPU 中，一次软中断异常不仅意味着指令跳转，更是对微架构状态的毁灭性清空：
-1. **指令流水线全部冲刷（Pipeline Flush）**：CPU 已经分支预测、重命名并预取的数十条指令全部作废；
-2. **完整的现场保存与恢复（Context Save/Restore）**：必须向当前栈帧压入包括通用寄存器、段寄存器在内的数十个字段；
-3. **两轮异常往返**：为了执行被偷换的那条原始指令，必须依靠单步调试（Single-step）触发第二次异常。
-
-**致命结论**：即使你的 eBPF 代码只有一行 `count++`，单次调用的开销也稳定在 **1.5~2.5 微秒**。在高吞吐场景下，开启 kprobe 往往直接导致业务延迟翻倍。
-
----
-
-## 二、 过渡时代：Ftrace 与 5 字节 NOP 桩函数
-
-为了摆脱软中断断点的恐怖开销，Linux 引入了 **Ftrace** 架构。
-
-GCC 编译器引入了编译选项 `-pg` 与 `-fpatchable-function-entry=5`：在编译内核时，编译器在**每一个内核函数的开头强制预留了 5 个字节的空白指令空间（通常填充为 5 字节的 NOP 机器码：`0x0F 0x1F 0x44 0x00 0x00`）**。
+异常入口先保存当前寄存器现场，形成 `pt_regs`。随后 `do_int3` 按地址找到已注册的 kprobe，调用用户挂载的 pre-handler。原指令不能丢，内核会在离轨（out-of-line）指令槽或单步模式下执行它，再把控制权交回原函数。
 
 ```mermaid
 flowchart LR
-    subgraph NopPaging["Ftrace 动态指令热替换"]
-        D1["平时状态: 5 字节 NOP 指令 (执行耗时 < 0.5ns, 完全等同于空操作)"]
-        D2["开启追踪: 原子重写为 CALL 指令 (直接相对跳转至 Ftrace 处理逻辑)"]
-        D1 -->|text_poke_bp 原子指令热修补| D2
+    subgraph Trap["int3 断点路径"]
+        F["目标函数首字节<br/>0xCC (int3)"] --> T["CPU 触发 #BP<br/>保存 pt_regs"]
+        T --> H["do_int3 查表<br/>执行 pre-handler"]
+        H --> S["离轨或单步执行<br/>被替换的原指令"]
     end
+    S --> R["恢复现场<br/>回到原函数继续执行"]
 ```
 
-- **无探针状态**：函数正常执行 5 字节 NOP，性能损耗近乎于零；
-- **挂钩状态**：内核利用 `text_poke` 原子指令将 NOP 替换为一条 `CALL` 指令，直接跳转至通用追踪分发器；
-- **不足之处**：Ftrace 依然是一个通用的内核框架，它在分发时依然需要将寄存器打包转换为 `struct pt_regs`，单次调用开销仍在 **150~300 纳秒** 左右。
+> **图 1**：kprobe 的固定成本来自一次异常往返与通用现场保存；eBPF 回调只是这条链路中的一段，不是全部。
 
----
+这条链路解释了为什么“只加一行计数器”也会明显变慢。异常进入与返回要切换特权级，流水线被冲刷，寄存器被批量压栈；单步执行原指令还会再触发一次调试异常。探针逻辑越简单，固定成本占比越高。
 
-## 三、 终极破局：BPF Trampoline（蹦床技术）深度解构
+成本可以拆成五块：
 
-在 Linux 5.5 中，eBPF 创造了全新的技术——**BPF Trampoline（蹦床）**。
+1. **异常陷入与返回**：特权级切换、IDT 查表与 `iret` 恢复。
+2. **流水线冲刷**：已预取、已重命名的指令作废，L1/L2 工作集被打断。
+3. **现场保存**：通用寄存器、段寄存器与标志位写入 `pt_regs`。
+4. **原指令执行**：离轨执行或单步执行，必要时再触发一次调试异常。
+5. **探针分发**：按地址查表并调用注册的回调。
+
+因此 `kprobe` 适合低频、诊断性、需要访问任意指令位置的场景。把它挂到每秒调用数百万次的热点函数上，观测开销会随调用次数线性累积，最终改变系统行为。
+
+## §2 uprobe 为什么把同一套断点机制搬到了用户态
+
+`uprobe` 复用的仍是断点思路，只是目标从内核文本换成了用户进程的虚拟地址。它在目标文件的指令偏移上登记探针，进程映射该文件后，内核在对应虚拟地址写入断点指令。
+
+差异在于地址空间。`kprobe` 的地址是内核全局地址，`uprobe` 的地址属于某个进程的 `mm`；同一份可执行文件被多个进程映射时，断点插入、页复制与生命周期管理都要按进程处理。用户态内存访问还可能触发缺页，因此 `uprobe` 的固定成本通常高于 `kprobe`。
+
+| 维度 | kprobe | uprobe |
+| --- | --- | --- |
+| 目标空间 | 内核文本 | 用户进程虚拟地址 |
+| 地址基准 | 内核符号或偏移 | 文件偏移加进程映射 |
+| 断点指令 | x86 的 `int3` | x86 的 `int3`，架构相关 |
+| 现场形态 | `pt_regs` | 用户寄存器与用户内存 |
+| 主要额外成本 | 异常往返、单步执行 | 异常往返、缺页或页复制、跨地址空间访问 |
+| 典型用途 | 内核函数诊断 | 用户态函数与 SDK 的无侵入追踪 |
+
+> **表 1**：kprobe 与 uprobe 共享断点机制，但地址空间与内存访问模型不同，uprobe 的固定成本通常更高。
+
+这也意味着 `uprobe` 的“无侵入”是有边界的：它不要求改代码，但仍会改写进程地址空间中的指令页，并依赖内核的 uprobe 子系统维护映射。对短生命周期进程或极高频用户态函数，先评估调用频次，再决定是否值得。
+
+## §3 Ftrace 如何用可热替换的 NOP 避开异常
+
+Ftrace 的关键不是“更快的断点”，而是“根本不进入异常”。编译器在函数入口预留一段固定长度的 NOP 桩位；未启用追踪时，CPU 顺序执行 NOP，不产生任何控制流跳转。
+
+启用追踪时，内核用 `text_poke_bp` 一类的指令修补机制，把 NOP 原子替换为一条 `CALL`，指向追踪分发器。关闭时再改回 NOP。整个过程不需要改写函数语义，也不需要为每次调用保存完整异常现场。
 
 ```mermaid
-flowchart TD
-    subgraph TrampolineDispatch["BPF Trampoline 极速执行流 (仅需 10 ~ 15 ns!)"]
-        direction TB
-        Caller["上层调用者"] --> Target["目标内核函数 (如 tcp_v4_rcv)"]
-        Target -->|首指令 CALL 直跳| Trampoline["JIT 动态生成的专有汇编蹦床 (Trampoline Code)"]
-        
-        subgraph InsideTrampoline["蹦床内部纯汇编推进"]
-            T1["直接保留原生寄存器参数 (%rdi, %rsi, %rdx...)"]
-            T2["直接 CALL 调用已 JIT 编译的 eBPF 程序 (fentry)"]
-            T3["执行原函数体主体逻辑"]
-            T4["捕获原函数返回值 (%rax)"]
-            T5["直接 CALL 调用 eBPF 退出程序 (fexit)"]
-        end
-
-        Trampoline --> InsideTrampoline
-        InsideTrampoline --> Ret["直接 RET 返回上层调用者 (完全零异常、零中断、零通用寄存器打包!)"]
-    end
+flowchart LR
+    N["未追踪<br/>入口 NOP 顺序执行"] -->|text_poke_bp 原子替换| C["追踪中<br/>CALL 直接进入分发器"]
+    C -->|恢复 NOP| N
 ```
 
-### 1. 运行时动态 JIT 机器码拼接
+> **图 2**：Ftrace 用可热替换的 NOP 桩位把“异常陷入”改成了“直接调用”，固定成本从异常往返降为一次函数调用。
 
-当用户加载一个 `fentry` 或 `fexit` 类型的 eBPF 程序时：
-1. 内核**现场为该特定的挂载点动态生成一段专有的 x86-64 机器码（Trampoline Code）**；
-2. 这段机器码是一个极其轻量级的“胶水层”：它知道目标函数精确接收几个参数（通过 BTF 类型元数据）；
-3. 它不需要把所有寄存器存入通用的 `pt_regs` 数组，而是直接利用 CPU 原生调用约定（Calling Convention）：
-   - 第一个参数直接从 `%rdi` 传递；
-   - 第二个参数直接从 `%rsi` 传递；
-4. 将目标内核函数开头的 5 字节 NOP 直接替换为指向该专有蹦床的 `CALL` 指令！
+但 Ftrace 仍是通用框架。分发器不知道每个目标函数的精确签名，消费者通常要通过 `ftrace_regs` 或 `pt_regs` 形态读取参数。对 eBPF 来说，这一步意味着寄存器仍要被整理成通用现场，只是不再经历 `int3` 异常。
 
-### 2. 性能测试：断层式的百倍提升
+所以 Ftrace 是过渡形态：它证明了“入口桩位加运行时修补”可行，但还没有把参数传递做到按函数签名定制。真正的下一步，是把桩函数本身变成按目标函数生成的机器码。
 
-在针对千万级调用的真实基准压测中：
+## §4 BPF Trampoline 如何把桩函数接到原生调用约定上
 
-| 探针技术流派 | 底层触发机理 | 单次调用物理开销 | 相对开销倍数 |
-| :--- | :--- | :--- | :--- |
-| **经典 kprobe** | `int3` 软中断断点 + 两次 IDT 异常处理 | **1,850 ns (1.85 µs)** | $123\times$ (极沉重) |
-| **Kprobe-multi (Ftrace)** | 5 字节 CALL + 通用 pt_regs 现场打包 | **180 ns** | $12\times$ |
-| **BPF Trampoline (`fentry`)** | **专用 JIT 汇编直跳 + 原生寄存器直通** | **14.2 ns** | **$1\times$ (基准极致性能)** |
+BPF Trampoline 沿用了可修补入口，但把通用分发器换成了按目标函数签名生成的 JIT 桩函数。加载 `fentry` 或 `fexit` 程序时，内核从 BTF 读取目标函数的参数类型与个数，现场生成一段 x86-64 机器码。
 
----
+这段机器码不需要把寄存器打包成 `pt_regs`。它按 System V AMD64 调用约定直接读取 `%rdi`、`%rsi`、`%rdx` 等参数寄存器，再调用已 JIT 编译的 eBPF 程序。原来函数入口的 5 字节 NOP 被替换为指向该桩函数的 `CALL`。
 
-## 四、 `fentry` 与 `fexit`：双向参数捕获的终极救赎
+```mermaid
+flowchart LR
+    Caller["调用者"] --> Target["目标函数入口<br/>5 字节桩位"]
+    Target -->|CALL| Tramp["JIT 生成的专用蹦床"]
+    Tramp --> Args["按原生 ABI 读取参数<br/>不构造 pt_regs"]
+    Args --> Prog["调用 JIT eBPF 程序"]
+    Prog --> Ret["返回目标函数体<br/>或捕获返回值"]
+```
 
-在传统架构中，如果我们想测量一个内核函数的**执行耗时**，必须使用一对机制：
-- 挂一个 `kprobe` 记录开始时间戳；
-- 再挂一个 `kretprobe` 捕获函数退出。
+> **图 3**：BPF Trampoline 把通用分发换成按签名生成的专用桩函数，参数通过原生寄存器传递，不再构造 `pt_regs`。
 
-### 1. `kretprobe` 的致命内存漏洞与重入缺陷
+“蹦床”这个名字来自控制流的弹跳：调用者进入目标函数，目标函数入口先跳到桩函数，桩函数执行完探针后再回到目标函数体。对 `fentry`，弹跳发生在函数体之前；对 `fexit`，弹跳发生在函数返回之前。
 
-传统的 `kretprobe` 实现方式极其危险：它在函数被调用时，通过修改当前线程栈上的**函数返回地址（Return Address）**，强行将控制流劫持到蹦床。
-- **并发重入死锁**：如果有数千个线程并发调用该函数，内核必须在内部维护一个复杂的返回实例影子堆栈（Shadow Stack）；
-- **内存溢出丢数据**：当并发数超出预分配的 `maxactive` 阈值时，后续调用的退出事件将被粗暴丢弃，导致监控数据严重失真；
-- **无法访问入参**：在 `kretprobe` 触发时，函数的原始输入参数早已在执行过程中被寄存器覆盖改写，你无法知道这次退出到底对应哪个 URL 或 IP！
+这条路径消除了异常陷入、单步执行和通用现场打包，但没有消除所有成本。桩函数仍要保存必要状态、调用 eBPF 程序、处理多探针链；`fexit` 还要在入口保存参数，供返回时使用。收益来自“按签名生成”，不是“零指令”。
 
-### 2. `fexit` 的统一封装奇迹
+## §5 fentry/fexit 如何同时捕获入参与返回值
 
-借助 BPF Trampoline，`fexit` 在同一个探针上下文内直接实现了完美的时空统一：
+传统 `kretprobe` 通过改写返回地址把控制流劫持到回调。它需要为每个在途调用维护一个返回实例，池子大小由 `maxactive` 限制；并发超过上限时，部分返回事件会丢失。
+
+更麻烦的是参数。函数返回时，入口参数寄存器早已被函数体覆盖；若不额外用 entry handler 把参数存起来，`kretprobe` 只能看到返回值，无法回答“这次返回对应哪个连接或哪个请求”。
 
 ```c
-// 现代 fexit 程序：一条探针同时捕获入参与出参！
+// 不变量：fexit 程序在目标函数返回时同时拿到入口参数与返回值
 SEC("fexit/tcp_v4_connect")
 int BPF_PROG(tcp_v4_connect_exit, struct sock *sk, struct sockaddr *uaddr, int addr_len, int ret) {
+    // 不变量：ret 是目标函数返回值，sk/uaddr/addr_len 是入口参数
     if (ret != 0) {
-        // 连接失败：我们既能拿到发生错误的返回码 ret，
-        // 又能拿到最初传进来的 sk 和目标 sockaddr 地址！
+        // 失败路径：入参与错误码在同一上下文内可见
     }
     return 0;
 }
 ```
 
-- **参数永不丢失**：蹦床在函数入口处把参数寄存器压入专用栈帧，并在函数执行完毕返回时，将 `%rax`（返回值）与先前的入参一起完整传递给 eBPF 程序；
-- **零影子堆栈开销**：完全依靠 CPU 硬件标准调用栈进行生命周期绑定，彻底消除了 `kretprobe` 的并发丢失与内存崩溃风险。
+`fexit` 的桩函数在入口把参数保存到当前调用栈的专用槽位，函数返回时再连同 `%rax` 中的返回值一起传给 eBPF 程序。生命周期绑定在函数调用栈上，不需要 `kretprobe` 那样的全局影子栈池。
 
----
+| 维度 | kretprobe | fexit |
+| --- | --- | --- |
+| 控制流 | 改写返回地址 | 入口桩位加返回前蹦床 |
+| 入参可见性 | 需 entry handler 另存 | 入口参数与返回值同时可见 |
+| 并发资源 | `maxactive` 实例池 | 随函数调用栈 |
+| 超限行为 | 可能丢失返回事件 | 无实例池上限 |
+| 固定成本 | 返回地址改写与实例管理 | 入口保存参数与两次桩调用 |
 
-## 五、 生产级 C++20 探针分发机制与指令修补模拟器
+> **表 2**：kretprobe 与 fexit 的返回捕获模型对比。fexit 的优势是把入参与返回值收进同一条调用链，而不是依赖外部影子结构。
 
-以下代码完整复刻了传统 `int3` 断点软中断处理流程与现代 BPF Trampoline 专有动态直调的耗时对比模型，直观展示 100 倍性能代差的物理本质：
+这张表也给出边界：`fexit` 不是“没有代价的 kretprobe”。它仍要在入口保存参数，仍要执行两次桩调用；如果目标函数参数很多，保存成本会上升。它真正的优势是把“入参加返回值”的语义收进同一条调用链，而不是靠外部影子结构拼接。
+
+## §6 量级代理模型能说明什么、不能说明什么
+
+下面的 C++ 程序不加载内核模块，也不测量真实探针。它用两种指令预算不同的循环，分别代表“异常路径”和“直接调用路径”，观察主机上的墙钟差异。它适合建立量级直觉，不适合当作内核基准。
+
+| 路径 | 主导成本 | 量级直觉 | 不能据此推断 |
+| --- | --- | --- | --- |
+| kprobe | 异常往返、`pt_regs`、单步执行 | 微秒量级 | 具体 CPU 的精确纳秒值 |
+| Ftrace | 直接 `CALL` 与通用现场 | 百纳秒量级 | 所有内核版本的固定值 |
+| BPF Trampoline | 专用 `CALL` 与原生参数 | 十纳秒量级 | eBPF 程序自身的复杂度成本 |
+
+> **表 3**：三条路径的成本主导项与量级直觉。具体数值随 CPU 微架构、内核版本、探针数量与目标函数变化，本文不声明单机基准。
+
+把量级代入调用频次，才能判断是否值得插桩：额外 CPU 时间约等于“调用频次乘以单次开销”。对每秒百万次的热点函数，百纳秒级开销已不可忽略；对低频诊断路径，微秒级也可以接受。
 
 ```cpp
 #include <iostream>
@@ -154,7 +170,7 @@ int BPF_PROG(tcp_v4_connect_exit, struct sock *sk, struct sockaddr *uaddr, int a
 #include <iomanip>
 #include <cassert>
 
-// 模拟 CPU 执行上下文与微架构开销
+// 不变量：两个函数只代表两条路径的指令预算，不测量真实内核探针
 class ProbeBenchmarkSimulator {
 public:
     // 模拟传统 kprobe 执行: int3 软中断异常处理
@@ -165,6 +181,7 @@ public:
         // 4. 单步执行原始指令 (Single-step Trap ~400 cycles)
         // 5. 恢复现场并 IRET 返回 (~150 cycles)
         // 总体耗时稳定在 ~1500ns
+        // 不变量：volatile 阻止优化器把循环删空，循环次数代表代理指令预算
         volatile int dummy = 0;
         for (int i = 0; i < 150; ++i) {
             dummy += i; // 模拟不可优化的 CPU 循环开销
@@ -178,6 +195,7 @@ public:
         // 2. 寄存器直接传递参数 (0 cycle)
         // 3. 执行 eBPF JIT 代码并 RET 返回 (~5 cycles)
         // 总体耗时仅需 ~15ns
+        // 不变量：单次写操作代表直接调用路径的最小指令预算
         volatile int dummy = 0;
         dummy += 1;
     }
@@ -190,6 +208,7 @@ int main() {
 
     // 1. 评测经典 kprobe 软中断开销
     std::cout << "\n[1] 正在压测经典 kprobe (int3 软中断断点) 100,000 次调用..." << std::endl;
+    // 不变量：两次压测使用相同迭代次数，只比较代理路径的相对差异
     auto t1 = std::chrono::high_resolution_clock::now();
     for (size_t i = 0; i < kIterations; ++i) {
         ProbeBenchmarkSimulator::simulate_kprobe_call();
@@ -210,11 +229,13 @@ int main() {
     double avg_kprobe_ns = (kprobe_elapsed_us * 1000.0) / kIterations;
     double avg_tramp_ns = (tramp_elapsed_us * 1000.0) / kIterations;
 
+    // 不变量：输出只反映主机上两种循环的相对开销，不是内核探针延迟
     std::cout << "\n========== [内核动态插桩性能对比] ==========" << std::endl;
     std::cout << "传统 kprobe 平均单次开销    : " << std::fixed << std::setprecision(1) << avg_kprobe_ns << " ns" << std::endl;
     std::cout << "BPF Trampoline 平均单次开销: " << avg_tramp_ns << " ns" << std::endl;
     std::cout << "性能提升倍数 (Speedup)     : " << std::setprecision(2) << (avg_kprobe_ns / avg_tramp_ns) << " 倍！" << std::endl;
 
+    // 不变量：仅验证代理路径的相对关系，不证明真实探针的绝对性能
     assert(avg_tramp_ns < avg_kprobe_ns);
     std::cout << "\n>>> 仿真通过：BPF Trampoline 成功以纯 JIT 机器码替换了沉重的软中断，实现近乎零损耗插桩！ <<<" << std::endl;
 
@@ -222,22 +243,30 @@ int main() {
 }
 ```
 
+这个代理模型只比较两种循环的指令预算，不建模异常入口、缓存扰动、探针注册与 eBPF 验证器。它的输出不能用来宣称“快了多少倍”。真实选型应回到目标内核，用 `perf`、`bpftool` 与业务延迟分布验证。
+
+## 总结与重点回溯
+
+三条路径的分界不在“是否用 eBPF”，而在“控制流如何进入探针”。`kprobe` 用异常进入，Ftrace 用可修补调用进入，BPF Trampoline 用按签名生成的专用调用进入。每少一层通用机制，固定成本就下降一档，但通用性与可移植性也随之收窄。
+
+选型时先问三个问题：目标地址在内核还是用户态？调用频次是否足以让固定成本累积？是否需要同时看到入参与返回值？答案会直接落到某一条路径，而不是停留在“哪个更快”的抽象比较。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表与证据 |
+| --- | --- | --- | --- |
+| kprobe 的固定成本主要是异常往返与 `pt_regs`，不是回调 | 适用于 x86-64 的 `int3` 路径；其他架构的断点指令不同 | §1 | 图 1 |
+| uprobe 复用断点机制，但增加用户地址空间与缺页成本 | 需目标进程映射可执行文件；短生命周期进程收益有限 | §2 | 表 1 |
+| Ftrace 用可热替换 NOP 消除异常，但仍受通用 ABI 约束 | 需要编译器预留桩位；分发器不感知具体函数签名 | §3 | 图 2 |
+| BPF Trampoline 按 BTF 签名生成 JIT 桩函数，回到原生调用约定 | 依赖 BTF 与 Linux 5.5 及以上内核；不同架构生成方式不同 | §4 | 图 3 |
+| fexit 同时拿到入参与返回值，不依赖全局影子栈池 | 入口仍需保存参数；参数很多时保存成本上升 | §5 | 表 2、fexit 代码 |
+| 量级代理只比较指令预算，不是内核基准 | 未建模异常入口、缓存扰动、探针注册与验证器 | §6 | 表 3、C++ 代理 |
+| 选型看地址空间、调用频次与参数需求，不看单一倍数 | 极冷路径三种方式都可接受；热点路径优先低固定成本方案 | §7 | 判据总表 |
+
 ---
-
-## 六、 总结与下篇预告
-
-BPF Trampoline 是 Linux 动态可观测性领域的一座丰碑：
-- 它用**纯 JIT 汇编桩函数**击碎了延续三十年的 `int3` 断点软件中断魔咒；
-- 以 **15 纳秒的超低延迟**，让高频内核核心函数（每秒数百万次调用）的实时无损追踪成为可能；
-- 通过 **`fexit` 统一出入参范式**，彻底根除了传统 `kretprobe` 影子堆栈丢失与并发死锁隐患。
-
-然而，内核追踪再快，依然运行在主机协议栈的后方。在遭遇大规模分布式拒绝服务攻击（DDoS）或超高吞吐网络转发时，报文在进入操作系统内核协议栈之前就已经把 CPU 硬中断打满了。**我们能不能在网卡刚刚完成物理 DMA、操作系统还没来得及分配 `sk_buff` 的第一纳秒，就地完成报文过滤与路由？**
-
-下一篇，我们将进入 Linux 网络性能的最前线，深度解构 **《XDP 极速数据面与硬件卸载：单机千万级 PPS 丢包抗 DDoS 与 AF_XDP 零拷贝 Socket》**！
 
 ## 参考资料
 
-- Linux Kernel Documentation: Kprobes and Uprobes: <https://www.kernel.org/doc/html/latest/trace/kprobes.html>
-- Alexei Starovoitov: BPF Trampolines Architecture & Implementation (Linux Plumbers Conference).
-- Linux Kernel Source: `arch/x86/net/bpf_jit_comp.c` - JIT & Trampoline generation.
+- Linux Kernel Documentation: Kprobes and Uprobes：<https://www.kernel.org/doc/html/latest/trace/kprobes.html>
+- Linux Kernel Documentation: Ftrace - Function Tracer：<https://www.kernel.org/doc/html/latest/trace/ftrace.html>
+- Alexei Starovoitov: BPF Trampolines Architecture & Implementation（Linux Plumbers Conference）。
+- Linux Kernel Source: `arch/x86/net/bpf_jit_comp.c` 与 `kernel/trace/bpf_trace.c`——JIT、trampoline 生成与 `fentry/fexit` 挂载路径。
 - 站内关联：[Go 运行时三连：cap=0 定时器、pprof 标签与 slog 动态日志](/writing/go-runtime-trio-127)

@@ -1,7 +1,8 @@
 ---
-title: "FlashAttention 核心机理深度拆解：SRAM 分块 Tiling、Online Softmax 统计重标度与反向重计算"
+title: "FlashAttention 核心机理 SRAM 分块 Tiling、Online Softmax 与反向重计算"
 description: "高性能计算与 GPU 算子工程第 4 篇：解密现代大模型长上下文（Long-Context）的划时代破局算子——FlashAttention。从标准自注意力机制 O(N^2) 显存墙与 HBM 多次往返读写的物理瓶颈切入，系统推导 Tri Dao IO-Aware（IO感知）第一性原理；深入拆解 Online Softmax 动态局部最大值更新与指数累加重标度（Rescaling）的严密数学证明；详析片上 SRAM 分块循环流水线（Tiling）、反向传播丢弃中间矩阵的就地重计算（Recomputation），并交付精确复现块级重标度算法的生产级 C++20 仿真引擎。"
 publishedAt: "2026-10-27"
+updatedAt: '2026-12-07'
 tags: ["GPU", "FlashAttention", "CUDA", "大模型", "注意力机制", "算子优化"]
 series: "高性能计算与 GPU 算子工程：从 CUDA 核心到 Triton 极速编译"
 category: "AI系统与高性能计算"
@@ -9,17 +10,31 @@ draft: false
 featured: true
 ---
 
-**TL;DR：** 在 Transformer 大模型诞生后的五年里，所有从业者都被一条铁律所支配：**标准自注意力机制（Self-Attention）在计算序列长度为 $N$ 时，其时间和空间复杂度呈现不可避免的 $O(N^2)$ 二次方爆炸**。当上下文从 4K 扩展到 32K 乃至 128K 时，中间产生的注意力权重矩阵 $S = QK^T$ 与概率矩阵 $P = \text{Softmax}(S)$ 将暴涨至数十 GB 甚至数百 GB，瞬间撑爆显存（OOM）。在传统 PyTorch 实现中，这一过程不仅吞噬显存，更因频繁向全局显存（HBM）写入和读出这个庞大的中间矩阵，导致算力强劲的 Tensor Core 陷入 **90% 时间都在空等显存搬运** 的“内存墙（Memory-Bound）”困局。2022 年，斯坦福博士 Tri Dao 提出了划时代的 **FlashAttention**：它洞察到底层硬件的 **IO 瓶颈（IO-Awareness）**，提出了**“绝不将完整的 $N \times N$ 注意力矩阵写回 HBM，所有计算完全封闭在片上高速 SRAM（共享内存）分块流水线中”** 的核心哲学。通过精妙的 **Online Softmax（增量重标度）** 算法，打破了全局 Softmax 必须遍历所有数据的传统数学枷锁；并在反向传播中采用**就地重计算（Recomputation）**替代显存存储，将长上下文自注意力算子的运行速度提升 **2~4 倍**，显存开销从 **$O(N^2)$ 骤降至严格的 $O(N)$**！本文深入推导 FlashAttention 的全套数学证明与硬件流水线设计。
+# FlashAttention 核心机理 SRAM 分块 Tiling、Online Softmax 与反向重计算
+
+**TL;DR：** 标准自注意力在序列长度 $N$ 上呈现 $O(N^2)$ 的时间与空间开销，长上下文下中间矩阵 $S=QK^T$ 与 $P=\text{Softmax}(S)$ 会占满显存，并把算力拖进等待显存的 Memory-Bound 区间。FlashAttention 的核心判断是：不把完整 $N \times N$ 注意力矩阵写回 HBM，而是用 SRAM 分块与 Online Softmax 在片上闭环完成，并在反向传播中以重计算替代存储，把显存占用从 $O(N^2)$ 压到 $O(N)$。
+
+## 前言
+
+Transformer 自注意力在序列长度 $N$ 上的复杂度是 $O(N^2)$。当上下文从 4K 扩到 32K 甚至 128K，中间矩阵 $S=QK^T$ 与概率矩阵 $P$ 的体量随之平方增长，远快于显存的扩容速度。
+
+更麻烦的是访存：朴素实现反复把这块大矩阵写回再读出全局显存（HBM），而 Tensor Core 的算力远高于 HBM 带宽，于是大量周期耗在等待搬运上。2022 年 Tri Dao 提出的 FlashAttention 把注意力重写成 IO-Aware 的片上分块流水线；本文推导它为何在数学上仍与标准 Softmax 严格等价，以及代价被移到了哪里。
+
+> **核心命题卡**
+> - **核心问题**：在放不下完整 $N \times N$ 注意力矩阵的加速器上，如何既避免 $O(N^2)$ 的 HBM 往返，又保持与标准 Softmax 等价的数值结果？
+> - **核心判断**：分块会破坏 Softmax 的全局归一化依赖，Online Softmax 用可增量重标度的统计量 $(m, \ell)$ 把全局依赖改写成一次前向递推；反向传播则用片上重计算替代存储，把显存占用从 $O(N^2)$ 压到 $O(N)$。
+> - **适用边界**：面向以 HBM 带宽为瓶颈、片上 SRAM 可容纳单块 Q/K/V 的 GPU 注意力；当序列极短、中间矩阵可完全驻留 SRAM，或算子本已 Compute-Bound 时，收益收窄。
+> - **跳读索引**：内存墙与算力闲置 → §1；Softmax 全局依赖 → §2；Online Softmax 推导 → §3；SRAM 分块流水线 → §4；反向重计算 → §5；可运行仿真 → §6；总结反查 → §末。
 
 ---
 
-## 一、 标准 Attention 的内存墙之殇：为什么算力跑不满？
+## §1 标准 Attention 为何跑不满算力：O(N²) 显存墙与 HBM 往返
 
 标准的自注意力计算公式看似极为简洁：
 
 $$\text{Attention}(Q, K, V) = \text{Softmax}\left(\frac{QK^T}{\sqrt{d}}\right)V$$
 
-但在现代 GPU 硬件上，这一公式的朴素执行路径是一场灾难。
+但在现代 GPU 上，这条公式的朴素执行路径会不断把中间矩阵写回慢速显存。
 
 ```mermaid
 flowchart LR
@@ -37,27 +52,31 @@ flowchart LR
     end
 ```
 
-### 1. 显存膨胀账本
+> **图 1**：标准实现的瓶颈不在乘加次数，而在 $S$ 与 $P$ 两块 $N \times N$ 矩阵反复往返 HBM；FlashAttention 把它们关在片上 SRAM 内闭环消解，只写回最终 $O$。
 
-设序列长度 $N = 32,768$（32K），隐藏层维度 $d = 128$，Head 数为 32：
-- 中间矩阵 $S$ 与 $P$ 的尺寸为 $N \times N = 32768 \times 32768 \approx 1.07 \times 10^9$ 个元素；
-- 采用 FP16 精度存储，单个 Head 的中间矩阵占用：$1.07 \times 10^9 \times 2\text{B} \approx \mathbf{2.14\text{ GB}}$；
-- 整个 Layer 的 32 个 Head 仅保存中间矩阵就需要：$32 \times 2.14\text{GB} \approx \mathbf{68.5\text{ GB}}$！
-- 显卡显存直接被一个中间步骤瞬间吞噬殆尽，根本无法支持更长序列。
+### 显存膨胀账本
 
-### 2. 计算强度（Arithmetic Intensity）崩塌
+设序列长度 $N = 32{,}768$（32K），隐藏层维度 $d = 128$，Head 数为 32：
 
-根据 Roofline 性能模型，Tensor Core 拥有数百 TFLOPS 的极速算力，但 HBM 带宽仅有 2~3TB/s。
-- 传统实现中，$N \times N$ 的矩阵被反复写入 HBM、读出、再写入；
-- 绝大部分执行周期中，GPU 的矩阵乘加速硬件全部在**闲置等待慢速显存传输**。
+- 中间矩阵 $S$ 与 $P$ 的尺寸为 $N \times N \approx 1.07 \times 10^9$ 个元素；
+- 采用 FP16 存储，单个 Head 的中间矩阵占用 $\approx 2.15\text{ GB}$；
+- 整个 Layer 的 32 个 Head 仅保存中间矩阵就需要 $\approx 68.7\text{ GB}$；
+- 显卡显存被一个中间步骤占满，无法支撑更长序列。
+
+### 计算强度崩塌
+
+按 Roofline 模型，算力与带宽的比值决定算子是 Compute-Bound 还是 Memory-Bound。以 A100 为例，Tensor Core 提供数百 TFLOPS 级算力，而 HBM 带宽约 2TB/s：
+
+- 传统实现中，$N \times N$ 矩阵被反复写入、读出、再写入；
+- 大量执行周期里，矩阵乘加速硬件在等待慢速显存传输，而非做有效乘加。
 
 ---
 
-## 二、 破局的数学瓶颈：Softmax 的全局归一化悖论
+## §2 Softmax 的全局归一化为何阻断分块
 
-要想将 $Q, K, V$ 切分成小分块（Tiles）放进只有几十 KB 的片上共享内存（SRAM）中分步计算，最大的数学阻碍是 **Softmax 的全局依赖性**。
+要把 $Q, K, V$ 切成小块放进只有几十 KB 的片上共享内存（SRAM）分步计算，最大的数学阻碍是 **Softmax 的全局依赖性**。
 
-对于一个向量 $x = [x_1, x_2, \dots, x_N]$，为了防止浮点数在指数运算时发生溢出，标准安全 Softmax（Safe Softmax）定义为：
+对向量 $x = [x_1, x_2, \dots, x_N]$，标准安全 Softmax 先求全局最大值再求指数和：
 
 $$m = \max_{j} x_j$$
 
@@ -65,13 +84,13 @@ $$\ell = \sum_{j=1}^{N} e^{x_j - m}$$
 
 $$\text{Softmax}(x)_i = \frac{e^{x_i - m}}{\ell}$$
 
-**悖论所在**：为了计算分母上的全局归一化常数 $\ell$ 和全局最大值 $m$，**算法必须在看到所有 $N$ 个元素之后才能得出结果**！如果把数据切成若干块，只拿到前半块数据时，我们根本无法预知后半块会不会出现一个更大的 $m$，因而无法完成 Softmax 归一化。
+**悖论所在**：分母的全局归一化常数 $\ell$ 与全局最大值 $m$，都要在看到所有 $N$ 个元素后才能确定。只拿到前半块数据时，无法预知后半块是否会出现更大的 $m$，因此无法完成归一化。
 
 ---
 
-## 三、 Online Softmax：动态统计重标度（Rescaling）数学证明
+## §3 Online Softmax 如何用增量重标度恢复等价性
 
-FlashAttention 借鉴了 Milakov & Gimelshteyn 在 2018 年提出的 **Online Softmax** 技巧，将其与矩阵分块（Tiling）融为一体。
+FlashAttention 借鉴 Milakov 与 Gimelshteyn 在 2018 年提出的 **Online Softmax**，把它与矩阵分块（Tiling）合并成一次前向递推。
 
 ```mermaid
 flowchart LR
@@ -79,7 +98,7 @@ flowchart LR
         direction TB
         Block1["处理 Block 1: 获得局部统计 (m_1, l_1) 与未归一化输出 O_1"]
         Block2["处理 Block 2: 获得新局部统计 (m_2, l_2)"]
-        
+
         Block1 & Block2 --> Merge["计算新全局最大值: m_new = max(m_1, m_2)"]
         Merge --> ScaleOld["旧分子被高估，乘以缩放因子: α = exp(m_1 - m_new)"]
         Merge --> ScaleNew["新分子进行适配，乘以缩放因子: β = exp(m_2 - m_new)"]
@@ -88,46 +107,47 @@ flowchart LR
     end
 ```
 
-### 1. 增量状态更新公式
+> **图 2**：Online Softmax 不要求先看全局最大值，而是每处理一块就合并统计量并对旧结果重标度；等价性由此从“一次性全局归一化”转成“可增量维护的递推”。
 
-假设我们将输入划分为两块：$x^{(1)}$ 和 $x^{(2)}$。
-- 块 1 的统计量：
-  $$m_1 = \max(x^{(1)}), \quad \ell_1 = \sum e^{x_i^{(1)} - m_1}$$
-- 块 2 的统计量：
-  $$m_2 = \max(x^{(2)}), \quad \ell_2 = \sum e^{x_j^{(2)} - m_2}$$
+### 增量状态更新公式
 
-当处理完块 2 时，我们可以通过以下公式**增量更新全局最大值与分母**，完全不需要回溯历史数据：
+把输入划分为两块 $x^{(1)}$ 与 $x^{(2)}$：
+
+- 块 1 统计量：$m_1 = \max(x^{(1)})$，$\ell_1 = \sum e^{x_i^{(1)} - m_1}$；
+- 块 2 统计量：$m_2 = \max(x^{(2)})$，$\ell_2 = \sum e^{x_j^{(2)} - m_2}$。
+
+处理完块 2 后，可增量更新全局最大值与分母，无需回溯历史数据：
 
 $$m_{\text{new}} = \max(m_1, m_2)$$
 
 $$\ell_{\text{new}} = e^{m_1 - m_{\text{new}}} \ell_1 + e^{m_2 - m_{\text{new}}} \ell_2$$
 
-### 2. 输出矩阵 $O$ 的动态重标度（Output Rescaling）
+### 输出矩阵 O 的动态重标度
 
-最神奇的是输出矩阵 $O = PV$ 的实时更新。定义未除以分母的累加向量：
+输出 $O = PV$ 的实时更新是关键。定义未除以分母的累加矩阵：
 
 $$O_{\text{new}} = \text{diag}\left( e^{m_1 - m_{\text{new}}} \right) O_1 + P^{(2)} V^{(2)}$$
 
-在所有块全部遍历完毕后，只需在最终一步对输出统一除以 $\ell_{\text{final}}$：
+所有块遍历完后，只需在最后一步统一除以 $\ell_{\text{final}}$：
 
 $$O_{\text{final}} = \text{diag}\left( \ell_{\text{final}}^{-1} \right) O_{\text{last}}$$
 
-**严格数学保证：最终计算得出的每一个输出分量，与全局计算出的标准 Softmax 结果在数学上逐位严格等价，精度无任何截断损失！**
+**等价性保证**：每个输出分量与全局标准 Softmax 在实数域上严格相等；浮点实现中只存在舍入误差，不改变算法语义。
 
 ---
 
-## 四、 FlashAttention 硬件执行流水线（SRAM Tiling）
+## §4 FlashAttention 的双层分块流水线如何把中间矩阵留在片上
 
-借助 Online Softmax，FlashAttention 设计了精妙的双层分块循环：
+借助 Online Softmax，FlashAttention 设计了内外两层分块循环。
 
 ```mermaid
 flowchart TD
     Start["开始: 将 Q, K, V 驻留在 HBM"] --> OuterLoop["外层循环: 沿着 K, V 维度分块加载至 SRAM (块大小 B_c)"]
     OuterLoop --> InnerLoop["内层循环: 沿着 Q 维度分块加载至 SRAM (块大小 B_r)"]
-    
+
     InnerLoop --> ComputeTile["在片上 SRAM 利用 Tensor Core 计算局部 S_ij = Q_i · K_j^T"]
     ComputeTile --> OnlineSoftmax["执行 Online Softmax 递推更新统计量 (m, l) 与输出累加矩阵 O_i"]
-    
+
     OnlineSoftmax --> CheckInner{"Q 分块是否处理完毕?"}
     CheckInner -- 否 --> InnerLoop
     CheckInner -- 是 --> CheckOuter{"K, V 分块是否处理完毕?"}
@@ -135,22 +155,24 @@ flowchart TD
     CheckOuter -- 是 --> FinalWriteBack["将最终 O 归一化写回全局显存 HBM (结束!)"]
 ```
 
-### 1. 分块参数的物理对齐
+> **图 3**：外层沿 K/V 切块、内层沿 Q 切块，局部 $S_{ij}$ 与 Online Softmax 统计量都在 SRAM 内生成与更新，只有最终 $O$ 写回 HBM。
 
-设每个 SM 的共享内存（Shared Memory）容量为 $M_{\text{SRAM}}$（例如 A100 上通常配置为 164KB）：
-- 将 $K, V$ 切分成大小为 $B_c \times d$ 的块；
-- 将 $Q$ 切分成大小为 $B_r \times d$ 的块；
-- 保证 $B_c$ 与 $B_r$ 的占用空间加起来刚好填满片上 SRAM：
-  $$4 \times (B_r + B_c) \times d \le M_{\text{SRAM}}$$
-- 数据在 SRAM 内部以 **19TB/s** 的极速吞吐复用计算，完全绕开了只有 2TB/s 的慢速 HBM！
+### 分块参数的物理对齐
+
+设单个 SM 的共享内存容量为 $M_{\text{SRAM}}$（以 A100 为例，可配置到约 164KB）：
+
+- 将 $K, V$ 切成 $B_c \times d$ 的块，$Q$ 切成 $B_r \times d$ 的块；
+- 简化约束为 $4 \times (B_r + B_c) \times d \le M_{\text{SRAM}}$（单缓冲上界，实际实现常按多级流水线另算）；
+- 数据在 SRAM 内以远高于 HBM 的带宽复用（A100 上片上聚合带宽约 19TB/s，HBM 约 2TB/s），避免每块都落盘。
 
 ---
 
-## 五、 反向传播神技：为什么“重计算”比“读显存”快 4 倍？
+## §5 反向传播为何宁可在片上重算也不回读显存
 
-在标准神经网络反向传播（Backward Pass）中，根据链式法则，计算梯度必须依赖前向传播的激活值（Activation）。
-- 标准做法：前向传播把庞大的 $N \times N$ 矩阵 $P$ 存入显存，反向传播时再读回来；
-- **FlashAttention 反向传播：完全不保存 $P$！只保存长度为 $O(N)$ 的小向量 $(m, \ell)$！**
+标准反向传播按链式法则求梯度，需要前向传播保存的激活值：
+
+- 标准做法：前向把庞大的 $N \times N$ 矩阵 $P$ 存入显存，反向再读回；
+- **FlashAttention 反向：不保存 $P$，只保存长度为 $O(N)$ 的统计量 $(m, \ell)$。**
 
 ```mermaid
 flowchart LR
@@ -160,19 +182,19 @@ flowchart LR
 
     subgraph FlashBackward["FlashAttention 就地重计算 (算力充沛)"]
         F_Read["从 HBM 仅读取 Q, K, V 与统计量 (m, l)"] --> F_Recompute["在片上 SRAM 重新执行 QK^T 重建 P (19TB/s)"]
-        F_Recompute --> F_Grad["直接在片上完成梯度流转 (耗时比读 HBM 还要快 3~4 倍!)"]
+        F_Recompute --> F_Grad["直接在片上完成梯度流转 (重算通常快于回读 HBM)"]
     end
 ```
 
-这是现代计算机体系结构中最具冲击力的**反直觉结论**：
-**在现代 GPU 上，“重新算一遍矩阵乘法”所花费的物理时间，远远小于“从全局显存把这个矩阵读出来”所花费的时间！**
-因为 Tensor Core 的计算速度实在太快了，算力极其廉价，而显存搬运却极度昂贵。
+> **图 4**：标准反向受制于回读数十 GB 的 $P$；FlashAttention 用保存的 $(m, \ell)$ 在片上重算 $P$，把压力从 HBM 带宽转回 Tensor Core 算力。
+
+这是一个反直觉但可解释的结论：**在带宽受限的 GPU 上，重新算一遍矩阵乘法往往比把矩阵从全局显存读回来更快。** 原因不在算力绝对值，而在算力与带宽的比值——Tensor Core 的乘加相对廉价，HBM 往返相对昂贵。具体收益依序列长度、分块大小与缓存命中而定，不能直接外推为固定倍数。
 
 ---
 
-## 六、 生产级 C++20 Online Softmax 与分块 Attention 数学等价仿真器
+## §6 可运行仿真：验证 Online Softmax 与全局 Softmax 的数值等价
 
-以下代码完整复刻了 FlashAttention 核心的 Online Softmax 算法逻辑：展示了分块（Tile）、局部最大值跟踪、指数平滑重标度（Rescaling）、以及最终输出与标准全局 Attention 100% 完全等价的数学验证：
+下面的 C++20 程序用确定性小输入复现两件事：标准全局 Attention 的结果，以及分块 Online Softmax 的结果，并逐元素比对误差。它验证的是算法等价性，不代表真实 GPU 吞吐。
 
 ```cpp
 #include <iostream>
@@ -183,7 +205,7 @@ flowchart LR
 #include <cassert>
 #include <algorithm>
 
-// 标量级标准全局 Attention 参考实现 (朴素 O(N^2) 内存实现)
+// 不变量：标准全局 Attention 一次性持有完整 N×N 的 S 与 P
 void standard_attention(
     const std::vector<float>& Q, // [N, d]
     const std::vector<float>& K, // [N, d]
@@ -237,7 +259,7 @@ void standard_attention(
     }
 }
 
-// FlashAttention 核心：基于分块与 Online Softmax 的极速算法实现
+// 不变量：分块计算只维护 (m, l, O) 三个可增量更新的状态
 void flash_attention_online(
     const std::vector<float>& Q, // [N, d]
     const std::vector<float>& K, // [N, d]
@@ -352,8 +374,9 @@ int main() {
     std::cout << "  FlashAttention 增量 O[0][0]  = " << O_flash[0] << std::endl;
     std::cout << "  全矩阵最大浮点绝对误差      = " << max_diff << " (阈值 < 1e-6)" << std::endl;
 
+    // 不变量：两种实现只在浮点舍入上不同，误差应低于阈值
     assert(max_diff < 1e-6f);
-    std::cout << "\n>>> 严格数学验证通过：Online Softmax 增量平滑重标度与全局 Softmax 100% 逐比特等价！ <<<" << std::endl;
+    std::cout << "\n>>> 数值验证通过：分块 Online Softmax 与全局 Softmax 在容差内一致 <<<" << std::endl;
 
     return 0;
 }
@@ -361,16 +384,20 @@ int main() {
 
 ---
 
-## 七、 总结与下篇预告
+## 总结与重点回溯
 
-FlashAttention 的伟大之处，在于它打破了算法工程师“只看数学复杂度、忽视硬件物理层”的思维惯性：
-- 它确立了 **IO-Awareness（IO感知）设计范式**，用片上高速 SRAM 的分块复用终结了慢速 HBM 的反复落盘；
-- 凭借 **Online Softmax 的优雅代数更新**，化解了自注意力计算中全局归一化的死结；
-- 用 **反向重计算（Recomputation）** 取代显存缓存，完美诠释了现代 GPU 上“算力廉价、访存昂贵”的硬件力学。
+FlashAttention 的关键不在把 $O(N^2)$ 写成 $O(N)$ 这一句口号，而在识别出瓶颈是 HBM 往返，并用 Online Softmax 把“必须看完全局才能归一化”的数学约束改写成可增量维护的递推。分块与重计算，都是这条主线的推论。
 
-然而，手动用 CUDA C++ 和裸 PTX 汇编编写这样一套高度复杂的 Tiling 算子，开发周期往往以月计算，且在不同 GPU 架构（A100 vs H100）之间极难移植。**我们能不能既拥有 Python 的高生产力，又能自动生成击败手工编写的高性能 GPU 算子？**
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据编号 |
+| --- | --- | --- | --- |
+| 瓶颈在 HBM 往返而非乘加次数 | 仅当算子处于 Memory-Bound；中间矩阵可驻留 SRAM 时收益收窄 | §1 | 图 1 |
+| 分块必须解决 Softmax 全局依赖 | 依赖 Online Softmax 增量重标度；统计量合并不当会破坏等价 | §2、§3 | 图 2 |
+| Online Softmax 与全局 Softmax 数值等价 | 需保持一致的重标度；浮点实现只差舍入误差 | §3 | 图 2、§6 仿真 |
+| SRAM 分块决定能否避免 HBM 往返 | 需 $B_r, B_c, d$ 满足片上容量约束；块过小则并行度不足 | §4 | 图 3、容量公式 |
+| 反向用重计算替代存储 | 需前向保存 $(m, \ell)$ 与 Q/K/V；重算成本随序列增长 | §5 | 图 4 |
+| 显存从 $O(N^2)$ 降到 $O(N)$ | 仅针对注意力中间矩阵；模型权重与 KV 缓存另计 | §1、TL;DR | 图 1 |
 
-下一篇，我们将进入现代深度学习编译器的代表作，深度拆解 **《OpenAI Triton 极速编译：Pythonic Block 级编程模型、LLVM IR 与多面体优化自动调优》**！
+---
 
 ## 参考资料
 

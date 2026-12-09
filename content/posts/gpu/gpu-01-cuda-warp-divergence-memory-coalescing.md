@@ -1,7 +1,8 @@
 ---
-title: "SIMT 微架构与合并访存：Warp Divergence 分支分歧与全局内存合并访问的第一性原理"
-description: "高性能计算与 GPU 算子工程第 1 篇：深入 NVIDIA 现代 GPU 硬件微架构的硅片底座。从 CPU 与 GPU 晶体管预算分配的第一性原理出发，系统推导 SIMT（单指令多线程）执行模型与 32 线程 Warp 硬件调度器机理；深度剖析 Warp Divergence 分支分歧如何导致算力暴跌 32 倍与 Branchless 汇编指令谓词优化；详析全局显存（HBM/GDDR）128 字节缓存行合并访问（Memory Coalescing）物理总线事务与 float4 向量化访存指令。"
+title: "SIMT 微架构与合并访存 从 32 线程 Warp 到 128 字节事务"
+description: "高性能计算与 GPU 算子工程第 1 篇：从 CPU 与 GPU 的晶体管预算差异出发，拆解 SIMT 执行模型、32 线程 Warp 的单 PC 约束、分支分歧的执行掩码与谓词化消除，以及全局显存按缓存行与扇区结算的合并访问规则。文末用一个可运行的 C++20 仿真器复核分歧效率与事务膨胀。"
 publishedAt: "2026-10-24"
+updatedAt: '2026-12-07'
 tags: ["GPU", "CUDA", "SIMT", "算子工程", "高性能计算", "体系结构"]
 series: "高性能计算与 GPU 算子工程：从 CUDA 核心到 Triton 极速编译"
 category: "AI系统与高性能计算"
@@ -9,44 +10,64 @@ draft: false
 featured: true
 ---
 
-**TL;DR：** 许多工程师初学 CUDA 编程时，常有一种误解——“GPU 拥有数万个独立线程，就像一个放大版的超级多核 CPU”。但在硅片微架构层面，这种心理模型是致命的：CPU 将大部分晶体管预算投向了超大 L3 缓存、乱序执行逻辑（Out-of-Order Engine）与分支预测器，旨在追求**极致的单线程低延迟**；而 GPU 则将 80% 以上的晶体管全部堆叠为纯粹的 ALU 计算单元与海量寄存器堆，追求**极高吞吐的吞吐延迟隐藏（Latency Hiding）**。GPU 的最小硬件调度执行单元并非单个线程，而是由 **32 个物理线程绑定的 Warp（线程束）**。在 **SIMT（Single Instruction, Multiple Threads）** 架构下，一个 Warp 内的 32 个核心在同一时钟周期内**必须执行完全相同的机器指令**。如果在代码中写下朴素的 `if-else` 分支，硬件将触发灾难性的 **Warp Divergence（分支分歧）**：通过掩码（Active Mask）将未命中的线程全部挂起，原本并行的两段分支被迫完全串行化执行，硬件计算效率瞬间暴跌 **50% 甚至 32 倍**；同时，若 32 个线程未能对齐访问全局内存，总线事务将膨胀 32 倍，把高达 3TB/s 的 HBM 高带宽彻底沦为瓶颈。本文系统解构 GPU 底层指令发射流水线、分支谓词化消除与 **128 字节全局内存合并访问（Memory Coalescing）** 的物理法则。
+# SIMT 微架构与合并访存 从 32 线程 Warp 到 128 字节事务
+
+**TL;DR：** GPU 不是放大版多核 CPU。它把晶体管预算押在吞吐上：一个 Warp 固定 32 个线程并共享同一程序计数器；一次访存按缓存行或扇区结算事务。两条物理约束决定了多数 CUDA 算子的优化上限：控制流一分歧，Warp 内两条路径只能串行；地址一跨步，一次访存会膨胀为多次事务。本文沿执行掩码、合并访问与 `float4` 向量化三条线索给出判断边界。
+
+## 前言
+
+把循环下标换成 `threadIdx.x`，CUDA 代码就能铺到成千上万个线程上。真正开始调优时，性能曲线很快会露出两条硬边界：分支与访存。
+
+不少教程把 GPU 描述成「数万个独立线程」。这个心理模型会把优化带偏。硬件真正调度的是 32 线程一组的 Warp；显存真正结算的是按缓存行或扇区计费的事务。先理解这两层，才能解释为什么同样的算法换个下标写法，吞吐会差出一个数量级。
+
+> **核心命题卡**
+> - **核心问题**：SIMT 执行模型与全局显存事务粒度，如何共同决定 Warp 分歧和跨步访存的性能上限？
+> - **核心判断**：Warp 的 32 个 Lane 共享一个 PC，分支分歧只能靠执行掩码分阶段串行；全局访存按缓存行与扇区结算，地址连续且对齐时事务数最少。两条约束都由硬件结构决定，不能靠编译器「猜」过去。
+> - **适用边界**：面向 NVIDIA Volta 及之后仍采用 32 线程 Warp 的 CUDA 架构；AMD wavefront、Intel SIMD 或固定功能单元不适用本文的 32 Lane 数值。
+> - **跳读索引**：晶体管预算 → §1；Warp 与分歧 → §2；合并访问 → §3；向量化 → §4；仿真复核 → §5；判据总表 → §末。
 
 ---
 
-## 一、 晶体管预算的哲学抉择：CPU vs GPU 硬件微架构
+## §1 晶体管预算为何分叉：CPU 买延迟，GPU 买吞吐
 
-计算机硬件设计始终受限于芯片制造工艺的晶体管预算（Transistor Budget）与散热功耗墙（TDP）。CPU 与 GPU 对这笔预算做出了截然相反的分配：
+芯片的晶体管预算与功耗墙是固定的。CPU 与 GPU 对这笔预算的分配方向几乎相反：前者把大部分面积留给缓存、乱序执行和分支预测，后者把大部分面积留给 ALU 与寄存器堆。
 
 ```mermaid
 flowchart LR
-    subgraph CPUArch["CPU 架构: 极致单线程低延迟 (< 10 核)"]
+    subgraph CPUArch["CPU 架构: 极致单线程低延迟 (少量强核)"]
         direction TB
         C_Control["庞大控制逻辑 (乱序执行/强分支预测/推测执行)"]
-        C_Cache["多级巨型缓存 (L1/L2/L3 占比 > 50%)"]
+        C_Cache["多级巨型缓存 (L1/L2/L3 占据大量芯片面积)"]
         C_ALU["少数强力 ALU (支持复杂指令流水线)"]
     end
 
-    subgraph GPUArch["GPU 架构: 极致吞吐与延迟隐藏 (数千核心)"]
+    subgraph GPUArch["GPU 架构: 极致吞吐与延迟隐藏 (大量轻量核心)"]
         direction TB
         G_Control["极简控制逻辑 (Warp Scheduler 仅做轮询调度)"]
         G_ALU["成千上万个轻量 ALU 阵列 (FP32/FP16/INT8 Core)"]
-        G_Reg["超大海量寄存器堆 (Register File 几十 MB 片上存储)"]
+        G_Reg["超大海量寄存器堆 (Register File 超大容量片上存储)"]
     end
 ```
 
-### 1. 延迟隐藏（Latency Hiding）的魔法
+> **图 1**：CPU 与 GPU 的晶体管预算分配差异——前者用控制逻辑和缓存换单线程延迟，后者用海量 ALU 与寄存器换聚合吞吐。
 
-- **CPU 的策略**：当一条访存指令发生 Cache Miss 需要去主存读数据时，CPU 依靠数百项的重排序缓冲区（ROB）尝试乱序执行后续无关指令，或依赖超大分支预测器猜测路径。一旦内存停顿无法化解，整个核心陷入空转；
-- **GPU 的破局之道**：GPU 根本不做复杂的乱序执行与推测！一个流式多处理器（Streaming Multiprocessor, SM）内部同时驻留着数千个活跃线程（In-flight Threads）。
-  - 当当前 Warp 发起一次需要 200~400 个周期的 HBM 显存读取时；
-  - **Warp 调度器（Warp Scheduler）在 1 个时钟周期内以零开销瞬间切换到另一个已经就绪的 Warp 执行计算**；
-  - 通过成百上千个并发 Warp 的交替推进，GPU 将漫长的内存延迟彻底掩盖在并发计算的洪流之中！
+| 设计维度 | CPU | GPU |
+| --- | --- | --- |
+| 优化目标 | 单线程低延迟 | 多线程高吞吐 |
+| 控制逻辑 | 乱序执行、分支预测、推测执行 | Warp 调度、零开销线程切换 |
+| 片上缓存 | 多级大容量缓存 | 小缓存 + 软件管理的共享内存 |
+| 执行单元 | 少量强核，支持复杂指令 | 大量轻量 Lane，强调同构并行 |
+| 延迟策略 | 用缓存与预测掩盖延迟 | 用并发 Warp 隐藏延迟 |
 
----
+> **表 1**：CPU 与 GPU 的微架构取舍。GPU 的「快」来自同时驻留大量线程，而不是单线程执行更快。
 
-## 二、 SIMT 架构与 Warp Divergence 的物理惩罚
+CPU 遇到 Cache Miss 时，会尝试从重排序缓冲区里找无关指令继续执行；一旦找不到，核心只能停顿。GPU 不靠乱序执行解决这个问题。一个 SM 同时驻留大量线程，当前 Warp 发起需要数百个时钟周期的显存读取时，调度器可以在下一个周期切换到另一个就绪 Warp。
 
-在 NVIDIA GPU 中，网格（Grid）与线程块（Block）是逻辑组织，而真正驻留在硬件 SM 上的最小物理调度单元是 **Warp（固定包含 32 个线程）**。
+这就是延迟隐藏（Latency Hiding）的物理含义：不是把单次访问变快，而是让足够多的 Warp 在等待期间继续占用执行单元。它要求 occupancy 足够高，也要求每个线程消耗的寄存器与共享内存不能把并发度压垮。
+
+## §2 SIMT 为何共享一个 PC：Warp 分歧的串行化代价
+
+在 NVIDIA GPU 中，Grid 与 Block 是软件层的逻辑组织；真正驻留在 SM 上的最小调度单元是 Warp，固定 32 个线程。一个 Warp 的 32 个 Lane 共用同一个程序计数器，也共用同一套指令发射逻辑。
 
 ```mermaid
 flowchart LR
@@ -64,30 +85,28 @@ flowchart LR
     end
 ```
 
-### 1. 为什么 SIMT 无法自由分支？
+> **图 2**：SIMT 的 32 Lane 单 PC 分发与分支分歧的执行掩码——两条路径不能同时发射，只能按 Active Mask 分阶段串行。
 
-许多初学者疑惑：“既然有 32 个核心，为什么它们不能各自执行不同的代码？”
-- 硬件层面上，**一个 Warp 内的 32 个 Lane 共用同一个程序计数器（Program Counter, PC）**！
-- 芯片并没有为每一个线程配备独立的指令译码器与控制流逻辑；
-- 当发生条件分支（如 `if (threadIdx.x < 16)`）时，硬件无法同时执行两段路径。
+这解释了为什么 32 个 Lane 不能各跑各的代码：芯片没有为每个线程配备独立的指令译码器。遇到条件分支时，硬件只能把未命中的 Lane 屏蔽掉，先执行一条路径，再翻转掩码执行另一条。
 
-### 2. 执行屏蔽（Execution Masking）与性能骤降
+### 执行掩码如何把两条路径排成两段
 
-面对条件分歧，GPU 硬件只能采用**分步串行化执行**：
-1. **阶段一（执行 True 分支）**：硬件将 `Active Mask` 寄存器置为 `0x0000FFFF`（低 16 位为 1，高 16 位为 0）。高 16 个线程的核心时钟被物理屏蔽（NOP 门控），低 16 个线程执行 True 块指令；
-2. **阶段二（执行 False 分支）**：硬件翻转 `Active Mask` 为 `0xFFFF0000`。低 16 个线程被冻结，高 16 个线程执行 False 块指令。
+1. **阶段一（True 分支）**：`Active Mask` 置为 `0x0000FFFF`，低 16 个 Lane 执行 True 块，高 16 个 Lane 被门控为空操作。
+2. **阶段二（False 分支）**：掩码翻转为 `0xFFFF0000`，高 16 个 Lane 执行 False 块，低 16 个 Lane 被冻结。
+3. **合流**：两段都结束后，Warp 重新回到统一 PC。
 
-**惩罚结论**：原本只需要 1 个周期的计算，被硬生生拉长为 2 个周期，**算力直接折半**！在最极端的恶劣情况下（如 32 个线程各自命中了不同的分支），执行时间将被拉长 **32 倍**。
+如果分支在 Warp 内均分成两半，执行时间约等于两段之和，理论上限是原来的 2 倍。最坏情况下 32 个 Lane 各走一条不同路径，串行化上界是 32 倍。这个 32 倍是结构上界，不等于任何具体算子的实测端到端 slowdown。
 
-### 3. Branchless 汇编谓词消除（Predicated Instructions）
+### 谓词化把控制流改成数据流
 
-现代高性能算子通过**无分支计算**规避 Warp Divergence：
+只要分支体足够短，编译器可以把控制依赖改写成谓词执行：每条指令都发射，但用 Lane 级谓词决定是否写回。这样没有跳转，也就没有掩码翻转。
 
 ```cpp
-// 产生严重 Warp Divergence 的反模式
+// 不变量：分支条件决定每个 Lane 是否写回，但 Warp 仍共享同一 PC
 __global__ void naive_relu(float* out, const float* in, int n) {
     int idx = blockDim.x * blockIdx.x + threadIdx.x;
     if (idx < n) {
+        // 不变量：if/else 在 Warp 内分裂时，两条路径按掩码串行执行
         if (in[idx] > 0.0f) {
             out[idx] = in[idx];
         } else {
@@ -96,22 +115,23 @@ __global__ void naive_relu(float* out, const float* in, int n) {
     }
 }
 
-// 经过编译优化的无分支实现 (利用 PTX 指令 fmaxf 直接单周期下发)
+// 不变量：fmaxf 对每个 Lane 独立求值，不产生控制流分歧
 __global__ void optimized_relu(float* out, const float* in, int n) {
     int idx = blockDim.x * blockIdx.x + threadIdx.x;
     if (idx < n) {
-        out[idx] = fmaxf(in[idx], 0.0f); // 单条无分支硬件汇编指令!
+        // 不变量：单条 fmaxf 完成 ReLU，无跳转、无掩码翻转
+        out[idx] = fmaxf(in[idx], 0.0f);
     }
 }
 ```
 
-在底层 PTX 汇编中，`fmaxf` 直接被编译为单条硬件机器指令，无需跳转指令与掩码翻转，32 个 Lane 保持 100% 满负荷同步狂奔。
+在 PTX/SASS 层，`fmaxf` 通常落到一条 `max` 类指令，不需要跳转与掩码翻转。代价是两条路径都要发射，所以只适合分支体很短、且两边工作量接近的场景。
 
----
+注意 `if (idx < n)` 仍是分支：当 `n` 不是 32 的倍数时，最后一个 Warp 的尾部 Lane 会被屏蔽。它通常不可避免，但代价被限制在一个 Warp 内。
 
-## 三、 全局内存合并访问（Memory Coalescing）物理定律
+## §3 合并访存为何按事务结算：128 字节行与 32 字节扇区
 
-即便算力没有分歧，如果访存无法高效喂饱计算单元，算子依然会深陷“内存墙（Memory Bound）”泥潭。
+算力没有分歧，也不代表算子一定快。如果访存喂不饱计算单元，性能会掉进 Memory Bound。GPU 的全局显存通过 L2 与 SM 互联，L2 的访问粒度不是单个 `float`，而是缓存行与扇区。
 
 ```mermaid
 flowchart LR
@@ -126,29 +146,31 @@ flowchart LR
         U0["Thread 0: 读 addr+0"]
         U1["Thread 1: 读 addr+128"]
         U31["Thread 31: 读 addr+3968"]
-        U0 & U1 & U31 ==> Bus32["被迫拆分为 32 次独立的总线事务! (带宽利用率 3.125% 暴跌!)"]
+        U0 & U1 & U31 ==> Bus32["被迫拆分为 32 次独立的总线事务! (大量扇区被浪费!)"]
     end
 ```
 
-### 1. 128 字节缓存行与总线事务机制
+> **图 3**：连续对齐访存与跨步访存的差异——前者把 32 个 Lane 的请求合并进少量事务，后者把一次请求拆成大量扇区事务。
 
-在现代 NVIDIA Ampere/Hopper 架构中：
-- 全局显存（HBM3 / GDDR6X）通过统一的 L2 缓存与 SM 互联；
-- L2 缓存行的最小硬件访问事务粒度为 **128 字节（或 32 字节扇区）**；
-- **合并访问黄金定律**：如果一个 Warp 的 32 个线程在同一条访存指令中，请求的地址全部落在同一个**对齐的 128 字节物理内存段内**（例如 32 个 `float` 连续排布：$32 \times 4\text{B} = 128\text{B}$），内存控制器只需发射 **1 次物理总线事务** 就能同时喂饱全部 32 个线程！
+在现代 NVIDIA 架构中，L2 缓存行通常按 128 字节组织，更细的传输粒度是 32 字节扇区。具体粒度随架构变化，但合并访问的判断方法不变：看一个 Warp 的 32 个地址覆盖了多少个行或扇区。
 
-### 2. 跨步访存（Strided Access）的带宽崩塌
+| 访问模式 | 32 个 Lane 的地址跨度 | 事务粒度下的覆盖 | 有效字节占比 |
+| --- | --- | --- | --- |
+| 连续 `float`（`addr + 4*i`） | 128 B | 1 个 128B 行（4 个 32B 扇区） | 100% |
+| 连续 `float4`（`addr + 16*i`） | 512 B | 4 个 128B 行（16 个 32B 扇区） | 100% |
+| 跨步 32 个 `float` | 4096 B | 32 个 32B 扇区 | 每扇区仅 4/32，约 12.5% |
 
-如果在矩阵乘法或转置中，写出了跨列读取的代码：`data[threadIdx.x * stride]`：
-- 当 `stride = 32` 时，每个线程请求的地址跨越了 128 字节；
-- 内存控制器不得不将这单次访存指令拆分为 **32 次独立的 32 字节总线传输**；
-- 每次传输 32 字节却只使用了其中的 4 字节有效数据，**总线有效利用率暴跌至 $\frac{4}{32} \times \frac{1}{32} \approx 3.125\%$**！高达数 TB/s 的物理显存带宽被无谓的空洞数据彻底吞噬。
+> **表 2**：合并访问的结算方式。跨步访存的浪费来自扇区粒度：每个 32 字节扇区只承载 4 字节有效数据。具体事务数随架构的扇区大小与合并规则变化。
 
----
+如果线程访问 `data[threadIdx.x * stride]`，当 `stride = 32` 个 `float` 时，相邻 Lane 的地址相差 128 字节。每个 Lane 落在不同的扇区，硬件无法把它们合并成少量事务。有效数据只占每个扇区的 4/32，带宽被空洞数据吃掉。
 
-## 四、 向量化加载（Vectorized Memory Access）：`float4` 神技
+按 128 字节事务计，跨步访存的有效占比只有 3.125%；若按 32 字节扇区计，则为 12.5%。两个数字都是地址布局的理论推导，不是实测吞吐。它们说明同一件事：浪费来自事务粒度，而不是「每个线程一次事务」的字面理解。
 
-为了进一步榨干内存流水线，现代 CUDA 算子广泛采用 **128 位向量化访存指令**。
+这也解释了矩阵转置为什么容易变慢：按列读取时，相邻线程的地址跨过整行，合并度迅速下降。解决办法不是换更快的显存，而是改变数据布局，或先在共享内存里转置。
+
+## §4 向量化加载为何有效：一条 LDG.E.128 摊薄四次发射
+
+除了地址布局，指令条数也会限制访存吞吐。标量 `float` 加载编译为 `LDG.E.32`；`float4` 加载编译为 `LDG.E.128`，一条指令搬运 16 字节。
 
 ```mermaid
 flowchart LR
@@ -157,21 +179,37 @@ flowchart LR
     end
 
     subgraph VectorLoad["向量化 128 位加载 (LDG.E.128)"]
-        V1["执行单次 reinterpret_cast<float4*> 加载"] --> V2["单条指令同时拉取 x, y, z, w 四个 float (指令吞吐翻倍!)"]
+        V1["执行单次 reinterpret_cast<float4*> 加载"] --> V2["单条指令同时拉取 x, y, z, w 四个 float (指令发射摊薄!)"]
     end
 ```
 
-### 1. 128 位指令的硬件优势
+> **图 4**：标量加载与 128 位向量加载的指令发射差异——同样搬 16 字节，前者需要 4 条指令，后者只需 1 条。
 
-- 标准 `float` 加载编译为 `LDG.E.32`；
-- 使用 `float4` 类型，编译器会将其发射为底层硬件指令 **`LDG.E.128`**；
-- 单条指令直接搬运 16 个字节，**指令发射开销减少了 75%**，大幅减轻了 Warp 调度器的指令分派压力，显著拉高内存吞吐上限。
+向量化的收益主要来自指令发射与地址计算的摊薄，而不是总字节数变少。对带宽已经打满的算子，`float4` 不会凭空增加 HBM 带宽；它减少的是 Warp 调度器与 LSU 的指令压力。
 
----
+```cpp
+// 不变量：float4 要求 16 字节对齐；idx 是向量下标，不是标量下标
+float4 v = *reinterpret_cast<const float4*>(&in[idx * 4]);
+// 不变量：四个分量在同一线程内独立运算，逐元素语义不变
+v.x = fmaxf(v.x, 0.0f);
+v.y = fmaxf(v.y, 0.0f);
+v.z = fmaxf(v.z, 0.0f);
+v.w = fmaxf(v.w, 0.0f);
+// 不变量：一次 128 位存储写回 4 个连续 float
+*reinterpret_cast<float4*>(&out[idx * 4]) = v;
+```
 
-## 五、 生产级 CUDA 与 C++20 访存合并度与分歧量化评估引擎
+使用 `float4` 的前提是地址 16 字节对齐。如果输入指针只保证 4 字节对齐，强制转换在部分架构上会触发未定义行为或性能回退；上线前要用分配器或 `alignof` 保证对齐。
 
-以下代码完整实现了基于现代体系结构的 GPU 访存合并度计算器、Warp 分支分歧惩罚评估与向量化流水线收益仿真：
+还要注意寄存器压力：每个 `float4` 占 4 个 32 位寄存器。向量化会提高单线程的寄存器占用，可能降低 occupancy。它适合访存密集且寄存器预算充足的 kernel，不是无条件更快的写法。
+
+## §5 如何用确定性仿真复核分歧与合并度
+
+下面的 C++20 程序不依赖 GPU，只在主机侧模拟两条规则：Warp 内 True/False 的 Lane 计数，以及 32 个地址落到多少个 128 字节行。它适合在写 kernel 前快速检查下标布局，不替代 `ncu` 等硬件计数器。
+
+- **分歧场景**：`lane % 2 == 0`，预期 True/False 各 16 个 Lane。
+- **连续访存**：`lane * sizeof(float)`，32 个地址落在 1 个 128B 行。
+- **跨步访存**：`lane * 32 * sizeof(float)`，32 个地址各占一行。
 
 ```cpp
 #include <iostream>
@@ -184,6 +222,7 @@ flowchart LR
 // 模拟 GPU Warp 硬件执行环境
 class GpuWarpSimulator {
 public:
+    // 不变量：Warp 固定 32 个 Lane，缓存行按 128 字节对齐结算
     static constexpr uint32_t kWarpSize = 32;
     static constexpr uint32_t kCacheLineBytes = 128; // L2 缓存行事务对齐大小
 
@@ -208,6 +247,7 @@ public:
         if (active_lanes_true == 32 || active_lanes_false == 32) {
             std::cout << "状态: 100% 完美无分歧 (Zero Divergence, 效率 100%)" << std::endl;
         } else {
+            // 不变量：分歧效率 = 有效 Lane 工作量 / 两阶段总槽位
             double efficiency = (32.0 / (active_lanes_true > 0 && active_lanes_false > 0 ? 64.0 : 32.0)) * 100.0;
             std::cout << "状态: ⚠️ 触发严重硬件分支分歧！执行被迫拆为 2 阶段串行化" << std::endl;
             std::cout << "硬件计算槽位综合效率: " << efficiency << " %" << std::endl;
@@ -232,6 +272,7 @@ public:
                     break;
                 }
             }
+            // 不变量：同一 128B 行只计一次总线事务
             if (!already_hit) {
                 hit_cache_lines.push_back(line_id);
             }
@@ -267,12 +308,14 @@ int main() {
     // 2. 模拟完美连续连续访存: float A[threadIdx.x] (基地址 0)
     std::cout << "\n---------------- [场景 A: 连续对齐访问] ----------------" << std::endl;
     GpuWarpSimulator::evaluate_memory_coalescing([](uint32_t lane) {
+        // 不变量：连续 float 地址步长为 4 字节，32 个 Lane 落在同一 128B 行
         return static_cast<uint64_t>(lane * sizeof(float)); // 0, 4, 8, ..., 124
     }, sizeof(float));
 
     // 3. 模拟跨步访存: float A[threadIdx.x * 32] (行优先读取列)
     std::cout << "\n---------------- [场景 B: 跨步访存 (Stride=32)] ----------------" << std::endl;
     GpuWarpSimulator::evaluate_memory_coalescing([](uint32_t lane) {
+        // 不变量：步长 32 个 float 即 128 字节，每个 Lane 各占一个 128B 行
         return static_cast<uint64_t>(lane * 32 * sizeof(float)); // 0, 128, 256, ...
     }, sizeof(float));
 
@@ -280,22 +323,28 @@ int main() {
 }
 ```
 
+仿真器只做地址到行号的映射，不建模 L2 命中、扇区合并、Warp 调度与 DRAM 行缓冲。它能把「下标写错」这类结构性问题提前暴露，但不能给出真实吞吐数字。真实性能仍要回到目标 GPU 上用 profiler 验证。
+
+## 总结与重点回溯
+
+SIMT 的性能约束可以压缩成两条：控制流按 Warp 结算，访存按事务结算。前者决定分支的代价，后者决定地址布局的代价。两条都不是编译器能完全替你消除的。
+
+把这两个模型带进算子设计，很多「玄学」优化就有了因果解释：为什么 `fmaxf` 比 `if/else` 稳，为什么转置要先过共享内存，为什么 `float4` 要求对齐。先算 Warp 内有多少条路径，再算 32 个地址覆盖多少事务，优化顺序就不会反。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据编号 |
+| --- | --- | --- | --- |
+| Warp 是 32 线程共享 PC 的调度单元，分歧按路径数串行 | 仅当分支在 Warp 内分裂；Warp 外无分歧 | §2 | 图 2 |
+| 2-way 分歧的理论上限是 2 倍时间，最坏 32 倍 | 「32 倍」是串行化上界，不等同于实测端到端 slowdown | §2 | 图 2 |
+| 合并访问按 128B 行 / 32B 扇区结算，连续对齐最优 | 地址需对齐；跨行或跨扇区会增事务，具体粒度随架构变化 | §3 | 图 3、表 2 |
+| 跨步访存的浪费来自扇区粒度，不是线程数本身 | 每扇区只承载 4 字节有效数据；事务数随架构与合并规则变化 | §3 | 表 2 |
+| `float4` 减少指令发射，不改变总字节数 | 需 16 字节对齐；寄存器压力上升可能降低 occupancy | §4 | 图 4、向量化代码 |
+| 仿真只验证地址映射与分歧计数，不代表真实吞吐 | 未建模 L2 命中、扇区合并、调度抖动与 DRAM 行缓冲 | §5 | C++ 仿真 |
+
 ---
-
-## 六、 总结与下篇预告
-
-编写高性能 GPU 算子，绝不是把循环映射为 `threadIdx` 的语法练习，而是对底层执行流水线的精确驾驭：
-- 理解 **SIMT 32 线程单 PC 架构**，时刻警惕 Warp Divergence，用汇编级无分支操作消除执行屏蔽；
-- 遵循 **128 字节缓存行对齐**，确保全局内存请求以单一总线事务完成合并；
-- 利用 **`float4` 向量化加载**，削减 75% 的指令发射开销。
-
-然而，全局显存（HBM）的物理延迟终究在数百个周期。当需要跨线程复用数据、打碎频繁的显存回写时，我们必须依靠位于 SM 片上的真正极速内存——**共享内存（Shared Memory, 19TB/s 超大带宽）**。
-
-下一篇，我们将深入解构 **《共享内存与 Bank Conflict 破局：32 Banks 交叉寻址、Padding 填充技巧与跨线程数据洗牌 Shuffle》**，揭秘如何规避硬件冲突、榨干片上 SRAM 的每一滴吞吐！
 
 ## 参考资料
 
-- NVIDIA Corporation: CUDA C++ Programming Guide: <https://docs.nvidia.com/cuda/cuda-c-programming-guide/>
-- Kirk, D. B., & Hwu, W. M. (2016). Programming Massively Parallel Processors: A Hands-on Approach. Morgan Kaufmann.
-- NVIDIA Corporation: CUDA Best Practices Guide: Memory Coalescing & SIMT Execution.
-- 站内关联：[共享内存与 Atomics：Node.js 多线程无锁编程真相](/writing/node-shared-memory-atomics)
+- NVIDIA Corporation: CUDA C++ Programming Guide — SIMT 执行模型、Warp 调度与 Memory Coalescing 规则：<https://docs.nvidia.com/cuda/cuda-c-programming-guide/>
+- NVIDIA Corporation: CUDA C Best Practices Guide — 合并访问、向量化加载与对齐要求：<https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/>
+- Kirk, D. B., & Hwu, W. M. (2016). *Programming Massively Parallel Processors: A Hands-on Approach*. Morgan Kaufmann.
+- 站内关联：[共享内存 Bank Conflict 破局：32 Banks 交叉寻址与 Padding 填充](/writing/gpu-02-shared-memory-bank-conflict-padding)

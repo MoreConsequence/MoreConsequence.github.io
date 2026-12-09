@@ -1,5 +1,5 @@
 ---
-title: "一个 Markdown 博客的完整生命周期：从文本到线上的全链路架构"
+title: "从 Markdown 源文件到 GitHub Pages 全自动上线的静态博客架构"
 description: "从 npm run new 到 GitHub Pages 上线，完整拆解 Next.js 16 + remark/rehype + Shiki + GitHub Actions 的静态博客系统是怎样工作的。"
 publishedAt: "2026-07-26"
 updatedAt: "2026-08-17"
@@ -9,6 +9,17 @@ featured: true
 series: "架构原则"
 ---
 
+## 前言
+
+这套博客没有数据库、没有 CMS、也没有运行时服务端：文章是仓库里的 Markdown，页面在构建时生成，线上只有 CDN 上的静态文件。听起来简单，但“简单”是靠一串明确的合同换来的——frontmatter schema、编译管线顺序、静态导出与 CI 门禁。
+本文按一次发布的链路拆解这套架构：触发、编译、静态生成、客户端增强、构建部署，最后说明每个关键决策换掉了什么、又放弃了什么。
+
+> **核心命题卡**
+> - **核心问题**：一篇 Markdown 从本地文件到读者浏览器，中间要经过哪些校验、编译与分发环节，才能做到无数据库、无 CMS、无运行时服务端的静态发布。
+> - **核心机制**：`content/posts/` 的纯文本先过 Zod frontmatter 合约，再由 unified（remark → rehype）编译为 HTML 与目录，交给 Next.js `output: "export"` 静态生成，最后经 GitHub Actions 的 test / lint / build 门禁部署到 GitHub Pages CDN。
+> - **适用边界**：适合个人或小团队的低频更新技术博客，页面全静态、交互由客户端组件增强；需要按请求动态渲染、在线编辑或服务端搜索的场景不适用。
+> - **关键证据**：`lib/content/schema.ts` 的 Zod 合约与日历日期校验、`lib/content/markdown.ts` 的九步 unified 管线、`next.config.ts` 的 `output: "export"`，以及 `.github/workflows/deploy-pages.yml` 的两阶段发布。
+
 **TL;DR：** 这套博客系统由 `content/posts/` 目录下的 Markdown 文件驱动，经过 unified 编译管线转化为 HTML，由 Next.js 静态生成页面，最终通过 GitHub Actions 自动构建并部署到 GitHub Pages。全程无数据库、无 CMS、无运行时服务端。
 
 
@@ -16,11 +27,14 @@ series: "架构原则"
 
 ![Markdown 博客架构全景：AST 语法树编译、元数据校验与 Next.js 静态站点生成 (SSG) 管线](../../../public/images/markdown-blog-static-export-nextjs-pipeline.svg)
 
-## 一、 全链路总览
+> **图 1**：全景图把 Markdown、编译、静态生成与 CDN 串成一条构建时链路。
+
+## §1 全链路只有构建时动作，线上没有运行时服务端
 
 从敲下键盘到读者在浏览器中看到页面，一篇博客经历以下阶段：
 
 ```mermaid
+    %% 不变量：从 Markdown 到 CDN 全部发生在构建时，线上不执行应用代码
 flowchart LR
     A["本地 Markdown 编写<br/>content/posts/*.md"] --> B["git push origin main"]
     B --> C["触发 GitHub Actions<br/>deploy-pages.yml"]
@@ -31,19 +45,24 @@ flowchart LR
     G --> H["用户浏览器请求 →<br/>CDN 边缘节点响应"]
 ```
 
+> **图 2**：从 push 到 CDN 响应，所有步骤都发生在 CI，线上没有应用进程。
+
 整个过程没有运行时服务器。`next build` 在 CI 环境生成纯静态的 HTML/CSS/JS，上传到 GitHub Pages 后，通过它的全球 CDN 分发。
 
 
 
 ![博客内容工程管线：Zod 强类型 Frontmatter 校验与 Draft 生产隔离](../../../public/images/blog-content-pipeline-markdown-schema-validation.svg)
 
-## 二、 触发：如何开始一篇新文章
+> **图 3**：frontmatter 先过 Zod 合约，draft 在生产构建中被隔离。
+
+## §2 新文章由脚本落盘，标题只决定 slug
 
 ### 2.1 脚手架：`npm run new`
 
 运行 `npm run new "文章标题"`，调用 `scripts/new-post.mjs`：
 
 ```mermaid
+    %% 不变量：新文章由脚本创建并写盘，标题只影响 slug，不改变 frontmatter 合约
 sequenceDiagram
     participant T as 终端
     participant S as scripts/new-post.mjs
@@ -56,9 +75,12 @@ sequenceDiagram
     FS-->>T: 已创建：content/posts/{slug}.md
 ```
 
+> **图 4**：脚本只负责创建文件与 slug，frontmatter 结构由同一套生成函数保证。
+
 生成的 Markdown 包含 YAML frontmatter 骨架：
 
 ```yaml
+# 不变量：生成的 frontmatter 字段集合固定，缺字段或非法日期会在构建时被 Zod 拒绝
 ---
 title: "文章标题"
 description: "请在这里填写一句话摘要"
@@ -76,6 +98,7 @@ featured: false
 在编译管线的起点，`lib/content/schema.ts` 用 Zod 定义了严格的 frontmatter 合约：
 
 ```typescript
+// 不变量：frontmatter 必须在进入编译管线前通过本 schema，非法元数据直接抛错
 const calendarDate = z.string().refine(isCalendarDate, "必须使用真实的 YYYY-MM-DD 日历日期");
 
 export const postMetaSchema = z.object({
@@ -83,20 +106,21 @@ export const postMetaSchema = z.object({
   description: z.string().trim().min(1),
   publishedAt: calendarDate,
   updatedAt: calendarDate.optional(),
-  tags: z.array(z.string().trim().min(1)).min(1),
+  tags: z.array(z.string().trim().min(1)).min(1), // 不变量：至少一个非空标签
   draft: z.boolean().default(false),
-  featured: z.boolean().default(false),
+  featured: z.boolean().default(false), // 不变量：仅影响首页精选，不参与发布过滤
   series: z.string().trim().min(1).optional(),
 });
 ```
 
 注意 `isCalendarDate` 不只是校验格式——它会用 `Date.UTC` 构造日期并逐字段比对，拒绝 2 月 30 日这类不存在日期。
 
-## 三、 编译管线：从 Markdown 到 HTML
+## §3 unified 管线把 Markdown 编译成 HTML 与目录
 
 这是整个系统最核心的部分。位于 `lib/content/markdown.ts`，使用 unified 的 remark → rehype 管线：
 
 ```mermaid
+    %% 不变量：管线顺序固定：mermaid 预处理与 slug 提取先于 Shiki 高亮
 flowchart LR
     MD["Raw Markdown<br/>字符串输入"] --> R1["remarkParse<br/>mdast 解析"]
     R1 --> R2["remarkGfm<br/>GFM 扩展"]
@@ -108,11 +132,14 @@ flowchart LR
     R9 --> OUT["输出结构体<br/>{html, toc, time, text}"]
 ```
 
+> **图 5**：管线顺序固定：解析、GFM、转 hast、mermaid 预处理、slug/TOC、高亮、序列化。
+
 ### 3.1 代码高亮：Shiki 双主题方案
 
 用 Shiki 4 配合 JavaScript 正则引擎（无 WASM 依赖），一次编译产出两个主题的 CSS 类名：
 
 ```typescript
+// 不变量：一次编译同时产出 light/dark 两套 token，渲染期只切换 CSS 变量
 .use(rehypeShikiFromHighlighter, highlighter, {
   themes: { light: "github-light", dark: "github-dark" },
   defaultColor: false,  // 关键：不内联颜色，交给 CSS 变量
@@ -122,6 +149,7 @@ flowchart LR
 `defaultColor: false` 意味着 Shiki 不在 `<span>` 上写死颜色值，而是生成 `style="--shiki-light: #..."` 这样的 CSS 变量。页面通过 `[data-theme]` 属性切换哪组变量生效：
 
 ```css
+/* 不变量：data-theme 是唯一主题开关，两组变量互斥生效 */
 [data-theme="paper"] .article-prose pre code span {
   color: var(--shiki-light);
 }
@@ -133,6 +161,7 @@ flowchart LR
 Highlighter 实例是单例模式，只初始化一次：
 
 ```typescript
+// 不变量：构建进程内 highlighter 只初始化一次，所有文章复用同一实例
 let highlighter: ReturnType<typeof createHighlighter> | undefined;
 
 export function createBlogHighlighter() {
@@ -155,10 +184,11 @@ export function createBlogHighlighter() {
 
 ```typescript
 // lib/content/markdown.ts L96-123（节选，autolink 与高亮选项已省略）
+// 不变量：插件顺序固定——先解析与 AST 转换，再做结构替换、锚点、目录与高亮
 const file = await unified()
   .use(remarkParse)                                 // ① 字符串 → mdast
   .use(remarkGfm)                                   // ② 表格 / 任务列表 / 删除线
-  .use(remarkRehype, { allowDangerousHtml: false }) // ③ mdast → hast
+  .use(remarkRehype, { allowDangerousHtml: false }) // ③ mdast → hast，raw HTML 不透传
   .use(rehypeMermaid)                               // ④ mermaid 代码块 → data-src div
   .use(rehypeSlug)                                  // ⑤ 标题注入 id
   .use(collectHtmlHeadings(toc))                    // ⑥ 提取目录（只读）
@@ -175,6 +205,7 @@ const file = await unified()
 
 ```typescript
 // lib/content/markdown.ts L76-84（节选）
+// 不变量：mermaid 源码同时写入 data-src 与文本子节点，运行时据此还原后重渲染
 if (codeEl?.type === "element" && codeEl.tagName === "code" && classes.includes("language-mermaid")) {
   const text = (codeEl.children ?? []).map((c: MarkdownNode) => (c.value ?? "")).join("");
   parent.children![index] = {
@@ -201,6 +232,7 @@ if (codeEl?.type === "element" && codeEl.tagName === "code" && classes.includes(
 
 ```typescript
 // lib/content/schema.ts L20-24（节选）
+// 不变量：title/description 拒绝空白串，publishedAt 必须是真实存在的日历日
 export const postMetaSchema = z.object({
   title: z.string().trim().min(1),
   description: z.string().trim().min(1),
@@ -214,12 +246,14 @@ export const postMetaSchema = z.object({
 
 ```typescript
 // lib/content/posts.ts L47-60（节选）
+// 不变量：排序不修改入参，ISO 日期字符串的字典序即时间序
 export function sortPosts(posts: PostSource[]) {
   return [...posts].sort((a, b) =>
     b.meta.publishedAt.localeCompare(a.meta.publishedAt),
   );
 }
 
+// 不变量：只有 production 过滤 draft，开发环境保留草稿供本地预览
 export function filterPublished(
   posts: PostSource[],
   environment = process.env.NODE_ENV,
@@ -236,13 +270,16 @@ export function filterPublished(
 
 ![博客主题设计系统：CSS 自定义属性 (Design Tokens) 与 0 运行时极速渲染](../../../public/images/blog-theme-css-tokens-zero-runtime.svg)
 
-## 四、 静态生成：Next.js App Router 如何产出页面
+> **图 6**：主题由 CSS 自定义属性驱动，没有运行时主题服务。
+
+## §4 静态生成在构建时定型，路由由文件系统决定
 
 ### 4.1 文章页 `writing/[slug]/page.tsx`
 
 这是一个全静态页面。`generateStaticParams` 在构建时遍历所有 Markdown 文件，生成静态路径：
 
 ```typescript
+// 不变量：路由集合完全由构建期文章列表决定，不读取请求参数
 export async function generateStaticParams() {
   return getPostSources("production").map((post) => ({ slug: post.slug }));
 }
@@ -251,6 +288,7 @@ export async function generateStaticParams() {
 页面渲染时，`ArticleBody` 接收预编译的 HTML，通过 `dangerouslySetInnerHTML` 注入。客户端组件 `CodeCopy` 和 `MermaidRenderer` 作为 side-effect 组件，增强已渲染的静态 HTML。
 
 ```mermaid
+    %% 不变量：同一份编译产物同时供路由参数与元数据生成，页面在构建时定型
 flowchart LR
     subgraph Compile["构建时编译"]
         direction TB
@@ -269,6 +307,8 @@ flowchart LR
     end
 ```
 
+> **图 7**：同一份编译产物同时供路由参数与元数据生成。
+
 ### 4.2 首页、归档页、标签页
 
 | 路由 | 文件 | 功能 |
@@ -277,6 +317,8 @@ flowchart LR
 | `/writing` | `app/writing/page.tsx` | 按年份归档 |
 | `/tags` | `app/tags/page.tsx` | 所有标签索引 |
 | `/tags/[tag]` | `app/tags/[tag]/page.tsx` | 某标签下的文章列表 |
+
+> **表 1**：路由表说明页面全部由文件系统映射，新增页面不需要注册中心。
 
 首页通过 `featured` 标记筛选精选文章，取前 2 篇展示，最新 3 篇在下方列表，去重后取前 8 个标签做主题导航。
 
@@ -291,9 +333,12 @@ flowchart LR
 | `/search-index.json` | Fuse.js 搜索索引 | `lib/search.ts:buildSearchIndex` |
 | `/robots.txt` | 搜索引擎指引 | `lib/feeds.ts:createRobotsTxt` |
 
+> **表 2**：Route Handlers 在构建时产出 RSS、Sitemap 与搜索索引，仍然是静态文件。
+
 搜索运行时在客户端进行。`SearchDialog` 组件挂载后异步 fetch `search-index.json`，用 Fuse.js 在浏览器端做模糊匹配，支持键盘导航：
 
 ```typescript
+// 不变量：检索完全在浏览器端基于预构建索引完成，不发起服务端查询
 new Fuse(documents, {
   threshold: 0.36,
   ignoreLocation: true,
@@ -306,7 +351,7 @@ new Fuse(documents, {
 })
 ```
 
-## 五、 客户端运行时：增强静态页面
+## §5 客户端运行时只做增强，不承担首屏内容
 
 由于是纯静态站点，所有动态行为都发生在客户端。关键组件：
 
@@ -318,6 +363,7 @@ Mermaid 采用两段式架构：**构建期识别包裹，运行时渲染增强*
 
 ```typescript
 // lib/content/markdown.ts:rehypeMermaid（节选）
+// 不变量：构建期只做结构替换，不解析任何 mermaid 语法
 if (codeEl?.type === "element" && codeEl.tagName === "code" &&
     classes.includes("language-mermaid")) {
   const text = /* 拼接 code 子节点的源码文本 */;
@@ -341,6 +387,7 @@ if (codeEl?.type === "element" && codeEl.tagName === "code" &&
 3. **CSS 变量**：两个主题 `paper` 和 `midnight` 定义在 `:root` 和 `[data-theme="midnight"]` 下，所有组件引用 `var(--accent)` 等变量。
 
 ```mermaid
+    %% 不变量：主题在 HTML 解析阶段由内联脚本写入，React 水合只接管后续变更
 sequenceDiagram
     participant HTML as HTML 文档
     participant Script as ThemeScript (内联)
@@ -358,6 +405,8 @@ sequenceDiagram
     Provider->>Script: 主题变化时更新 data-theme
 ```
 
+> **图 8**：内联脚本在水合前写入主题，React 只接管后续变更。
+
 ### 5.3 阅读辅助
 
 文章排版为固定最优值（正文 1rem、行距 1.85、内容宽 960px），不做用户可调项——博客读者就是作者本人，调节功能是伪需求。
@@ -368,15 +417,15 @@ sequenceDiagram
 
 **变体一："rehype 插件在运行时执行 mermaid 渲染"。** 不——`rehypeMermaid`（lib/content/markdown.ts L68-91）是构建期插件，只做结构识别：把 mermaid 代码块替换成带 data-src 的 div（L78-83），一个语法字符都不解析；真正的渲染在客户端，由 `MermaidRenderer` 挂载后调用 `mermaid.run({ querySelector: ".mermaid" })` 完成（mermaid-renderer.tsx L96）。**变体二："前端组件在浏览器里解析 Markdown"。** 也不对——构建期管线已把整篇正文转成 HTML 字符串，浏览器收到的页面里没有任何 Markdown 源文本，`ArticleBody` 注入的是编译产物（app/writing/[slug]/page.tsx L85），客户端只做增强（复制按钮、图表、主题切换、阅读控制），不做解析。解析留在构建期，换来的是零运行时解析开销，以及一份搜索引擎可以直接抓取的静态 HTML。
 
-## 六、 构建与部署：GitHub Actions 全自动
+## §6 构建与部署分成两个 Job，产物经 artifact 传递
 
 ### 6.1 next.config.ts
 
 ```typescript
 const nextConfig: NextConfig = {
-  output: "export",
+  output: "export",              // 不变量：只产出 ./out 静态文件，无 Node 服务端代码
   trailingSlash: true,
-  images: { unoptimized: true },
+  images: { unoptimized: true }, // 不变量：无图片优化服务，位图必须构建期就绪
 };
 ```
 
@@ -387,6 +436,7 @@ const nextConfig: NextConfig = {
 `.github/workflows/deploy-pages.yml` 定义了两阶段任务：
 
 ```mermaid
+    %% 不变量：build 与 deploy 是两个 Job，产物经 artifact 传递，deploy 不重新构建
 flowchart LR
     subgraph Job1["Job: build (Ubuntu)"]
         direction TB
@@ -403,6 +453,8 @@ flowchart LR
     end
 ```
 
+> **图 9**：build 与 deploy 是两个 Job，产物经 artifact 传递。
+
 关键细节：
 
 - **Test gate**：`npm test` 在 `npm run build` 之前运行，测试失败则构建被阻断，不会部署。
@@ -416,6 +468,7 @@ flowchart LR
 开发者在 `main` 发布路径上通常只需要提交并推送：
 
 ```bash
+# 不变量：main 分支的 push 是唯一的发布触发器，部署状态以对应 Actions run 为准
 git add -A && git commit -m "新文章" && git push
 ```
 
@@ -426,9 +479,10 @@ git add -A && git commit -m "新文章" && git push
 
 具体耗时应以目标 commit 的 Actions 日志为准。本文没有保存一份稳定的 CI 时间基线，因此不把“几十秒”或“几分钟”写成发布合同。
 
-## 七、 架构全景图
+## §7 全景图把源码、构建、部署三层边界画清
 
 ```mermaid
+    %% 不变量：源码层只提供 Markdown、图片与组件，运行时不回源数据库
 flowchart LR
     subgraph Source["源码层"]
         direction TB
@@ -466,7 +520,9 @@ flowchart LR
     Source --> Build
 ```
 
-## 八、 关键设计决策
+> **图 10**：源码、构建、部署三层的职责边界清晰，运行时不回源数据库。
+
+## §8 关键决策都围绕“无数据库、无运行时”做取舍
 
 ### 8.1 为什么不用数据库 / CMS / ISR？
 
@@ -481,6 +537,7 @@ flowchart LR
 `getAllPosts` 在单个构建中可能被多次调用（文章页、归档页、RSS、Sitemap、搜索索引）。`compiledPostCache` 是一个简单的 `Map<string, Promise<CompiledPost[]>>`，确保每篇 Markdown 只编译一次：
 
 ```typescript
+// 不变量：单个构建进程内每篇 Markdown 只编译一次，结果按环境复用
 const compiledPostCache = new Map<string, Promise<CompiledPost[]>>();
 ```
 
@@ -497,6 +554,8 @@ const compiledPostCache = new Map<string, Promise<CompiledPost[]>>();
 | 依赖体积 | node_modules 数百 MB | 单二进制，无依赖 | 比 Next.js 轻 |
 | 内容格式 | 任意：Markdown / MDX / JSON 均可驱动 | Markdown 一等公民 | Markdown 一等公民 |
 
+> **表 3**：与 Hugo/Astro 的对比集中在构建模型与生态，不是性能常数。
+
 诚实地讲，Hugo 和 Astro 在构建速度与依赖体积上全面占优——个人博客量级下，那两点的优势完全用不上，而"交互增强要跨出框架生态重写"的代价却要立即支付。这套博客的关键交互（矢量图渲染、双主题切换、代码复制）全是 React 组件，保留 App Router 意味着这些组件零迁移成本。**选型的判据不是"谁构建更快"，而是"内容管线和交互代码，换引擎后要重写多少"。** 后者为零，才是静态导出选 Next.js 的真正理由。
 
 ### 8.5 图片策略：为什么 SVG 优先、为什么关掉图片优化
@@ -509,7 +568,7 @@ const compiledPostCache = new Map<string, Promise<CompiledPost[]>>();
 
 顺带说明 alt 文本的纪律：每张图都带描述性 `alt`，SVG 插图尤其重要——矢量图的文本内容（节点名、流程说明）搜索引擎读不到，`alt` 是它们唯一可被索引的通道。
 
-## 九、 写在本地，活在线上
+## §9 本地写作与线上发布之间只隔一次构建
 
 这个系统的核心哲学是：**内容即文件，构建即部署**。
 
@@ -534,7 +593,9 @@ const compiledPostCache = new Map<string, Promise<CompiledPost[]>>();
 | CI/CD | GitHub Actions |
 | 托管 | GitHub Pages (CDN) |
 
-## 常见问题
+> **表 4**：技术栈按层列出，替换某一层不影响其他层的合同。
+
+## §10 常见问题的答案都回到同一条静态发布约束
 
 **问：新增一篇文章后需要重新部署吗？**
 
@@ -563,6 +624,20 @@ const compiledPostCache = new Map<string, Promise<CompiledPost[]>>();
 **问：这套架构能换成 Hugo 或 Astro 吗？**
 
 能，但代价是把内容管线和全部客户端交互组件（Mermaid 渲染器、主题切换、目录高亮）按新生态重写一遍。选型对比见 8.4：判据不是构建速度，而是"换引擎后要重写多少"。
+
+## 总结与重点回溯
+
+回到开头：这套博客的简单来自一组硬约束——内容只能是 Markdown，页面只能在构建时生成，线上不跑应用代码。Zod 合约保证元数据可解析，unified 管线保证输出确定，静态导出把路由固定成文件，CI 再把测试与构建变成发布门禁。代价是没有按请求渲染、在线编辑与服务端搜索，这些需求一旦出现，就要重新评估架构。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 线上只有静态文件，没有运行时服务端 | 内容在构建时全部已知 | §1 / §7 | 图 1、图 10 |
+| frontmatter 由 Zod 合约校验 | 字段缺失或日期非法会直接构建失败 | §2 / §3 | 图 3 |
+| 编译管线顺序固定 | mermaid 与 slug 必须先于高亮 | §3 | 图 5 |
+| 路由由文件系统映射 | 新增页面不需要注册中心 | §4 | 表 1 |
+| 构建与部署分成两个 Job | 产物经 artifact 传递，deploy 不重建 | §6 | 图 9 |
+
+> **表 5**：全文可复核判据及其成立前提；未列入此表的推断不应被当作结论。
 
 ## 参考资料
 

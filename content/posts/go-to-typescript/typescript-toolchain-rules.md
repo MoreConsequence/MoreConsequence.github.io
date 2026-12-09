@@ -1,26 +1,46 @@
 ---
-title: "TS 世界的运行规则：semver、lockfile、包管理器与转译器的分工"
+title: "npm semver、lockfile 与转译器的分工"
 description: "语法之外的另一半规则：package.json 的 ^1.4.0 到底允许什么？为什么 npm 需要 lockfile？本文用当前仓库的 package.json、package-lock.json 和工具版本说明声明范围、实际解析、npm/pnpm 布局与 tsc/esbuild 职责；本机快照只记录当前状态，不把旧环境的安装结果或速度数字冒充普遍事实。"
 publishedAt: "2026-08-16"
-updatedAt: "2026-08-17"
+updatedAt: "2026-12-08"
 tags: ["TypeScript", "Node", "npm", "工具链"]
 draft: false
 featured: false
 series: "从 Go 到 TypeScript"
 ---
 
-**TL;DR：** 上一篇[《接口边界三合一》](/writing/typescript-interface-schema-zod)结尾丢了钩子：zod 是 `npm install` 装的，`package.json` 里写的 `^1.4.0` 是什么规则？这篇把语法外的规则拆开。核心结论：**Go 的 `go.mod` 记录已选择的模块版本，npm 的 `package.json` 声明允许范围，lockfile 记录一次解析后的具体版本**；新安装、`npm install` 和 `npm ci` 不是同一个动作。当前仓库快照是 Node v24.19.0、npm 11.17.0、TypeScript 5.9.3、esbuild 0.28.0、zod 声明 `^4.4.3` 且锁定 `4.4.3`，运行时依赖 17 个、开发依赖 7 个。npm 的 497 个顶层目录条目只是本次布局观察；没有当前 pnpm 安装或速度 benchmark。最后，**esbuild 转译不等于 tsc 类型检查**，职责必须分开。
+**TL;DR：** 上一篇[《接口边界三合一》](/writing/typescript-interface-schema-zod)结尾丢了钩子：zod 是 `npm install` 装的，`package.json` 里写的 `^1.4.0` 是什么规则？这篇把语法外的规则拆开。
 
+核心结论：**Go 的 `go.mod` 记录已选择的模块版本，npm 的 `package.json` 声明允许范围，lockfile 记录一次解析后的具体版本**；新安装、`npm install` 和 `npm ci` 不是同一个动作。
+
+当前仓库快照是 Node v24.19.0、npm 11.17.0、TypeScript 5.9.3、esbuild 0.28.0、zod 声明 `^4.4.3` 且锁定 `4.4.3`，运行时依赖 17 个、开发依赖 7 个。
+
+npm 的 497 个顶层目录条目只是本次布局观察；没有当前 pnpm 安装或速度 benchmark。最后，**esbuild 转译不等于 tsc 类型检查**，职责必须分开。
+
+## 前言
+
+Go 开发者习惯把 `go.mod` 当成“最终装了什么”的真相，把 `go get` 当成唯一改动依赖的动作。npm 把这两件事拆成三份：声明范围、锁文件、安装命令，任何一份被误读，CI 和本地就会装出不同版本。
+
+同样容易混淆的是“编译器”这个词：能产出 JS 的工具不等于会检查类型。本文用当前仓库快照，把范围解析、依赖布局与转译/检查的分工逐层拆开。
+
+> **核心命题卡**
+> - **核心问题**：`package.json` 的版本范围、lockfile 与安装命令之间，谁决定最终装进来的版本；转译器又为何不能替代类型检查？
+> - **核心判断**：`package.json` 只声明允许范围，lockfile 固定一次解析结果；`npm ci` 按 lockfile 复现，`npm install` 可在范围内重新解析。`tsc` 负责类型检查，`esbuild` 只负责去类型转译。
+> - **适用边界**：结论基于当前仓库快照 Node v24.19.0、npm 11.17.0、TypeScript 5.9.3、esbuild 0.28.0；顶层目录条目数只是本次布局观察，不代表 pnpm 或所有项目。
+> - **关键证据**：仓库 `package.json` / `package-lock.json` 的 zod 声明与锁定版本、semver 区间的本机逐条核对，以及 `tsc --noEmit` 与 `esbuild` 两条可复验入口命令；快照归档于 `evidence/typescript-toolchain-rules/2026-08-17-local/`。
 
 ---
 
 ![TypeScript 工程工具链分工：包管理器 (npm/pnpm) ──► 转译器 (tsc/swc) ──► 打包器 (vite/turbopack)](../../../public/images/typescript-toolchain-compiler-bundler-package-manager.svg)
 
-## 一、npm 的"动态更新"是怎么发生的：semver 范围 + lockfile
+> **图 1**：包管理器、转译器与打包器分别负责版本声明、去类型和产物组织，三者的职责不能互相替代。
+
+## §1 npm 用 package.json 声明范围，用 lockfile 固定解析结果
 
 Go 开发者的心智是 `go.mod` 里 `require foo v1.2.3`——精确版本，`go get` 才动。npm 完全不是这套：
 
 ```jsonc
+// 不变量：package.json 只声明允许范围，lockfile 固定一次解析后的具体版本
 // package.json——声明的是"允许范围"
 { "dependencies": { "zod": "^4.4.3" } }
 // package-lock.json——锁定的才是这次解析的"实际版本"
@@ -37,6 +57,8 @@ semver 范围符号的精确规则（本机用 semver 规则逐条核对）：
 | `~1.4.0` | `>=1.4.0 <1.5.0` | 只锁次版本 |
 | `1.4.0` | 就是 `1.4.0` | 精确 |
 
+> **表 1**：不同 semver 前缀在 0.x 与 1.x 上锁定的版本区间并不相同。
+
 两个坑值得单独说：
 
 1. **`^` 对 0.x 的处理**：`^0.2.3` 允许到 `0.3.0` 以下，但不允许 `1.0.0`——因为 0.x 阶段每个 minor 都可能破坏兼容。很多事故来自"项目还在 0.x，以为 `^` 很安全"。
@@ -45,6 +67,7 @@ semver 范围符号的精确规则（本机用 semver 规则逐条核对）：
 **"动态更新"的机制**可以先用规则说明，再用安装器复现：
 
 ```
+# 不变量：同一份 package.json 在不同 lockfile 或不同解析时刻可得到不同具体版本
 目录 A：有 lockfile，记录某一次解析的具体版本
 目录 B：只有 package.json（例如 `^4.4.3`），需要重新解析允许范围
 
@@ -62,13 +85,16 @@ semver 范围符号的精确规则（本机用 semver 规则逐条核对）：
 
 ![现代 Monorepo 包管理器演进：npm 扁平化幻影依赖 vs pnpm 符号链接硬隔离](../../../public/images/monorepo-pnpm-symlink-hoisting-isolation.svg)
 
-## 二、包管理器布局：npm 扁平 vs pnpm 严格
+> **图 2**：npm 的扁平提升让未声明依赖可达，pnpm 的符号链接把直接依赖与真实内容分开。
+
+## §2 扁平提升与严格链接是两种依赖布局
 
 `node_modules` 怎么摆，决定了你会不会踩"幽灵依赖"（用到没声明的包）。
 
 **npm（默认）**：扁平化 + 提升（hoisting）。传递依赖可能被提升到顶层。当前博客仓库的 npm 布局快照是：
 
 ```
+# 不变量：顶层条目数只是本次 npm 布局快照，不是依赖数量合同
 npm 布局：node_modules 顶层 497 个非隐藏条目（运行时依赖 17 个、开发依赖 7 个）
 npm ls 看不到"用了没声明"的包——你 import 的包可能只是别人的依赖
 ```
@@ -76,6 +102,7 @@ npm ls 看不到"用了没声明"的包——你 import 的包可能只是别人
 **pnpm**：只放直接依赖在顶层，所有包的真正内容进 `.pnpm/<name>@<version>/` 虚拟 store，符号链接接入：
 
 ```
+# 不变量：直接依赖只在顶层可见，真实内容位于 .pnpm 虚拟 store
 pnpm 的典型布局：直接依赖通过链接进入顶层，真实内容放在
           node_modules/.pnpm/<name>@<version>/node_modules/<name>
 幽灵依赖：import 未声明的包 → 在严格布局下更早暴露
@@ -83,7 +110,7 @@ pnpm 的典型布局：直接依赖通过链接进入顶层，真实内容放在
 
 **取舍**：npm 布局简单、与工具兼容最好（老工具默认找顶层）；pnpm 严格、省磁盘（store 内容寻址，多项目共享）、更容易暴露幽灵依赖。本次没有在仓库中执行 pnpm 安装，因此不声称 pnpm 的目录数量、磁盘占用或速度。幽灵依赖的危害不是报错——**是"能跑但不该能跑"**：你 import 了 A 的传递依赖 B，A 升级后 B 版本变了，你的代码悄悄坏。严格布局把这类问题更早暴露出来，但仍要把直接依赖写进 `package.json`。
 
-## 三、tsc vs esbuild vs swc：转译与类型检查是两件事
+## §3 tsc 与 esbuild 分属类型检查和转译
 
 这是"语法外"最容易搞混的一层。**TypeScript 编译 ≠ 类型检查**：
 
@@ -93,10 +120,15 @@ pnpm 的典型布局：直接依赖通过链接进入顶层，真实内容放在
 | `esbuild` | ❌ 不做 | ✅ | 快速转译/打包可达依赖 |
 | `swc` | ❌ 不做 | ✅ | Rust 转译器；具体能力需按配置核对 |
 
+> **表 2**：`tsc` 同时具备类型检查与转译能力，`esbuild` 与 `swc` 只负责去类型。
+
 当前仓库的可复验入口是两个不同命题：
 
 ```bash
+# 不变量：tsc --noEmit 只检查类型，esbuild 只去类型，两者的工作集合不同
+# 仅做类型检查，不产出文件
 node node_modules/typescript/bin/tsc --noEmit
+# 只做转译（去类型），不做类型检查
 node_modules/.bin/esbuild components/post/article-body.tsx \
   --loader:.tsx=tsx --outfile=/tmp/article-body.js
 ```
@@ -107,7 +139,7 @@ node_modules/.bin/esbuild components/post/article-body.tsx \
 2. **esbuild 完全不做类型检查**：`string` 拼成 `number` 它不报错。Vite 默认用 esbuild 转译 = 开发时不查类型，构建时靠 `tsc --noEmit` 补查。
 3. 所以现代项目通常需要**两个都跑**：`esbuild`（转译）+ `tsc --noEmit`（类型检查），或 Vite + `vue-tsc` 这类组合。别以为"esbuild 能产出 JS"就能替代 tsc。
 
-## 四、@types 从哪来：类型包的分发机制
+## §4 @types 是受同一套规则管辖的普通 npm 包
 
 后端同学还容易困惑：`import express from "express"` 的类型是谁提供的？
 
@@ -117,11 +149,12 @@ node_modules/.bin/esbuild components/post/article-body.tsx \
 
 `@types/*` 也是普通 npm 包，受同样的 semver/lockfile 规则管辖——**类型依赖也会漂移**，升级类型包可能让既有代码开始报错（`@types/node` 最常见）。
 
-## 五、版本选择现场：一个新项目的工具链账单
+## §5 新项目的工具链账单从 Node 版本开始
 
 假设从零起一个 Node + TS 后端，按顺序：
 
 ```bash
+# 不变量：工具链进 devDependencies，运行时依赖进 dependencies
 # 1. 装 Node——用版本管理器（nvm/fnm），别用系统包
 nvm install 22        # 先按 Node release schedule 选择维护线，再和部署环境对齐
 
@@ -138,11 +171,12 @@ npm i zod                 # 运行时依赖
 #    moduleResolution: 解析规则（nodenext 或 bundler，取决于用不用打包器）
 
 # 5. CI 里：npm ci（不是 install）+ tsc --noEmit
+# 不变量：CI 必须用 npm ci 复现 lockfile，不能用 install 重新解析
 ```
 
 **Node 版本管理的本质**：Node 按 release schedule 发布 Current 与 LTS 维护线；不能只用“偶数版就是 LTS”这句口诀替代日期和维护状态。`package.json` 里的 `"engines": { "node": ">=20" }` 只是约束声明，是否阻止安装取决于包管理器配置——**运行时版本、`@types/node` 和 CI/deploy 镜像要一起对齐**，否则很容易出现“类型说能跑、部署环境炸”。
 
-## 六、结论：lockfile 锁住解析，工具链分工锁住责任
+## 总结与重点回溯
 
 工具链的账本可以收成四句话：
 
@@ -151,11 +185,22 @@ npm i zod                 # 运行时依赖
 3. **转译 ≠ 类型检查**：esbuild 快是因为不做检查；生产管线里两个都要，各司其职。
 4. **类型包也是依赖**：`@types/*` 受同样规则管辖，版本错配 = 类型谎言。
 
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| `package.json` 声明范围，lockfile 固定解析结果 | 包作者遵守 semver，lockfile 与声明一致 | §1 | 表 1 |
+| npm 扁平布局兼容好，pnpm 严格布局更早暴露幽灵依赖 | 需要区分直接依赖与传递依赖 | §2 | 图 2 |
+| `tsc` 负责类型检查，`esbuild` 只做去类型转译 | 二者工作集合不同，不能互相替代 | §3 | 表 2 |
+| `@types/*` 是普通 npm 依赖 | 类型包版本需与运行时对齐 | §4 | §4 正文 |
+
+> **表 3**：四条判据的成立前提与正文锚点，便于从结论反查证据。
+
 这些规则全部"语法外"——你写 `import { z } from "zod"` 时，背后是这套机制在决定"zod 到底是谁"。本次仓库快照、完整命令和边界记录在 `evidence/typescript-toolchain-rules/2026-08-17-local/`；它是当前安装状态的证据，不是所有项目的依赖数量或构建速度合同。
 
 下一步：在 CI 中固定 Node 维护线、使用 `npm ci`，分别执行 `tsc --noEmit` 与构建器命令；升级依赖时审查 `package-lock.json`，并在目标环境重新验证 `@types/node` 与运行时版本。
 
-## 七、参考资料：依赖解析、编译与 Node 生命周期
+## 参考资料
+
+依赖解析、编译与 Node 生命周期：
 
 - [npm：package-lock.json](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json)：lockfile 的作用与可复现安装。
 - [npm：npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci)：CI 安装时严格使用 lockfile 的语义。

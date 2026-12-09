@@ -1,8 +1,8 @@
 ---
-title: "kube-scheduler 调度框架与插件机制：Predicates/Priorities、Scheduling Framework 与抢占算法"
+title: "kube-scheduler 调度框架、Predicates 插件与抢占算法"
 description: "面对上万个 Pod 与数千台异构节点，kube-scheduler 如何在数毫秒内做出最优物理决策？深度拆解调度器架构演进史：从早期的 Predicates/Priorities 硬编码流水线，到现代基于编译期解耦的 Scheduling Framework 插件架构；逐层剖析调度周期（Scheduling Cycle）与绑定周期（Binding Cycle）的九大扩展点；揭秘两阶段状态机（Reserve 乐观预留 + 异步并发 Bind）如何让吞吐提升数十倍；实战解析高优先级 Pod 抢占（Preemption）与 PDB 预算保护算法。"
 publishedAt: "2026-06-16"
-updatedAt: "2026-10-29"
+updatedAt: "2026-12-06"
 tags: ["Kubernetes", "kube-scheduler", "Scheduling Framework", "调度器", "抢占调度", "亲和性", "架构设计", "面试题", "系统设计"]
 category: "系统架构设计与资深实战"
 draft: false
@@ -10,13 +10,26 @@ featured: false
 series: "Kubernetes 架构内核与生产实战"
 ---
 
+## 前言
+
+调度器的吞吐瓶颈通常不在打分算法，而在同步 Binding 的网络往返。旧版把过滤、打分、绑定串成一条同步流水线，每调度一个 Pod 都要等 apiserver 和 etcd 写完，主循环只能排队。
+
+Scheduling Framework 把这条链拆成单线程的调度周期与异步的绑定周期，Reserve 先在本地快照扣资源，失败再 Unreserve 回滚。本文用双周期、九大扩展点、三级队列与抢占提名机制，划出这套并发模型的成立条件。
+
+> **核心命题卡**
+> - **核心问题**：面对数千台异构节点与高并发 Pod 涌入，`kube-scheduler` 如何在不被远程网络 I/O 拖垮的前提下完成毫秒级选点，并在资源耗尽时安全地抢占与防截胡？
+> - **核心机制**：Scheduling Framework 把调度拆成单线程串行的调度周期（PreFilter → Filter → PostFilter → PreScore → Score → Reserve）与异步并发的绑定周期（Permit → PreBind → Bind → PostBind）；Reserve 先在本地 `NodeInfo` 中原子扣减资源，失败再由 Unreserve 回滚。
+> - **适用边界**：结论成立的前提是调度周期严格单线程、节点快照作为唯一记账依据；一旦在调度周期内引入并发写或绕过快照直接读 API Server，资源超卖与吞吐退化会同时出现。
+> - **关键证据**：KEP-624 Scheduling Framework、`k8s.io/kubernetes/pkg/scheduler/framework/` 源码、Omega（SoCC 2013）的共享状态调度对照。
+
 **TL;DR：** 在大规模生产集群中，`kube-scheduler` 必须在每秒处理数百个 Pod 的并发调度请求，并在数千台由普通 CPU、GPU 异构卡、不同可用区（AZ）与故障域交织的复杂节点拓扑中，毫秒级计算出最优分配。早期的 Kubernetes 调度器采用硬编码的 `Predicates`（断言过滤）与 `Priorities`（打分优选）管道，任何定制化逻辑（如深度学习分布式训练的 Gang Scheduling、拓扑感知调度）都必须侵入式修改官方源码重新编译。为了彻底解耦并释放极速性能，Kubernetes 演进出了 **Scheduling Framework（调度框架）**。它将调度过程严格划分为**单线程高速的调度周期（Scheduling Cycle）**与**异步并发执行的绑定周期（Binding Cycle）**，并在沿途开放了 **9 大扩展点（PreFilter 到 PostBind）**。通过在 **Reserve（预留阶段）** 采用乐观并发内存记账，调度器无需等待缓慢的 API Server 远程网络绑定返回，即可立即推进下一个 Pod 的计算，将单调度器实例的吞吐提升了数十倍；而在资源耗尽时，**PostFilter 抢占状态机**则以最小代价优雅驱逐低优先级 Pod，筑起高 SLA 业务的算力底盘。
 
 ---
 
-## 一、 核心痛点与演进背景：从“万级 Pod 毫秒级决策”到“并发抢占截胡”的连环追问
+## §1 旧调度器被同步 Binding 的网络往返压住吞吐
 
 ```text
+# 不变量：三个问题分别指向吞吐瓶颈、预留并发与抢占防截胡。
 核心架构挑战：
   "在 5000 个节点的大规模异构集群中，kube-scheduler 是如何在几毫秒内为 Pod 选出最优节点的？
    为什么早期调度器每秒只能调度几十个 Pod，而现代 Scheduling Framework 吞吐提升了数十倍？
@@ -47,14 +60,18 @@ series: "Kubernetes 架构内核与生产实战"
 
 ```mermaid
 flowchart LR
+    %% 不变量：Predicates 只做硬约束过滤，Priorities 只做软性排序，两阶段职责不可互换
     subgraph LegacyScheduler["早期的硬编码流水线架构 (v1.14 之前)"]
         direction LR
         PodIn["待调度 Pod"] --> Predicates["Predicates 过滤阶段<br/>(NodeResourcesFit, PodFitsHostPorts...)"]
         Predicates -->|"剩余候选节点集合"| Priorities["Priorities 打分阶段<br/>(NodeAffinityScoring, ImageLocality...)"]
         Priorities -->|"选出最高分 Node"| SelectBest["选定 Node"]
+        %% 不变量：Binding 同步阻塞主循环，吞吐上限由 API Server 往返延迟直接决定
         SelectBest --> BindSync["同步向 API Server 发送 Binding<br/>(阻塞等待网络返回 50~100ms)"]
     end
 ```
+
+> **图 1**：旧流水线在 Predicates 与 Priorities 之后同步等待 Binding，主循环被网络往返阻塞。
 
 这种单体设计存在三大难以忍受的生产痛点：
 1. **二次开发成本极其昂贵**：企业如果想增加一个“优先调度到冷冷机柜”或“多 Pod 全开全闭（All-or-Nothing / Gang）”的自定义策略，必须 Fork 整个 Kubernetes 官方主干，修改核心源码并维护私有二进制；
@@ -68,12 +85,13 @@ flowchart LR
 
 ---
 
-## 二、 九大扩展点全景：调度周期 vs 绑定周期
+## §2 调度周期单线程记账，绑定周期异步并发
 
 Scheduling Framework 将一个 Pod 的调度全生命周期划分为两个截然不同的物理阶段：
 
 ```mermaid
 flowchart LR
+    %% 不变量：Reserve 之前的所有扩展点只读节点快照，任何资源写操作必须推迟到 Reserve
     subgraph SchedulingCycle["1. 调度周期 (Scheduling Cycle: 单线程运行 / 保证绝对一致性)"]
         direction TB
         PreFilter["PreFilter 扩展点:<br/>预计算 Pod 拓扑需求与快速预检"]
@@ -102,9 +120,12 @@ flowchart LR
         Bind --> PostBind
     end
 
+    %% 不变量：调度周期一旦派发绑定协程就释放主线程，单线程只保护内存记账而非整个生命周期
     Reserve ==>|"派发异步协程 (go run)"| Permit
     Reserve -. "Permit 拒绝或超时" .-> Unreserve["Unreserve:<br/>回滚内存预留"]
 ```
+
+> **图 2**：调度周期在单线程内完成过滤、打分与预留；绑定周期交给独立协程异步执行。
 
 ### 2.1 调度周期扩展点（Scheduling Cycle）
 调度周期必须**串行、单线程极速运行**，因为任何资源的扣减决策必须依赖最新且确定的全局视图。
@@ -127,13 +148,14 @@ flowchart LR
 
 ---
 
-## 三、 吞吐翻倍的秘密：Reserve 乐观预留与两阶段提交
+## §3 Reserve 先在本地快照扣资源，再异步绑定
 
 为什么 Scheduling Framework 能够让 Kubernetes 调度器的吞吐从每秒十几个 Pod 跃升至每秒数百个 Pod？关键就在于 **Reserve 机制的两阶段设计**。
 
 ```mermaid
 sequenceDiagram
     autonumber
+    %% 不变量：内存扣减先于网络 Binding，扣减结果必须立即对下一个 Pod 的 Filter/Score 可见
     participant Queue as 调度队列 (PriorityQueue)
     participant Core as Scheduler 主线程 (单循环)
     participant Cache as NodeCache (本地内存快照)
@@ -157,6 +179,8 @@ sequenceDiagram
     API-->>AsyncWorker: 200 OK
 ```
 
+> **图 3**：Reserve 在内存中先扣资源，主线程立即处理下一个 Pod，绑定失败再由 Unreserve 回滚。
+
 ### 3.1 乐观并发控制的闭环
 - 如果采用传统的同步绑定，调度器必须在每一次调度后停顿等待 API Server 和 etcd 耗时（通常 10ms~50ms）；
 - 在 Reserve 架构下，调度器把向 API Server 的同步写变成了**纯内存的先斩后奏**：在本地 `NodeInfo` 结构体中先扣掉资源；
@@ -168,6 +192,7 @@ kube-scheduler 内部维护了一个极为精密的优先级队列管理器（`P
 
 ```mermaid
 stateDiagram-v2
+    %% 不变量：进入 unschedulablePods 的 Pod 只能由集群事件唤醒，不会自行轮询回到 activeQ
     [*] --> activeQ: 1. 新待调度 Pod / 集群事件唤醒
     activeQ --> SchedulingCycle: 2. Scheduler 每次从 activeQ 堆顶 Pop 优先级最高的 Pod
 
@@ -182,6 +207,8 @@ stateDiagram-v2
     bindingCycle --> UnreserveRollback: 绑定失败 (网络 409 / 异常)
     UnreserveRollback --> backoffQ: 归还预留资源，入队重试
 ```
+
+> **图 4**：activeQ、unschedulablePods 与 backoffQ 三级队列用集群事件和指数退避控制重试。
 
 - **activeQ**：基于二叉堆实现的优先队列，按 `Pod.Spec.Priority` 降序排列。调度器主线程永远只从 `activeQ` 中取元素；
 - **unschedulablePods**：当一个 Pod 遍历全集群节点都被 Filter 拒绝后，它不会被傻傻地放回 activeQ 空转，而是暂存到 `unschedulablePods` 哈希集合中；
@@ -216,11 +243,14 @@ func (z *ZoneDisasterRecovery) Name() string { return Name }
 func (z *ZoneDisasterRecovery) Filter(ctx context.Context, state *framework.CycleState, pod *v1.Pod, nodeInfo *framework.NodeInfo) *framework.Status {
     node := nodeInfo.Node()
     if node == nil {
+        // 不变量：NodeInfo 必须携带真实 Node 对象，否则无法读取拓扑标签
         return framework.NewStatus(framework.Error, "NodeInfo 为空")
     }
     if node.Labels["topology.kubernetes.io/zone-status"] == "draining" {
+        // 不变量：维护中的可用区必须返回 Unschedulable，调度队列才会把 Pod 转入退避重试
         return framework.NewStatus(framework.Unschedulable, "可用区正在维护排空中")
     }
+    // 不变量：Filter 返回 Success 只代表硬约束通过，不产生任何分值
     return framework.NewStatus(framework.Success, "")
 }
 
@@ -228,22 +258,26 @@ func (z *ZoneDisasterRecovery) Filter(ctx context.Context, state *framework.Cycl
 func (z *ZoneDisasterRecovery) Score(ctx context.Context, state *framework.CycleState, p *v1.Pod, nodeName string) (int64, *framework.Status) {
     nodeInfo, err := z.handle.SnapshotSharedLister().NodeInfos().Get(nodeName)
     if err != nil {
+        // 不变量：快照中查不到节点即视为失败，禁止返回猜测分数
         return 0, framework.NewStatus(framework.Error, err.Error())
     }
     if nodeInfo.Node().Labels["power-mode"] == "green-solar" {
+        // 不变量：打分区间固定为 0~100，绿色能源节点取上界
         return 100, framework.NewStatus(framework.Success, "")
     }
+    // 不变量：未命中的节点也必须返回合法分值，否则该节点在该插件上的权重会被静默跳过
     return 50, framework.NewStatus(framework.Success, "")
 }
 ```
 
 ---
 
-## 四、 核心过滤与打分算法实战
+## §4 装箱与打散是同一资源模型的两种相反目标
 
 在众多的 Filter 与 Score 插件中，生产环境最重要的三类算法是：**资源装箱、亲和性/反亲和性、以及拓扑分布约束**。
 
 ```mermaid
+%% 不变量：装箱与打散是互斥打分策略；同一集群只能选择一种 NodeResourcesFit 评分方向。
 flowchart LR
     subgraph BinPack["资源紧凑装箱 (NodeResourcesFit - MostAllocated)"]
         direction TB
@@ -264,6 +298,8 @@ flowchart LR
     end
 ```
 
+> **图 5**：装箱把负载压到少数节点以释放空闲机器，打散把副本铺开以降低单点故障影响。
+
 ### 4.1 节点打散（LeastAllocated）vs 节点装箱（MostAllocated）
 
 官方 `NodeResourcesFit` 打分插件支持两种互斥的策略，通过配置文件自由切换：
@@ -281,12 +317,12 @@ flowchart LR
 ```yaml
 spec:
   topologySpreadConstraints:
-  - maxSkew: 1
-    topologyKey: topology.kubernetes.io/zone
-    whenUnsatisfiable: DoNotSchedule
+  - maxSkew: 1                              # 不变量：任意两个拓扑域的 Pod 数差值不得超过 1
+    topologyKey: topology.kubernetes.io/zone # 不变量：以可用区作为拓扑域边界
+    whenUnsatisfiable: DoNotSchedule         # 不变量：不满足约束时宁可 Pending，也不降级调度
     labelSelector:
       matchLabels:
-        app: trading-engine
+        app: trading-engine                  # 不变量：只统计同一应用的 Pod，不跨应用混算
 ```
 
 - `topologyKey`：根据节点的标签划分物理拓扑域（如按机柜、按可用区）；
@@ -295,13 +331,14 @@ spec:
 
 ---
 
-## 五、 抢占调度机制：PostFilter 与优先级抢占状态机
+## §5 抢占先选最小牺牲者，再用提名占位防截胡
 
 当集群在大促高峰或故障转移期间资源被彻底耗尽、一个高优先级（PriorityClass）的支付 Pod 进场却无法通过 Filter 阶段时，调度器如何破局？
 
 ```mermaid
 sequenceDiagram
     autonumber
+    %% 不变量：nominatedNodeName 必须在牺牲者真正释放资源之前写入，否则占位窗口失效
     actor HighPod as 高优先级 Pod (Priority: 10000)
     participant PostFilter as PostFilter (DefaultPreemption)
     participant VictimA as 低优先级 Pod A (Priority: 10)
@@ -323,6 +360,8 @@ sequenceDiagram
     Note over PostFilter: 下一轮调度循环触发，HighPod 立即成功调度至 Node-Beta!
 ```
 
+> **图 6**：PostFilter 选牺牲者、发驱逐、写 nominatedNodeName，资源释放后高优先级 Pod 再调度。
+
 ### 5.1 挑选牺牲者（Victims）的最小代价准则
 
 抢占算法的核心是**贪心最小代价选择**，调度器在计算牺牲者节点时必须满足四条铁律：
@@ -333,57 +372,55 @@ sequenceDiagram
 
 ---
 
-## 六、 架构决策复盘与生产级核心要点总结
+## §6 工程落地先封住不可逆操作
 
-```mermaid
-mindmap
-  root((kube-scheduler 架构与调度框架))
-    架构演进
-      抛弃旧版 Predicates/Priorities 硬编码
-      现代化 Scheduling Framework 插件体系
-      单线程调度周期 + 多线程绑定周期
-    两阶段极速预留
-      Reserve 阶段本地原子内存记账
-      异步 Goroutine 执行 Permit/Bind
-      避免 API Server 网络延时拖垮调度主循环
-      Unreserve 故障无损回滚
-    生产调度策略权衡
-      LeastAllocated 均衡打散防单点挂死
-      MostAllocated 紧凑装箱助弹性降本
-      TopologySpread 拓扑分布防御跨可用区故障
-    抢占与保护
-      PostFilter 优先级抢占状态机
-      提名机制 nominatedNodeName 防截胡
-      PDB 预算保护与优雅下线
-```
-
-### 6.1 现场 2 分钟极速电梯演讲（高分答题模板）
-
-> **核心架构问题：**“面对 5000 台异构节点与海量 Pod，kube-scheduler 如何毫秒级选出最优节点？抢占机制如何防截胡？”
-
-**高分应答结构（递进式穿透）：**
-
-> “**第一层（吞吐瓶颈与架构解耦革命）：**
-> 早期调度器吞吐低下的根因，是向 API Server 发起 Binding 的网络 I/O 阻塞了调度主循环。现代 **Scheduling Framework** 将调度过程彻底拆分为两阶段：**极速串行的调度周期（Scheduling Cycle）** 与 **异步并发的绑定周期（Binding Cycle）**。
->
-> **第二层（九大扩展点与 Reserve 乐观预留机制）：**
-> 1. **调度周期（单线程毫秒级）**：按顺序执行 PreFilter $\to$ Filter（硬约束过滤） $\to$ PreScore $\to$ Score（多插件加权打分 0~100） $\to$ **Reserve（乐观预留）**。
->    在 Reserve 阶段，调度器一旦选定节点，立即在本地内存的 `NodeInfo` 中原子扣除 CPU/内存并记录 Pod 占位。此时无需等待任何网络响应，主循环立即推进下一个 Pod 的调度，**从而将单实例吞吐提升了数十倍**；
-> 2. **绑定周期（多协程并发）**：由独立 Goroutine 异步执行 Permit（准入拦截等待） $\to$ PreBind $\to$ Bind（网络提交 API Server） $\to$ PostBind。若异步 Bind 失败或 Permit 超时，调度器自动调用 `Unreserve` 原子回滚本地内存预留。
->
-> **第三层（抢占算法与 nominatedNodeName 提名防截胡）：**
-> 当集群资源耗尽导致 Filter 阶段全灭时，进入 **PostFilter 抢占状态机**：
-> 1. 调度器按贪心算法在各节点评估牺牲者集合（必须优先级低于当前 Pod、数量最少、优先保护 PDB 预算）；
-> 2. 选定牺牲者节点后，调度器向 API Server 发送删除牺牲者 Pod 的请求，同时将该节点写入当前高优先级 Pod 的 `status.nominatedNodeName` 字段；
-> 3. **核心防截胡（Anti-Theft）机制**：在牺牲者优雅退出的 30 秒窗口期内，后续到来的其他低优先级 Pod 进行 Filter 计算时，调度器会**假定被提名的 Pod 已经占用了该节点的资源**，从而坚决防止新来的 Pod‘半路截胡’偷跑算力，保障了抢占动作的最终确定性。”
-
-### 6.2 生产级架构关键避坑守则
+### 6.1 生产级架构关键避坑守则
 
 1. **绝对不要说“调度器全流程都是多线程并发”**：调度周期（Filter/Score/Reserve）必须严格单线程串行，否则内存记账会发生严重的资源超卖；只有绑定周期（Bind）才是多 Goroutine 并发；
 2. **点明 Reserve 与 Unreserve 的两阶段事务思想**：类似于分布式事务中的 Try-Confirm/Cancel 逻辑，内存先预扣，失败再回滚；
 3. **深入 nominatedNodeName 的占位语义**：很多候选人只知道杀了低优先级 Pod，但解释不清优雅退出期间资源如何不被其他 Pod 抢走；
 4. **澄清 PDB（PodDisruptionBudget）的防御底线**：即使高优先级 Pod 抢占，除非没有其他任何可行方案，否则调度器会竭尽全力不破坏业务设定的最小存活副本数。
----
+
+## 总结与重点回溯
+
+回到开头的问题：为什么旧调度器每秒只能调度十几个 Pod？因为它在打分之后同步等待 Binding 的网络往返，主循环被 apiserver 和 etcd 的写延迟按住。Reserve 把资源扣减提前到本地快照，绑定改为异步协程，主线程才能连续处理下一个 Pod。
+
+这套并发模型的边界很明确：调度周期必须单线程，资源扣减只能发生在 Reserve，绑定失败必须由 Unreserve 回滚；抢占则要先选最小牺牲者，再用 nominatedNodeName 占住释放窗口。任何一步绕过快照或提前并发写，都会把吞吐问题换成资源超卖。
+
+```mermaid
+%% 不变量：回顾图只收敛结论，不引入新机制
+mindmap
+  root((kube-scheduler 架构与调度框架))
+    架构演进
+      抛弃硬编码 Predicates
+      Framework 插件体系
+      单线程调度 + 异步绑定
+    两阶段预留
+      Reserve 本地记账
+      异步 Permit/Bind
+      Unreserve 回滚
+    调度策略
+      LeastAllocated 打散
+      MostAllocated 装箱
+      TopologySpread 容灾
+    抢占
+      PostFilter 选牺牲者
+      nominatedNodeName 占位
+      PDB 保护
+```
+
+> **图 7**：调度框架与抢占判据回顾。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 同步 Binding 是旧调度器的主要吞吐瓶颈 | 网络往返与 etcd 写延迟显著高于打分耗时 | §1 | 图 1 |
+| 调度周期必须单线程，绑定周期才可并发 | 资源扣减依赖确定的节点快照；并发写会导致超卖 | §2 / §3 | 图 2、图 3 |
+| Reserve 先扣本地快照，失败由 Unreserve 回滚 | 快照必须对后续 Pod 立即可见 | §3 | 图 3 |
+| 装箱与打散是互斥的评分方向 | 同一集群只能选一种 NodeResourcesFit 策略 | §4 | 图 5 |
+| 抢占只驱逐更低优先级且数量最少的牺牲者 | PDB 与提名机制必须同时生效 | §5 | 图 6 |
+| nominatedNodeName 在资源释放前占位防截胡 | 占位窗口覆盖牺牲者优雅退出期 | §5 | 图 6 |
+
+> **表 1**：六条判据把调度吞吐与抢占安全拆成单线程记账、异步绑定和提名占位三类约束。
 
 ## 参考资料与权威规范
 

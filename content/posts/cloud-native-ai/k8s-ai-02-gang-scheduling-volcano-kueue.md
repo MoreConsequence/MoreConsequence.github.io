@@ -1,7 +1,8 @@
 ---
-title: "K8s 批处理调度内核：Volcano 与 Kueue 的 Gang 调度、PodGroup 状态机与分布式训练防死锁实践"
+title: "Volcano 与 Kueue 的 Gang 调度、PodGroup 状态机与分布式训练防死锁实践"
 description: "云原生 AI 算力与大规模大模型调度架构第 2 篇：深入分析原生 kube-scheduler 在大模型分布式训练场景下的 All-or-Nothing 资源死锁缺陷，拆解 Volcano PodGroup 状态机与 DRF 主资源公平算法，对比云原生原生队列组件 Kueue 的 ClusterQueue、Cohort 借用配额与挂起抢占机制。"
 publishedAt: "2026-11-18"
+updatedAt: '2026-12-07'
 tags:
   - "Kubernetes"
   - "调度器"
@@ -15,11 +16,23 @@ featured: false
 draft: false
 ---
 
-**TL;DR：** 默认的 `kube-scheduler` 是基于「单个 Pod」为原子单位进行打分与绑定的。而在大模型分布式训练（如 64 节点、512 卡的 Megatron-LM 训练任务）中，所有 Pod 必须同时就位才能初始化通信环（NCCL Ring），缺少任意一个节点都会导致整个作业挂起。在大并发任务提交时，单 Pod 调度模式极易引发经典的**死锁（Deadlock）**：作业 A 占用了 60% 算力等待剩余资源，作业 B 占用了 40% 算力等待更多资源，两者永久互相阻塞。本文深入拆解两代批处理调度引擎——深植于 CNCF 的独立定制调度器 **Volcano** 与轻量非侵入式的上层队列管理引擎 **Kueue**，深度对比其 Gang 调度内核、PodGroup 状态机流转、DRF 主资源公平共享与多租户借用配额（Borrowing Cohort）的工程实践。
+**TL;DR：** 默认 `kube-scheduler` 以单个 Pod 为原子单位调度，而分布式训练要求全部 Pod 同时就位才能初始化 NCCL 通信环。并发提交时，单 Pod 调度极易让两个作业各占部分算力、永久互锁。本文拆解 Volcano 的 PodGroup 状态机与 DRF 公平算法，以及 Kueue 的 ClusterQueue、Cohort 借用配额与挂起抢占，给出两代 Gang 调度引擎的选型边界。
+
+## 前言
+
+微服务里一个 Pod 起不来，最多损失一份副本；分布式训练里一个 Worker 起不来，其余已经握手的 GPU 会在空转中耗尽显存与电力，最终集体抛错退出。
+
+原生 `kube-scheduler` 逐 Pod 打分绑定，无法表达「整组一起上」的约束，于是并发作业互相占住半截资源形成死锁。Volcano 与 Kueue 代表了两种解法：替换调度内核，或在标准调度器之上做准入排队。
+
+> **核心命题卡**
+> - **核心问题**：如何在 Kubernetes 中表达并保证「All-or-Nothing」的整组调度，避免多个作业互相占住资源形成死锁？
+> - **核心判断**：Volcano 把 Gang 约束下沉到调度内核，用 PodGroup + Session 原子绑定；Kueue 把准入与放置分离，用 Workload 挂起 + 配额借用复用标准调度器。代价分别是对调度器的侵入性，与对原生拓扑能力的依赖。
+> - **适用边界**：面向多节点分布式训练与批处理；单 Pod 无状态服务无需 Gang 语义。
+> - **跳读索引**：单 Pod 死锁成因 → §1；Volcano 内核 → §2；Kueue 内核 → §3；选型矩阵 → §4；生产清单 → §5；总结反查 → §末。
 
 ---
 
-## 一、 为什么默认 `kube-scheduler` 会在分布式 AI 场景中瘫痪？
+## §1 单 Pod 调度为何在分布式训练中必然诱发资源死锁
 
 Kubernetes 原生调度器的设计初衷是服务于长期运行的无状态微服务（Microservices）。在微服务世界中，ReplicaSet 里的 Pod 是互相独立、随时可替代的“牲畜”（Cattle）。
 
@@ -33,11 +46,13 @@ flowchart LR
     end
 ```
 
-### 1.1 资源碎片与“All-or-Nothing”断裂
+> **图 1**：死锁的根因是单 Pod 调度缺少整组原子性，两个作业各占部分资源后都无法前进。
+
+### 1.1 All-or-Nothing 断裂：碎片如何把两个作业锁死
 
 分布式深度学习依赖集合通信库（如 NVIDIA NCCL）。无论采用数据并行（DP）、流水线并行（PP）还是张量并行（TP），所有参与节点在启动时必须握手完成通信拓扑构建：
 $$\text{Status} = \text{Init}(\text{Rank}_0, \text{Rank}_1, \dots, \text{Rank}_{N-1})$$
-如果在超时阈值（NCCL 默认通信握手超时通常为 30 分钟）内有任意一个 Worker 处于 `Pending` 状态，其余已就位的 Worker 会在空转消耗巨额 GPU 显存与电力后全部抛出 `NCCL WARN: Call to connect returned Connection refused` 异常崩溃。
+如果在超时阈值（NCCL 默认通信握手超时约为 30 分钟，可通过 `NCCL_TIMEOUT` 调整）内有任意一个 Worker 处于 `Pending` 状态，其余已就位的 Worker 会在空转消耗巨额 GPU 显存与电力后全部抛出 `NCCL WARN: Call to connect returned Connection refused` 异常崩溃。
 
 默认 `kube-scheduler` 逐个遍历 Pod 队列并进行 Predicate/Priority 决策：
 1. 调度器看到任务 A 的 Pod 0~4 满足资源，直接执行 `Bind` 绑定到节点；
@@ -47,7 +62,7 @@ $$\text{Status} = \text{Init}(\text{Rank}_0, \text{Rank}_1, \dots, \text{Rank}_{
 
 ---
 
-## 二、 Volcano 架构内核：以作业为核心的深度调度器
+## §2 Volcano 把 Gang 约束下沉到调度内核，用 PodGroup 状态机保证原子绑定
 
 作为 CNCF 毕业的首个专为高性能批处理而生的调度系统，**Volcano** 彻底打破了“单 Pod 调度”的边界，引入了**作业（Job）与 PodGroup** 概念。
 
@@ -62,7 +77,9 @@ flowchart LR
     end
 ```
 
-### 2.1 PodGroup 状态机与原子调度机制
+> **图 2**：Volcano 把调度拆成 OpenSession 快照、Actions 循环与 CommitSession 批量绑定，原子性落在提交阶段。
+
+### 2.1 PodGroup 的 minAvailable 把资源不足挡在绑定之前
 
 Volcano 定义了 `scheduling.volcano.sh/v1beta1` 的 `PodGroup` 资源对象，用于表征一组具有强协同关系的 Pod：
 
@@ -73,8 +90,10 @@ metadata:
   name: llama3-70b-pretrain-pg
   namespace: ai-training
 spec:
-  minAvailable: 8  # 必须至少有 8 个 Pod 能同时调度，才允许整体执行绑定
+  # 不变量 1：minAvailable 是 Gang 的原子门槛，达不到则整组不绑定
+  minAvailable: 8
   minResources:
+    # 不变量 2：minResources 声明整组最小资源，避免只按 Pod 数量放行
     nvidia.com/gpu: "64"
     cpu: "256"
     memory: "1024Gi"
@@ -94,10 +113,12 @@ stateDiagram-v2
     Running --> Failed: 任意关键 Pod 异常退出
 ```
 
+> **图 3**：PodGroup 状态机用 minAvailable 把「资源不足」挡在绑定之前，Pending 阶段不占用任何节点。
+
 - **Pending / Inqueue**：当集群可用 GPU 小于 `minAvailable` 时，Volcano 的 `gang` 插件会在内存中直接拒绝进入分配状态，**不会对任何一个 Pod 执行 Kubelet 绑定**；
 - **原子提交（Atomic Commit）**：只有当调度器在一个调度周期（Session）内确认整组 8 个 Pod 均能找到合法的安置节点时，才统一调用 API Server 批量写入节点的 `binding`，彻底粉碎死锁条件。
 
-### 2.2 DRF（Dominant Resource Fairness）多维资源公平算法
+### 2.2 DRF 用主导资源份额修正异构资源的公平性
 
 在传统单一资源调度中，最大最小公平（Max-Min Fairness）行之有效。但在 AI 集群中，不同作业的资源配比极度异构（例如：数据预处理作业极度消耗 CPU/内存，模型训练作业极度消耗 GPU）。
 
@@ -109,7 +130,7 @@ Volcano 内置了经典的 **DRF 插件**，其核心逻辑如下：
 
 ---
 
-## 三、 Kueue 架构内核：声明式云原生轻量队列引擎
+## §3 Kueue 把准入与放置分离，在标准调度器之上复用配额与借用
 
 虽然 Volcano 功能强大，但它必须替换或重度定制 Kubernetes 的核心调度器，维护成本高且难以与公有云托管集群（如 EKS、GKE、ACK）的标准调度插件生态完全相融。
 
@@ -125,7 +146,9 @@ flowchart LR
     end
 ```
 
-### 3.1 架构哲学：非侵入式控制循环（Non-invasive Queueing）
+> **图 4**：Kueue 把准入与放置分离，LocalQueue → ClusterQueue → Cohort 逐层表达配额与借用关系。
+
+### 3.1 suspend 让准入前移，未就绪的作业不产生任何 Pod
 
 Kueue 的设计理念是**关注点分离（Separation of Concerns）**：
 - **Kueue 负责“何时准入（When to admit）”**：管理作业的优先级、排队、抢占与配额校验；
@@ -133,7 +156,7 @@ Kueue 的设计理念是**关注点分离（Separation of Concerns）**：
 
 当用户提交一个批处理作业时，Kueue 的 Mutating Webhook 会先将其挂起（`suspend: true`）。此时该作业的所有 Pod 甚至**不会被实际创建出来**，API Server 负载为零。只有当 Kueue 计算出集群配额就绪后，才将作业解挂（`suspend: false`），由调度器立即执行就绪 Pod 的安置。
 
-### 3.2 弹性借用机制：Cohort 与 Borrowing Limit
+### 3.2 Cohort 借用需要 borrowing 与 lending 双向限额
 
 Kueue 最受企业欢迎的核心特性是**多租户弹性借用（Cohort）**。在传统方案中，为团队 A 划分 100 张卡，为团队 B 划分 100 张卡，一旦团队 A 闲置，团队 B 即使排长队也无法使用。
 
@@ -152,12 +175,14 @@ spec:
         - name: "h100-flavor"
           resources:
             - name: "nvidia.com/gpu"
-              nominalQuota: 32     # 保底独享 32 张卡
-              borrowingLimit: 64   # 允许最多从 Cohort 中借用 64 张闲置卡
-              lendingLimit: 16     # 最多允许借出 16 张卡给其他团队
+              # 不变量 1：nominalQuota 是保底配额，borrowingLimit 决定可借上限
+              nominalQuota: 32
+              borrowingLimit: 64
+              # 不变量 2：lendingLimit 限制借出量，防止他租户挤压本队 SLA
+              lendingLimit: 16
 ```
 
-### 3.3 Kueue 抢占与状态流转
+### 3.3 超配额作业通过抢占归还借出的算力
 
 当借用发生后，如果团队 A 突然提交了关键的高优先级任务，Kueue 会触发**按配额回收抢占（Preemption）**：
 1. 识别出当前正运行在超出其 `nominalQuota` 配额的作业；
@@ -165,7 +190,7 @@ spec:
 
 ---
 
-## 四、 Volcano 与 Kueue 全方位技术选型矩阵
+## §4 选型矩阵：侵入性与云兼容度决定 Volcano 与 Kueue 的边界
 
 | 评估维度 | Volcano | Kueue |
 | :--- | :--- | :--- |
@@ -176,9 +201,11 @@ spec:
 | **生态集成** | 自带 VolcanoJob，也可支持 MPI/PyTorchJob | **原生深度集成 Kubeflow、Ray、Batch/Job、KubeRay** |
 | **选型建议** | **自建 IDC、深度定制的高性能超算与 HPC 裸金属集群** | **现代化云原生平台、混合多租户、公有云 AI 训练/推理中台** |
 
+> **表 1**：两者的分野是侵入性：Volcano 替换调度内核，Kueue 在标准调度器之上做准入。
+
 ---
 
-## 五、 生产级配置：Kueue 驱动 PyTorchJob 实现无死锁 Gang 调度
+## §5 用 Kueue 把 PyTorchJob 整体作为单一 Workload 准入，从源头杜绝抢跑
 
 以下为生产环境中利用 Kueue 对 Kubeflow `PyTorchJob` 进行 Gang 调度与弹性配额管理的完整定义：
 
@@ -189,7 +216,8 @@ metadata:
   name: llama-3-8b-finetune
   namespace: ai-training
   labels:
-    kueue.x-k8s.io/queue-name: algorithm-team-lq # 绑定本地队列
+    # 不变量 1：queue-name 把整个 Job 交给 Kueue 准入，而非逐 Pod 调度
+    kueue.x-k8s.io/queue-name: algorithm-team-lq
 spec:
   pytorchReplicaSpecs:
     Master:
@@ -204,7 +232,8 @@ spec:
                 limits:
                   nvidia.com/gpu: 8
     Worker:
-      replicas: 3 # 1 Master + 3 Workers = 4 节点 (32 张 GPU)
+      # 不变量 2：Replicas 总数决定 Workload 的最小配额，Kueue 按整组校验
+      replicas: 3
       restartPolicy: OnFailure
       template:
         spec:
@@ -220,13 +249,20 @@ Kueue 在准入该 `PyTorchJob` 时，会将其整体作为一个 Workload 校�
 
 ---
 
-## 结论与演进思考
+## 总结与重点回溯
 
-解决多节点 AI 任务的调度问题，是 Kubernetes 走向 AI 原生基础设施的关键分水岭：
-- 对于**超大规模自建裸金属超算集群**，Volcano 提供了极度精细的硬件排布与低层调度 Actions 编排能力；
-- 对于**现代云原生平台与多团队协作环境**，Kueue 凭借其非侵入式、云厂商友好与灵活的 Cohort 配额借用机制，正迅速成为事实上的行业通用标准。
+Gang 调度的核心不是「调度得更快」，而是让资源分配具备原子性：要么整组就位，要么一个都不占。Volcano 用 PodGroup 状态机与 Session 原子绑定把这条约束锁进调度内核；Kueue 用 Workload 挂起把准入前移，在不替换调度器的前提下复用原生放置能力。
 
-在下一篇文章中，我们将继续深入分布式深度学习的核心腹地，拆解在数千张 GPU 组成的计算集群中，**Kubeflow Training Operator 与 PyTorchJob 弹性容错、动态通信拓扑（Rendezvous）以及 GPUDirect RDMA 网络编排**的内核实现。
+两条路线的取舍可以用一张判据表快速定位：
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 分布式训练必须使用 Gang 调度 | 单 Pod 无状态服务无此约束 | §1 | 图 1 |
+| PodGroup 的 minAvailable 表达原子性 | 需 Volcano 调度器接管绑定；设错门槛仍会死锁 | §2.1 | 图 2、图 3 |
+| DRF 修正异构资源的公平性 | 仅当作业主导资源不同才有意义 | §2.2 | 公式 |
+| Kueue 以 suspend 前移准入 | 依赖标准调度器；拓扑能力受原生插件限制 | §3.1 | 图 4 |
+| Cohort 借用必须配 borrowing / lending 限额 | 无上限借用会挤压其他租户 SLA | §3.2 | — |
+| 选型取决于侵入性与云兼容度 | 自建 HPC 选 Volcano，托管云多租户选 Kueue | §4 | 表 1 |
 
 ## 参考资料
 

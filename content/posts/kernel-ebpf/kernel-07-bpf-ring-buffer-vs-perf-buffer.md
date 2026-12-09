@@ -1,62 +1,84 @@
 ---
-title: "从 Perf Buffer 到 BPF Ring Buffer：Linux 内核事件通道的无锁设计、内存屏障与零拷贝"
+title: "Perf Buffer 到 BPF Ring Buffer 无锁事件通道设计"
 description: "深入 Linux 内核 kernel/bpf/ringbuf.c 源码，拆解从 Per-CPU Perf Event Array 到跨 CPU 共享 BPF Ring Buffer 的演进机理。详解 MPSC 无锁环形队列、双重虚拟内存映射（Double Mmap）、内存屏障与零拷贝状态机。"
 publishedAt: "2026-09-19"
+updatedAt: '2026-12-07'
 tags: ["Linux内核", "eBPF", "无锁队列", "内存屏障", "系统编程", "性能工程"]
 draft: false
 featured: false
 series: "Linux 内核网络与 eBPF 性能工程"
 ---
 
-**TL;DR：** 在 Linux 5.8 引入 `BPF_MAP_TYPE_RINGBUF` 之前，eBPF 向用户态推送事件的标准通道是 **Perf Event Array（Perf Buffer）**。然而，Perf Buffer 的 **Per-CPU 隔离架构** 在现代多核服务器（如 128 核）上面临三大陆地级缺陷：**内存消耗随 CPU 核数呈 $O(N)$ 线性膨胀**（128 核配置 16MB 缓冲直接吃掉 2GB 内存）、**跨核事件因果序彻底被打乱**、以及必须依赖 `bpf_perf_event_output` 产生**内核栈向环形缓冲区的深拷贝**。由内核开发者 Andrii Nakryiko 设计的 **BPF Ring Buffer** 引入了多生产者单消费者（MPSC）无锁环形队列，将内存压缩为全核共享的恒定大小；通过巧妙的**双重连续虚拟内存映射（Double Mmap）** 彻底消除了数据跨环形折返点的分片拷贝；并基于 8 字节头部原子标志位与 `smp_store_release` / `smp_load_acquire` 内存屏障，实现了支持安全提前预留的真正**零拷贝写入（`bpf_ringbuf_reserve` / `submit`）**。
+**TL;DR：** Linux 5.8 引入的 `BPF_MAP_TYPE_RINGBUF` 用一条全核共享的 MPSC 环形队列，替换 Perf Event Array 的 Per-CPU 隔离模型。它把缓冲区内存从随核数线性膨胀压回常数级，用双重虚拟内存映射消除回绕分片拷贝，再以 8 字节头部和 acquire/release 屏障维持跨核因果序。代价是消费者必须停等在未提交槽位之前，单环写满时所有 CPU 共享同一个丢包域。
+
+## 前言
+
+Perf Buffer 常被当作 eBPF 事件通道的默认答案。它的 Per-CPU 设计让每个核心只写自己的环形队列，写入路径不需要跨核锁；但在 128 核服务器上，内存、文件描述符和排序责任都会随 N 线性增长。
+
+BPF Ring Buffer 走的是相反方向：把所有生产者压进一条共享 MPSC 队列，用全局原子游标分配槽位。收益是把 O(N) 的资源收敛为 O(1)；代价是把每核独立的溢出风险，换成全局的队头阻塞。本文围绕这条取舍展开。
+
+> **核心命题卡**
+> - **核心问题**：当事件生产者分布在 N 个 CPU、消费者只有一个用户态 Agent 时，事件通道应在“每核私有”与“全局共享”之间如何取舍？
+> - **核心判断**：Ring Buffer 的核心收益不是单次写入更快，而是把内存、唤醒通道与排序点从 O(N) 收敛为 O(1)；代价是局部溢出变成全局队头阻塞，消费者必须为严格因果序让路。
+> - **适用边界**：Linux 5.8 及以上；事件需要跨核全局序，且消费者能接受单环共享丢包域。要求单核极致隔离或必须兼容旧内核时，Perf Buffer 仍是兜底。
+> - **跳读索引**：旧模型三道硬伤 → §1；共享 MPSC 拓扑 → §2；Double Mmap → §3；Reserve/Submit 与屏障 → §4；生产代码与唤醒节流 → §5；实验边界 → §6。
 
 ---
 
-## 一、 历史的局限：Perf Buffer 的三道致命硬伤
+## §1 Perf Buffer 的三道硬伤为何在 128 核上同时放大
 
-在深入现代 Ring Buffer 的内部机制之前，我们必须先看清旧架构到底在什么场景下走向崩溃。
+`BPF_MAP_TYPE_PERF_EVENT_ARRAY` 的本质是 Per-CPU 单生产者环形队列：每个 CPU 只写自己的 ring，天然避开跨核自旋与缓存行颠簸。问题不在单核写入，而在资源与语义都按 N 份复制。
 
 ```text
-传统 Perf Buffer 事件链路：
-  BPF Hook 触发
-    → 在 eBPF 栈上组装事件结构体（内存占用）
-    → 调用 bpf_perf_event_output()
-    → 内核将数据自栈内存 memcpy 拷贝进当前 CPU 专属的 perf_event 环形缓冲区
-    → 触发唤醒 / 用户态 epoll
-    → 用户态消费独立维护 128 个文件描述符，手动排序
+# 不变量：每个 CPU 只写自己的 perf ring，写入路径没有跨核互斥
+BPF Hook 触发
+  → 在 eBPF 栈上组装事件结构体
+  → bpf_perf_event_output()
+  → 内核 memcpy 到当前 CPU 专属 perf ring
+  → 唤醒用户态 epoll
+  → 用户态持有 N 个 fd，自行归并排序
+# 代价：内存、fd 与排序责任都随 N 增长
 ```
 
-### 1.1 内存浪费：Per-CPU 拓扑下的 $O(N)$ 膨胀与木桶失衡
+### 1.1 内存为何随核数线性膨胀
 
-`BPF_MAP_TYPE_PERF_EVENT_ARRAY` 采用的是典型的 Per-CPU 数据结构：内核为每个 CPU 逻辑核心独立分配一个专用的单生产者环形队列。这种设计在单核写入时天然避免了跨核自旋锁与缓存行颠簸（False Sharing），但在高密度服务器上代价极其高昂：
+设单核环形缓冲区容量为 $S$，CPU 核数为 $N$，Perf Buffer 的固定内存开销是：
 
-设单核分配的环形缓冲区容量为 $S = 16\text{ MB}$，服务器 CPU 核心数为 $N = 128$：
-$$\text{Memory}_{\text{perf}} = N \times S = 128 \times 16 \text{ MB} = 2048 \text{ MB} = 2 \text{ GB}$$
+$$\text{Memory}_{\text{perf}} = N \times S$$
 
-光是一个监控探针的缓冲区就吃掉了 **2GB 的固定内存**！更严重的是**负载倾斜（Load Skew）**：在网络软中断（NAPI）绑定在 CPU 0~7 的场景下，这 8 个核心的 16MB 缓冲区在突发流量下迅速溢出丢包（Buffer Overflow），而其余 120 个 CPU 核心的缓冲区却处于 99.9% 闲置的冷冻状态。**资源池无法跨核共享，导致局部被打死、全局被浪费。**
+以 $S = 16\text{ MB}$、$N = 128$ 计算，仅一个探针就要预留 $128 \times 16\text{ MB} = 2\text{ GB}$。这是配置的算术结果，不是压测数字；缓冲区越大、核数越多，越接近这个下界。
 
-### 1.2 全局时钟失序：乱序的因果追踪
+更麻烦的是负载倾斜。若网络软中断集中在 CPU 0~7，这 8 个核心的 ring 会在突发流量下先溢出，其余核心的 ring 却长期闲置。Per-CPU 池无法跨核借用，局部打满与全局浪费同时发生。
 
-分布式追踪与系统观测依赖于严格的因果时序（Happens-Before）。当事件分布在 128 个独立的 Per-CPU 队列中时：
-- 每个核心的事件独立推进其内部局部时间戳；
-- 用户态 Agent 必须通过 `epoll` 监听 128 个文件描述符，并在用户态应用层维护一个大根堆/优先队列进行跨流归并排序；
-- 这种在用户态的“事后拼接”不仅增加了 CPU 排序开销，而且在面对不同 CPU 核心的时钟微小漂移（TSC Drift）时，极易产生逆序错觉。
+### 1.2 跨核因果序为何在用户态瓦解
 
-### 1.3 两次拷贝开销：栈空间限制与 `memcpy` 惩罚
+每个 Per-CPU ring 独立推进自己的写指针，内核没有为跨核事件提供单一序列化点。用户态 Agent 只能监听 N 个 fd，再按时间戳做归并排序。
 
-eBPF 虚拟机的栈空间被严格限制在 **512 字节**。当开发者需要向用户态输出一个较大的事件结构体（例如包含 HTTP 请求头或完整的网络包元数据，尺寸达 400 字节以上）时：
-1. 开发者必须先在 eBPF 栈上初始化结构体，若超过 512 字节则必须借助 Per-CPU Array Map 作为临时中转堆空间；
-2. 随后调用 `bpf_perf_event_output()`，内核底层执行内存拷贝，将数据由栈/临时 Map 复制进内核 Perf 物理页中。
-在高频追踪场景（如每秒数十万次 syscall 调用），密集的内存拷贝不仅吞噬 L1/L2 数据缓存，更大幅拉长了探针函数的执行开销。
+排序本身已经消耗 CPU；更隐蔽的问题是时钟。不同核心的 TSC 存在微小漂移，按时间戳拼接可能制造逆序错觉。因果序本应由内核在分配槽位时确定，却被推迟到用户态事后重建。
+
+### 1.3 栈上限为何把写入变成两次拷贝
+
+eBPF 虚拟机的栈被限制在 512 字节。事件结构体一旦超过这个上限，开发者必须借助 Per-CPU Array Map 作为临时中转，再调用 `bpf_perf_event_output()`。
+
+后者会把数据从栈或临时 Map 复制进 Perf 物理页，形成至少一次完整 `memcpy`。高频追踪下，这次拷贝会持续挤占 L1/L2 数据缓存，也拉长了探针函数在内核中的停留时间。
+
+| 硬伤 | 随什么增长 | 直接后果 | Ring Buffer 的对应改动 |
+| --- | --- | --- | --- |
+| 固定内存 | CPU 核数 $N$ | 每核一份 ring，$O(N)$ 膨胀 | 全核共享一条 ring，$O(1)$ |
+| 事件顺序 | 跨核并发度 | 用户态多流归并，受时钟漂移干扰 | 全局 `producer_pos` 串行分配槽位 |
+| 写入拷贝 | 事件大小与频率 | 栈/临时 Map → Perf 页的 `memcpy` | `reserve` 返回槽位指针，就地写入 |
+
+> **表 1**：Perf Buffer 的三类成本分别随核数、并发度与事件频率增长，Ring Buffer 针对每一项改动了资源归属或写入路径。
 
 ---
 
-## 二、 架构破局：BPF Ring Buffer 的系统全景
+## §2 共享 MPSC 队列如何把内存与排序成本收敛为 O(1)
 
-为了彻底终结上述缺陷，Linux 5.8 引入了全新的 `BPF_MAP_TYPE_RINGBUF`。它在设计哲学上回归了计算机经典的 **MPSC（Multi-Producer Single-Consumer，多生产者单消费者）** 共享内存队列。
+Linux 5.8 引入的 `BPF_MAP_TYPE_RINGBUF` 把拓扑反过来：所有 CPU 共享同一组物理页，生产者通过一个 64 位原子游标申请槽位，消费者只有一个。
 
 ```mermaid
 flowchart LR
+    %% 不变量：所有生产者竞争同一个 producer_pos，槽位顺序即预留顺序
     subgraph KernelSpace["内核空间 (多生产者 CPU 0..N)"]
         direction TB
         E1["CPU 0: reserve(len)"]
@@ -91,34 +113,44 @@ flowchart LR
     Submit1 -.->|"按阈值唤醒"| Epoll
 ```
 
-### 2.1 核心收益与物理指标对比
+> **图 1**：全核共享一条 ring 后，内存与唤醒通道从 O(N) 收敛为 O(1)，但所有 CPU 的槽位顺序被同一个 `producer_pos` 串行化。
 
-通过将拓扑由 Per-CPU 收敛为全核共享，BPF Ring Buffer 带来了质的飞跃：
+共享游标把“谁先写”从完成顺序改成预留顺序。生产者执行原子加法，拿到的返回值就是自己在全局序列中的位置；这把跨核排序从用户态的归并堆，前移为内核中的一次原子操作。
 
-| 关键特性 | Perf Event Array (`PERF_EVENT_ARRAY`) | BPF Ring Buffer (`RINGBUF`) | 架构优势来源 |
+### 2.1 全局游标如何把并发写入排成一条序
+
+`producer_pos` 只增不减，原子加法返回的旧值决定槽位起点。即使 CPU 1 比 CPU 0 更晚开始预留、却更早写完，它在序列中的位置仍然由预留时刻决定。
+
+这条不变量是后续所有机制的基础：消费者只要按 `consumer_pos` 顺序推进，就能还原内核视角的因果序。代价是它不能跳过任何一个尚未提交的槽位。
+
+### 2.2 收益与代价落在同一张表
+
+| 关键特性 | Perf Event Array（`PERF_EVENT_ARRAY`） | BPF Ring Buffer（`RINGBUF`） | 代价或收益来源 |
 | :--- | :--- | :--- | :--- |
-| **内存拓扑** | Per-CPU 独立环形缓冲区 | **全核共享单一环形缓冲区** | 内存开销从 $O(N)$ 降至 $O(1)$ 常数级 |
-| **128 核内存消耗** | 16MB $\times$ 128 = **2048 MB (2GB)** | **16 MB (恒定)** | **节约 99.2% 的物理内存** |
-| **事件时序保证** | 跨核无序，依赖用户态归并排序 | **全局绝对物理因果时序** | 单一原子 `producer_pos` 序列化分配 |
-| **内存拷贝次数** | 至少 1 次完整内核 `memcpy` | **0 次（直接在目标物理页就地写）** | `bpf_ringbuf_reserve` 返回槽位直接指针 |
-| **用户态消费接口** | 需对 $N$ 个文件描述符循环轮询 | **单一 `epoll_fd`** | 消除多路复用上下文切换与线程争用 |
-| **内核版本要求** | Linux 4.3+ | **Linux 5.8+** | 需现代内核运行时支持 |
+| **内存拓扑** | Per-CPU 独立环形缓冲区 | 全核共享单一环形缓冲区 | 内存开销从 $O(N)$ 降至 $O(1)$ |
+| **128 核内存消耗** | 16MB $\times$ 128 = 2048 MB | 16 MB（恒定） | 按此配置计算约省 99.2% 缓冲区内存 |
+| **事件时序保证** | 跨核无序，依赖用户态归并 | 全局物理因果序 | 单一原子 `producer_pos` 串行分配 |
+| **内存拷贝次数** | 至少 1 次完整内核 `memcpy` | 0 次（目标物理页就地写） | `reserve` 返回槽位直接指针 |
+| **用户态消费接口** | 需对 $N$ 个文件描述符轮询 | 单一 `epoll_fd` | 消除多路复用与线程争用 |
+| **内核版本要求** | Linux 4.3+ | Linux 5.8+ | 需现代内核运行时支持 |
+
+> **表 2**：共享拓扑把内存与描述符成本收敛为常数，但把每核独立的溢出域合并成一个全局域。
+
+表 2 的最后一列不是免费收益。共享 ring 把每核独立的溢出域合并成一个全局域：消费者一旦落后，所有生产者会在同一个环上排队；环满时，丢事件也不再局限于某个 CPU。
+
+NUMA 机器上还有一层成本：共享物理页对部分核心是远端内存，跨节点访问延迟高于本地节点。Ring Buffer 换来的是全局序与常数级内存，不是零成本。
 
 ---
 
-## 三、 隐藏的黑魔法：双重虚拟内存映射（Double Mmap）
+## §3 双重虚拟内存映射如何消除环形回绕拷贝
 
-环形缓冲区（Ring Buffer）在软件工程中最令人头疼的问题莫过于**环形边界折返（Wrap-Around）**：
-当缓冲区大小为 16MB，生产者写入一个位于 15.99MB 位置的 32KB 事件时，该事件在物理上会被切断为两半：前 10KB 落在物理内存尾部，后 22KB 绕回物理内存头部。
+环形缓冲区最容易被低估的边界是回绕。假设环大小为 16MB，生产者要在 15.99MB 处写入一个 32KB 事件，这段数据在物理上会被切成尾部和头部两段。
 
-在传统实现中，消费者若想读取一段连续内存，内核必须做两件事之一：
-1. 强迫用户态进行二次内存拼接拷贝；
-2. 禁止跨边界写入，将尾部 10KB 填充为无用的 Padding 空白，造成严重的内存碎片。
-
-Andrii Nakryiko 在 `kernel/bpf/ringbuf.c` 中采用了一个极其精妙的**虚存折叠机制**：
+传统实现只有两条路：让消费者做二次拼接拷贝，或在尾部填充空白、禁止跨边界写入。前者增加读路径开销，后者浪费空间，二者都把回绕成本留在了数据通路里。
 
 ```mermaid
 flowchart LR
+    %% 不变量：虚拟区间 [0,2S) 的两半映射到同一组物理页
     subgraph PhysicalMemory["真实物理页 (共 N 页，例如 16MB)"]
         direction TB
         P0["Page 0"]
@@ -143,53 +175,63 @@ flowchart LR
     P0 === V0
     P1 === V1
     PN === VN
-    
+
     P0 === V0_dup
     P1 === V1_dup
     PN === VN_dup
 ```
 
-### 3.1 虚拟地址空间的二次映射机理
-- 当调用 `mmap()` 映射 BPF Ring Buffer 时，内核分配了大小为 $2 \times S$（即两倍物理大小）的连续**虚拟内存地址区间**；
-- 紧接着，内核将这一份物理页帧（Physical Page Frames）**在页表中连续映射了两次**！
-  - 虚拟地址 $[0, S)$ 映射到物理页 $[0, N-1]$；
-  - 虚拟地址 $[S, 2S)$ **再次精准映射回同一个物理页 $[0, N-1]$**！
+> **图 2**：同一组物理页被映射到两段相邻虚拟地址，跨过环尾的访问在页表层被折回环首，数据通路不再出现分片。
 
-### 3.2 带来的工程奇迹：绝对平坦的零拷贝寻址
-当生产者或消费者跨越边界 $S$ 时，指针无需做任何取模判断或折返包装，直接递增访问虚拟内存：
-- 访问第 $S + 100$ 字节，硬件 MMU 的页表会自动将其翻译到物理页的第 100 字节！
-- **无论是内核还是用户态代码，面对的永远是一段 100% 连续的线性内存空间**。所有变长结构体都可以毫无阻碍地进行单指针解引用，彻底消除了处理 Ring Buffer 环形断裂的全部边界逻辑与分支预测开销。
+### 3.1 同一组物理页被映射两次
+
+`mmap()` 时，内核保留 $2S$ 的连续虚拟地址，但只分配 $S$ 的物理页；页表把 $[0, S)$ 与 $[S, 2S)$ 都映射到同一组物理页。
+
+于是地址翻译满足：
+
+$$\text{PA} = \text{base} + ((\text{VA} - \text{start}) \bmod S)$$
+
+生产者和消费者看到的始终是一段连续线性地址。跨越 $S$ 时不需要取模分支，也不需要第二次拷贝，MMU 在页表层完成折叠。
+
+### 3.2 平坦寻址的代价边界
+
+Double Mmap 消除的是回绕分片，不是同步成本。它要求 ring 大小按页对齐且通常为 2 的幂，虚拟地址空间要预留两倍；页表项也相应增加。
+
+消费者仍需用掩码把 64 位游标折回环内偏移，仍需用 acquire 语义读取头部。把“地址连续”误当成“无锁读取”，是使用这条通道时最常见的边界误判。
 
 ---
 
-## 四、 内核级无锁并发：Reserve-Submit 状态机与内存屏障
+## §4 Reserve-Submit 状态机与内存屏障如何保住因果序
 
-BPF Ring Buffer 是如何做到在多核并发、甚至不可屏蔽中断（NMI）上下文下，不使用任何全局互斥锁（Spinlock）完成高吞吐数据写入的？
+Ring Buffer 不使用全局互斥锁。它靠两个 64 位游标和一个 8 字节头部，把“预留、写入、提交”拆成三个可观察状态。
 
-其奥秘在于 8 字节头部与两条 64 位原子游标：
-- `producer_pos`：64 位全局单调递增生产者游标（内核维护）；
-- `consumer_pos`：64 位全局单调递增消费者游标（用户态只读推进）。
+- `producer_pos`：内核维护的全局单调递增生产者游标；
+- `consumer_pos`：用户态只读推进的消费者游标；
+- 每个槽位头部的 `len`：低 30 位是槽位总长度（含 8 字节头部），高 2 位是 BUSY 与 DISCARD 标志。
 
-### 4.1 记录头部定义（`struct bpf_ringbuf_hdr`）
-
-每个存入 Ring Buffer 的数据项在物理上都由一个 8 字节的头部引导：
+### 4.1 8 字节头部如何编码三个状态
 
 ```c
-/* Linux 内核 kernel/bpf/ringbuf.c 核心头部数据结构 */
+/* 不变量：len 的低 30 位是槽位总长度（含 8 字节头部），高 2 位是状态 */
 struct bpf_ringbuf_hdr {
-    u32 len;     /* 低 30 位表示真实长度，高 2 位承载状态标志 */
-    u32 pg_off;  /* 内部元数据与对齐辅助字段 */
+    u32 len;     /* 低 30 位：槽位总长度；高 2 位：BUSY / DISCARD */
+    u32 pg_off;  /* 内部页偏移与对齐辅助字段 */
 };
 
-#define BPF_RINGBUF_BUSY_BIT    (1U << 31)  /* 最高位：正在写入标志 (Busy) */
-#define BPF_RINGBUF_DISCARD_BIT (1U << 30)  /* 次高位：废弃跳过标志 (Discard) */
-#define BPF_RINGBUF_LEN_MASK    (0x3FFFFFFF)/* 低 30 位：负载长度掩码 */
+#define BPF_RINGBUF_BUSY_BIT    (1U << 31)  /* 不变量：reserve 后置位，submit 后清除 */
+#define BPF_RINGBUF_DISCARD_BIT (1U << 30)  /* 不变量：标记主动丢弃，消费者跳过 */
+#define BPF_RINGBUF_LEN_MASK    (0x3FFFFFFF)/* 不变量：取槽位长度前必须先掩掉高 2 位 */
 ```
 
-### 4.2 写入状态机流转流程
+`reserve()` 先推进游标并置 BUSY，`submit()` 在负载写完后清除 BUSY，`discard()` 则清除 BUSY 并置 DISCARD。三者的顺序不能交换：先写负载、后清 BUSY，才能保证消费者看到“未忙”时数据已经完整。
+
+屏障负责把这条顺序变成跨核可见。生产者用 `smp_store_release` 清 BUSY，消费者用 `smp_load_acquire` 读头部；release/acquire 配对后，负载写入不会被重排到标志清除之后。
+
+### 4.2 乱序提交时消费者为何必须停等
 
 ```mermaid
 sequenceDiagram
+    %% 不变量：消费者只在 consumer_pos 处推进，遇到 BUSY 立即停止
     autonumber
     participant BPF as eBPF 程序 (CPU 0)
     participant RB as Ring Buffer 内存
@@ -197,17 +239,17 @@ sequenceDiagram
     participant User as 用户态消费者 Agent
 
     BPF->>Pos: bpf_ringbuf_reserve(len=32)
-    Note over Pos: 8字节Header + 32字节对齐 = 48字节<br/>执行 atomic64_add(48, &producer_pos)
+    Note over Pos: 8字节Header + 32字节负载 = 40字节<br/>执行 atomic64_add(40, &producer_pos)
     Pos-->>BPF: 返回槽位起始指针 ptr
     Note over RB: 槽位 Header 写入:<br/>len = 32 | BPF_RINGBUF_BUSY_BIT (置忙)
-    
+
     rect rgb(240, 248, 255)
         Note over BPF,RB: 零拷贝就地构造数据 (In-Place Construction)<br/>ptr.field_a = 123<br/>ptr.field_b = 456
     end
-    
+
     alt 正常提交路径
         BPF->>RB: bpf_ringbuf_submit(ptr, flags)
-        Note over RB: smp_store_release 清除 BPF_RINGBUF_BUSY_BIT<br/>数据对消费者正式可见！
+        Note over RB: smp_store_release 清除 BPF_RINGBUF_BUSY_BIT<br/>数据对消费者正式可见
         RB-->>User: 触发 epoll 唤醒 (根据水线与 flags)
     else 异常丢弃路径
         BPF->>RB: bpf_ringbuf_discard(ptr, flags)
@@ -216,29 +258,26 @@ sequenceDiagram
     end
 ```
 
-### 4.3 内存屏障与乱序提交时的消费者阻断机制
+> **图 3**：提交路径用 release 语义发布数据，丢弃路径用 DISCARD 标记跳过；消费者只在 `consumer_pos` 处推进。
 
-并发系统中最精妙的问题是：**如果 CPU 0 先 Reserve，CPU 1 后 Reserve，但 CPU 1 却先写完并 Submit 了，消费者该怎么读？**
+考虑两个槽位的交错：
 
-考虑如下时序：
-1. **时刻 $T_1$**：CPU 0 调用 `reserve()`，拿到槽位 `[0 .. 48)`。其头部被打上 `BPF_RINGBUF_BUSY_BIT`；
-2. **时刻 $T_2$**：CPU 1 调用 `reserve()`，拿到槽位 `[48 .. 104)`。其头部被打上 `BPF_RINGBUF_BUSY_BIT`；
-3. **时刻 $T_3$**：CPU 1 迅速填充完数据，调用 `submit()`。CPU 1 执行 `smp_store_release`，清除 `[48 .. 104)` 头部的 BUSY 位；
-4. **时刻 $T_4$**：用户态消费者被唤醒，开始从当前的 `consumer_pos = 0` 读取；
-5. **核心判决**：消费者通过 `smp_load_acquire` 读取槽位 0 的头部，发现其最高位 `BPF_RINGBUF_BUSY_BIT` 依然为 1（CPU 0 还在写入）！
-   - **消费者绝对不会跳过槽位 0 去读取已经就绪的槽位 1**；
-   - 消费者立即终止当前批次的读取并退出。
-   - **原因**：一旦跳过槽位 0，全局事件的时钟偏序就被破坏了！
-6. **时刻 $T_5$**：CPU 0 完成写入并调用 `submit()`，清除 BUSY 位。
-7. **时刻 $T_6$**：消费者再次被激活，一口气连续读出槽位 0 与槽位 1，**严格还原物理因果顺序**！
+1. CPU 0 先 `reserve(32)`，拿到 `[0, 40)`，头部置 BUSY；
+2. CPU 1 后 `reserve(48)`，拿到 `[40, 96)`，头部同样置 BUSY；
+3. CPU 1 先写完并 `submit()`，清除自己的 BUSY；
+4. 消费者从 `consumer_pos = 0` 开始读，发现槽位 0 仍为 BUSY；
+5. 消费者停止本轮读取，绝不跳过槽位 0 去取已经就绪的槽位 1；
+6. CPU 0 提交后，消费者再次被唤醒，按顺序读出两条事件。
 
-这个完整的因果屏障与乱序提交阻断逻辑，已在文末 `experiments/bpf-ringbuf/ringbuf_sim.py` 中经过代码严格复现验证。
+第 5 步是设计选择，不是实现缺陷。跳过槽位 0 会让“预留顺序”与“消费顺序”脱钩，全局因果序随之失效。共享 ring 用一次停等，换取一条可验证的全序。
 
 ---
 
-## 五、 生产级 eBPF 编程实战：从内核到用户态
+## §5 生产代码如何配对预留、提交与唤醒节流
 
-### 5.1 内核态 C 代码模板：`bpf_ringbuf_reserve` 实战
+一个典型的 kprobe 写入路径只需要三步：预留槽位、就地填充、提交或丢弃。关键是不在 eBPF 栈上组装大结构体。
+
+### 5.1 reserve 失败必须显式丢弃
 
 ```c
 // SPDX-License-Identifier: GPL-2.0
@@ -246,6 +285,7 @@ sequenceDiagram
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_core_read.h>
 
+// 不变量：事件实例由 reserve 在环形缓冲页内分配，不占 eBPF 栈
 struct event {
     u32 pid;
     u32 uid;
@@ -253,10 +293,10 @@ struct event {
     u64 timestamp_ns;
 };
 
-// 定义 BPF Ring Buffer Map
+// 不变量：max_entries 必须是 2 的幂，内核按页映射
 struct {
     __uint(type, BPF_MAP_TYPE_RINGBUF);
-    __uint(max_entries, 16 * 1024 * 1024); // 必须是系统物理页大小的 2 的幂次倍 (例如 16MB)
+    __uint(max_entries, 16 * 1024 * 1024);
 } events SEC(".maps");
 
 SEC("kprobe/sys_enter_execve")
@@ -264,21 +304,21 @@ int trace_execve(struct pt_regs *ctx)
 {
     struct event *e;
 
-    // 1. 预留槽位：直接在环形缓冲物理页中切分出空间，避免占用 eBPF 512B 栈
+    // 不变量：reserve 返回环形缓冲页内指针，不是栈副本
     e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
     if (!e) {
-        // 缓冲区已满，事件丢失 (丢包指标计数在此统计)
+        // 不变量：环满时返回 NULL，事件已丢失，只能计数后返回
         return 0;
     }
 
-    // 2. 零拷贝就地写入数据 (In-place Write)
+    // 不变量：reserve 成功后必须配对 submit 或 discard，否则槽位永久 BUSY
     e->pid = bpf_get_current_pid_tgid() >> 32;
     e->uid = bpf_get_current_uid_gid();
     e->timestamp_ns = bpf_ktime_get_ns();
     bpf_get_current_comm(&e->comm, sizeof(e->comm));
 
-    // 3. 提交事件：释放 BUSY 位，交由用户态消费
-    // 可选传参 BPF_RB_NO_WAKEUP 压抑频繁软中断唤醒，由后续批次或定时器合并通知
+    // 不变量：submit 清除 BUSY，数据从此刻起对消费者可见
+    // 可选 BPF_RB_NO_WAKEUP，把唤醒合并到后续批次或定时器
     bpf_ringbuf_submit(e, 0);
     return 0;
 }
@@ -286,37 +326,44 @@ int trace_execve(struct pt_regs *ctx)
 char LICENSE[] SEC("license") = "GPL";
 ```
 
-### 5.2 唤醒节流（Wakeup Throttling）的调优合同
+`bpf_ringbuf_reserve()` 在环满时返回 NULL。此时事件已经丢失，正确动作是计数并返回，而不是自旋等待；eBPF 程序没有可睡眠的上下文，重试只会延长探针执行时间。
 
-在高吞吐网络包监控或频繁系统调用追踪中，如果每次 `bpf_ringbuf_submit` 都向用户态发送唤醒通知，系统会因为极高的中断频率与上下文切换（Context Switch）而直接跑满单个 CPU 核心。
+### 5.2 唤醒节流的三档合同
 
-为此，BPF Ring Buffer 提供了精确的唤醒控制合同：
-1. **`BPF_RB_NO_WAKEUP` 标志位**：
-   显式通知内核本条记录提交后**绝不触发任何 epoll 唤醒**。适合用于高频小事件，配合周期性心跳事件或后续满阈值事件搭便车（Piggyback）唤醒。
-2. **`BPF_RB_FORCE_WAKEUP` 标志位**：
-   强行穿透一切内核节流机制，立即发出唤醒。适用于罕见的致命告警事件。
-3. **自适应水位机制（Adaptive Notification）**：
-   默认情况下，`bpf_ringbuf` 会监控用户态消费进度。如果消费者当前正在处于非睡眠的繁忙消费循环（Active Polling）中，内核会自动跳过唤醒通知，实现硬件级的零开销自适应批处理。
+每次 `submit()` 都唤醒用户态，会让高频小事件把 CPU 耗在中断与上下文切换上。Ring Buffer 提供三个档位，把“何时通知”从数据面剥离出来。
+
+| 机制 | 行为 | 适用场景 | 代价 |
+| --- | --- | --- | --- |
+| `BPF_RB_NO_WAKEUP` | 提交后不通知 | 高频小事件，等待后续事件搭车唤醒 | 单条事件延迟不可控 |
+| `BPF_RB_FORCE_WAKEUP` | 穿透节流立即通知 | 罕见告警、必须即时处理的事件 | 可能打断批处理节奏 |
+| 自适应通知 | 消费者忙轮询时跳过唤醒 | 默认路径，兼顾吞吐与延迟 | 依赖内核对消费进度的判断 |
+
+> **表 3**：三种唤醒策略把延迟与 CPU 开销放在不同位置，选择依据是事件频率与可接受的通知延迟。
+
+默认的自适应路径会观察消费者是否处于活跃轮询；若消费者正在忙，内核跳过这次唤醒，让事件等待下一次自然轮询。这个优化减少空唤醒，但不能替代消费者自己的批处理设计。
 
 ---
 
-## 六、 本地确定性实验：MPSC 状态机与并发断言
+## §6 本地实验证明了什么，又漏掉了什么
 
-我们在仓库中构建了 `experiments/bpf-ringbuf/ringbuf_sim.py`，完整复现了多核并发 Reserve、乱序 Submit、内存屏障锁定与 Discard 丢弃语义。
-
-### 6.1 运行模拟实验
+仓库中的 `experiments/bpf-ringbuf/ringbuf_sim.py` 用确定性状态机复现了内存膨胀、BUSY 阻断、乱序提交与 DISCARD 跳过四类行为。它是模型验证，不是内核基准。
 
 ```bash
+# 不变量：脚本只模拟游标与标志位，不加载内核模块，也不产生真实 I/O
 python3 experiments/bpf-ringbuf/ringbuf_sim.py
 ```
 
-### 6.2 实验输出证据
+以下为脚本输出摘要；以 `#` 开头的行是本文附加的不变量标注，不属于脚本原始输出。
 
 ```text
+# 不变量：Per-CPU 内存按核数复制，共享环只保留一份
 PASS Per-CPU Perf Buffer 内存开销为 128 倍膨胀 | Perf Buffer=2048MB vs RingBuf=16MB
+# 不变量：BUSY / DISCARD 位占用 len 的最高两位
 PASS Busy 位掩码定义
 PASS Discard 位掩码定义
+# 不变量：BUSY 位阻止消费者越过未提交槽位
 PASS CPU 0 未提交时，消费者被 BUSY 位阻断，读取 0 条 | read=0
+# 不变量：提交后按预留顺序消费，而不是按完成顺序
 PASS CPU 0 提交后，消费者严格按预留顺序消费两条数据 | read=['CPU0_DATA', 'CPU1_DATA']
 PASS Discard 记录被消费者自动跳过，仅返回有效数据 | read=['NORMAL_DATA']
 ============================================================
@@ -324,28 +371,41 @@ ALL CHECKS PASSED: True (Total checks: 6)
 ============================================================
 ```
 
-### 6.3 证据边界
-- **本实验证明**：基于 64 位单调递增游标与 BUSY 位标志的 MPSC 状态机，能够在多核并发无锁争用下保证全局时钟与因果绝对顺序；证明了跨核乱序提交必须在屏障点暂停消费。
-- **本实验不证明**：在真实多路 NUMA 架构下，远端内存节点访问单一物理页可能造成的交叉总线延迟（QPI/UPI 互联总线开销）。在极度极端的极端写入吞吐下，Per-CPU 的无总线争用依然有其单一维度的吞吐优势。
+### 6.1 实验支持的结论
+
+- 基于单调游标与 BUSY 位的 MPSC 状态机，可以在无锁条件下维持预留顺序；
+- 跨核乱序提交必须让消费者在屏障点停等，否则因果序断裂；
+- DISCARD 记录可以被消费者安全跳过，不影响后续事件。
+
+### 6.2 实验不支持的结论
+
+- 不证明真实 NUMA 拓扑下的远端内存延迟与总线争用；
+- 不证明共享环在高争用下的缓存行开销低于 Per-CPU；
+- 不证明特定内核版本的 `reserve` 实现细节与本文伪代码逐行一致。
+
+在单核隔离或极端写入吞吐的单一维度上，Per-CPU 仍可能胜出。Ring Buffer 的判据是全局序与资源收敛，不是所有场景都更快。
 
 ---
 
-## 七、 总结与工程选型法则
+## 总结与重点回溯
 
-当你在新的性能工程或可观测项目中进行内核通道选型时，请以如下黄金法则为准绳：
+Perf Buffer 与 Ring Buffer 的分歧，不在“新 API 替代旧 API”，而在事件通道把成本放在哪里：Per-CPU 把成本摊到每核内存与用户态排序，共享环把成本集中到全局游标与队头停等。
 
-1. **新系统无脑首选 Ring Buffer**：
-   只要目标环境运行在 **Linux 5.8 及以上内核**，无论业务吞吐高低，一律优先采用 `BPF_MAP_TYPE_RINGBUF`。它能够为你节省 90% 以上的物理内存并直接消灭用户态多流排序带来的技术债。
-2. **警惕栈空间超标，善用 Reserve-Submit 范式**：
-   不要再在 eBPF 程序内通过局部变量组装几百字节的大结构体；优先使用 `bpf_ringbuf_reserve` 直接在环形缓冲物理页中开辟内存就地写入。如果条件校验失败，立即调用 `bpf_ringbuf_discard` 释放，实现性能最优的零拷贝。
-3. **老旧内核的降级兜底**：
-   如果软件必须兼容 CentOS 7 / Ubuntu 18.04 等运行低版本（< 5.8）内核的宿主机，采用 `libbpf` 的抽象层，以条件编译或运行时探测（Feature Probing）方式回退到 `perf_buffer`，但在配置 Per-CPU 尺寸时必须根据机器物理核心数动态缩小单核缓冲，防止撑爆整机显存与内存。
+选型时先回答三个问题：事件是否需要跨核全序？消费者能否接受单环丢包域？内核版本是否支持 5.8+。三个答案都偏向“是”，Ring Buffer 的 O(1) 资源模型才成立。
 
----
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表与证据 |
+| --- | --- | --- | --- |
+| Per-CPU 内存随核数线性增长 | 每核独立缓冲且 N 较大时成立；小核数下差异有限 | §1.1 | 表 1、图 1、`ringbuf_sim.py` |
+| 全局序由 `producer_pos` 串行化 | 消费者必须单线程推进，不能并行消费同一环 | §2.1、§4.2 | 图 1、图 3 |
+| Double Mmap 消除回绕分片拷贝 | 需 2S 虚拟地址、页对齐与 2 的幂环大小 | §3 | 图 2 |
+| BUSY 位阻止越过未提交槽位 | 依赖 8 字节头部与 release/acquire 配对 | §4.1、§4.2 | 图 3、头部源码切片 |
+| 共享环把局部溢出变成全局阻塞 | 单消费者、单环；消费者落后时所有生产者排队 | §2.2 | 表 2 |
+| 唤醒节流需按事件频率选择 | 高频小事件适合 NO_WAKEUP，告警适合 FORCE | §5.2 | 表 3 |
+| 旧内核回退 Perf Buffer | Linux < 5.8 或需要单核隔离时 | §1、§6 | 表 1 |
 
-## 参考资料与内核源码依据
+## 参考资料
 
-1. **Linux Kernel Source Code (kernel/bpf/ringbuf.c)** - BPF Ring Buffer 完整内核源码实现与内存映射逻辑。
-2. **Andrii Nakryiko: BPF ring buffer: two years later (2022)** - 深入解析了设计 MPSC 环形缓冲区的最初动机与经验总结。
-3. **LWN.net: BPF ring buffers (2020)** - 详细阐述了双重虚拟内存映射（Double Mmap）的设计原理。
-4. **libbpf Documentation (src/ringbuf.c)** - 用户态消费者 API、epoll 包装器与自适应水位调优说明。
+1. **Linux Kernel Source Code（`kernel/bpf/ringbuf.c`）** - BPF Ring Buffer 的队列、头部标志与双重映射实现。
+2. **Andrii Nakryiko：BPF ring buffer: two years later（2022）** - 设计动机、MPSC 取舍与两年后的使用经验。
+3. **LWN.net：BPF ring buffers（2020）** - 双重虚拟内存映射与用户态消费接口的背景说明。
+4. **libbpf Documentation（`src/ringbuf.c`）** - `ringbuf__poll`、epoll 包装与唤醒节流接口。

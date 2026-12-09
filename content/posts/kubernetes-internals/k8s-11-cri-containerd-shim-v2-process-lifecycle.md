@@ -1,8 +1,8 @@
 ---
-title: "containerd-shim-v2 进程生命周期：CRI gRPC 接口、OCI runc 与 live-restore 无损热升级"
+title: "containerd-shim-v2 进程生命周期、CRI gRPC 与 live-restore 热升级"
 description: "为什么 Kubernetes 执意废弃使用多年的 Dockershim？在现代云原生架构中，Pod 启动时底层经历了怎样的 CRI gRPC 调用链路？深度拆解 containerd-shim-v2 进程的物理职责：为什么它必须作为容器主进程的直接父进程存在？剖析标准输入输出 FIFO 管道与退出码收集机制；终极揭秘生产环境中 containerd 守护进程升级或异常崩溃时，业务容器如何凭借 live-restore 机制实现真正的不死身与零停机热升级。"
 publishedAt: "2026-06-22"
-updatedAt: "2026-10-29"
+updatedAt: "2026-12-06"
 tags: ["Kubernetes", "CRI", "containerd", "shim-v2", "runc", "OCI", "容器运行时", "面试题", "系统设计"]
 category: "系统架构设计与资深实战"
 draft: false
@@ -10,13 +10,26 @@ featured: false
 series: "Kubernetes 架构内核与生产实战"
 ---
 
+## 前言
+
+Kubernetes 废弃 Dockershim 常被讲成生态站队，实际先是一笔架构债：旧链路要让 Kubelet 经过 Dockershim、Docker Daemon 再到 containerd，每层都要序列化一次。更反直觉的是，真正创建容器的 runc 建完就退出，容器却继续运行。
+
+容器没有跟着 runc 消失，是因为中间还有一个常驻的 `containerd-shim-v2`：它是容器主进程的直接父进程，负责收回退出码、持有标准流管道，并把容器与 containerd 的生命周期解耦。本文沿 CRI、runc、shim 与 live-restore 四层，解释这套进程拓扑为什么成立。
+
+> **核心命题卡**
+> - **核心问题**：Kubelet 启动 Pod 的 CRI gRPC 链路上，runc 建完容器为何立刻退出？containerd 被 `kill -9` 或热升级后，宿主机上的业务容器为何仍能存活？
+> - **核心机制**：runc 只用 `clone(2)`/`setns(2)`/`pivot_root(2)` 拼装 Namespaces 与 cgroups 便 `exit(0)`；`containerd-shim-v2` 作为容器主进程的直接父进程，以 `wait4()` 收割退出码并持有 stdin/stdout/stderr FIFO；新 containerd 通过 `/run/containerd/io.containerd.runtime.v2.task/` 下的 `address` 文件重连 shim。
+> - **适用边界**：结论成立于 CRI + OCI + shim-v2 架构；`live-restore` 保障的是 daemon 重启期间既有容器存活，期间节点仍无法处理新建 Pod 的 CRI 请求。
+> - **关键证据**：KEP-2221、OCI Runtime Specification v1.0.2、containerd shim v2 架构文档，以及 Linux `wait4(2)`、`fifo(7)`、`clone(2)` 手册。
+
 **TL;DR：** 许多工程师误以为 Kubernetes 放弃 Docker 是一次纯粹的生态政治站队，却忽略了其背后极其沉重的架构性能债务：早期 Kubelet 必须通过内置的 **Dockershim** 转换为 Docker HTTP API，再由 Docker Daemon 转换为 containerd，链路冗长且带来高额内存膨胀与延迟损耗。Kubernetes 制定 **CRI（Container Runtime Interface）gRPC 接口** 并剥离 Dockershim 后，直连标准的轻量运行时 **containerd**。在容器创建过程中，低级运行时 **runc** 仅负责调用内核系统调用拼装好 Namespaces 与 cgroups 后便立刻退出销毁；而真正默默常驻在后台、守护每个 Pod/容器的守护神是 **`containerd-shim-v2`**。它充当容器主进程的直接父进程，死锁住标准流 FIFO 管道并接管退出状态码。正是因为 shim 进程在操作系统层级与 containerd 守护进程彻底解耦脱钩，才使得生产节点在进行 containerd 核心升级或遭遇 Daemon 异常崩溃时，宿主机上的所有业务容器得以凭借 **`live-restore`** 机制毫发无损地持续运行。
 
 ---
 
-## 一、 核心痛点与演进背景：从“Dockershim 彻底移除”到“shim 进程树存亡”的连环追问
+## §1 Dockershim 的多层转换把 Pod 启动链路拉长
 
 ```text
+# 不变量：三个问题分别指向调用链、shim 的存在意义与 daemon 崩溃后的存活。
 核心架构挑战：
   "Kubernetes 在 1.24 彻底移除了 Dockershim，现在主流生产集群都使用 containerd。
    请问当 Kubelet 启动一个 Pod 时，从 CRI 调用到业务进程跑起来，底层到底经历了哪几层调用？
@@ -49,7 +62,8 @@ series: "Kubernetes 架构内核与生产实战"
 ### 1.3 容器运行时架构演进史：从巨石 Docker 到轻量 containerd
 
 ```mermaid
-flowchart TB
+%% 不变量：旧架构的每一层转换都增加一次序列化；新架构不再经过 Docker Daemon。
+flowchart LR
     subgraph LegacyArch["旧版 Kubernetes (v1.24 之前): 冗长臃肿的 Dockershim 架构"]
         direction TB
         Klet1["Kubelet"] -->|CRI gRPC| DShim["Dockershim (内置于 Kubelet 源码中)"]
@@ -68,17 +82,20 @@ flowchart TB
     end
 ```
 
+> **图 1**：旧架构要经 Dockershim 与 Docker Daemon 两次转换；新架构 Kubelet 直连 containerd，再经 shim 落地。
+
 在旧架构中，每一次 Pod 的启动或状态查询，都要在内存中跨越 3 种协议（gRPC、REST、Unix Socket）并经历 4 次序列化与反序列化，极大拖慢了集群调和吞吐。现代架构将链路精简到极致：**Kubelet 直接与 containerd 对话，containerd 专心负责镜像拉取与生命周期管理，底层彻底标准化。**
 
 ---
 
-## 二、 CRI 规范解密：Kubelet 与 Runtime 的 gRPC 契约
+## §2 Kubelet 通过 CRI gRPC 把创建请求交给运行时
 
 Kubernetes 官方定义的 **CRI（Container Runtime Interface）** 是一套严密的 gRPC 协议，Kubelet 是客户端，运行时（如 containerd、CRI-O）是服务端。
 
 ```mermaid
 sequenceDiagram
     autonumber
+    %% 不变量：runc 退出后容器主进程的父进程必须是 shim，容器不随 runc 消失
     participant Klet as Kubelet
     participant CRI as containerd (CRI Plugin)
     participant Shim as containerd-shim-v2
@@ -107,13 +124,15 @@ sequenceDiagram
     CRI-->>Klet: ContainerID 返回给 Kubelet
 ```
 
+> **图 2**：Kubelet 的 RunPodSandbox 与 CreateContainer 经 CRI gRPC 到达 containerd，shim 再调 runc 创建，runc 启动后退出。
+
 CRI 接口规范清晰地拆分为两个独立的服务：
 1. **`RuntimeService`**：负责生命周期管理，包括 `RunPodSandbox`、`StopPodSandbox`、`CreateContainer`、`StartContainer`、`StopContainer`、`Exec` 等；
 2. **`ImageService`**：负责镜像操作，包括 `ListImages`、`PullImage`、`RemoveImage`、`ImageStatus`。
 
 ---
 
-## 三、 OCI 规范与 runc 短暂的一生
+## §3 runc 只负责拼装内核隔离，建完就退出
 
 在容器技术栈中，必须严格区分**高级运行时（High-Level Runtime）**与**低级运行时（Low-Level Runtime）**：
 
@@ -121,6 +140,8 @@ CRI 接口规范清晰地拆分为两个独立的服务：
 | --- | --- | --- |
 | **高级运行时 (High-Level)** | `containerd`, `CRI-O` | 接收 CRI gRPC 请求、管理镜像下载解压、处理网络 CNI 挂载、管理存储卷、调度与看护容器进程 |
 | **低级运行时 (Low-Level)** | `runc`, `crun`, `kata-containers` | 遵循 OCI Runtime Spec 规范，解析 `config.json`，直接调用 Linux 内核系统调用创建受限进程 |
+
+> **表 1**：高级运行时与低级运行时的职责边界。
 
 ### 3.1 runc 为什么不能一直活着？
 
@@ -139,7 +160,7 @@ CRI 接口规范清晰地拆分为两个独立的服务：
 
 ---
 
-## 四、 containerd-shim-v2 的物理职责与进程拓扑
+## §4 shim 作为容器父进程，收回退出码并守住 IO 管道
 
 如果让新创建的容器进程直接挂在操作系统 `PID 1`（systemd/init）之下，或者挂在 `containerd` 主进程之下，会引发严重后果：
 1. **`PID 1` 孤儿回收危机**：若挂在 systemd 下，容器崩溃时其退出状态码（Exit Code）会被 systemd 自动回收，上层的 containerd 将永远无法精准捕获应用到底是 `0` 正常退出、`137` OOM 还是 `139` 段错误；
@@ -148,6 +169,7 @@ CRI 接口规范清晰地拆分为两个独立的服务：
 为了从根本上解决这一物理断层，**`containerd-shim-v2`** 应运而生。
 
 ```mermaid
+%% 不变量：容器主进程的父进程必须是 shim；runc 退出后不得让容器直接挂到 PID 1。
 classDiagram
     class Systemd {
         +PID 1
@@ -174,9 +196,12 @@ classDiagram
     ContainerdShimV2 *-- UserAppProcess : Direct Parent & IO Guardian
 ```
 
+> **图 3**：runc 退出后，容器主进程的父进程是 shim；shim 再挂在 systemd 下，与 containerd 解耦。
+
 ### 4.1 shim-v2 的三大核心物理使命
 
 ```mermaid
+%% 不变量：shim 不随 containerd 退出而销毁；它由 systemd 托管。
 flowchart LR
     subgraph ShimResponsibilities["containerd-shim-v2 核心职责"]
         direction TB
@@ -185,6 +210,8 @@ flowchart LR
         R3["3. 拓扑解耦与独立自治<br/>不随 containerd daemon 退出而销毁<br/>内存开销极低 (仅约 3~5MB C/Go 极简进程)"]
     end
 ```
+
+> **图 4**：shim 同时承担退出码收割、FIFO 管道持有与拓扑解耦三项职责。
 
 1. **退出状态码与信号转发（Exit Code Harvesting）**：
    shim 进程作为容器主进程的直接父进程，通过调用内核系统调用 `wait4(pid, &status, WNOHANG, &rusage)` 持续监听子进程退出。当业务进程终止时，shim 第一时间拿到退出码，并将其缓存在本地内存中，等待 containerd 随后拉取；
@@ -195,7 +222,7 @@ flowchart LR
 
 ---
 
-## 五、 生产大考：containerd 守护进程崩溃或热升级，业务容器会死吗？
+## §5 live-restore 让 daemon 重启不波及既有容器
 
 在生产运维中，SRE 最常面临的操作是**节点运行时补丁升级（如修复 containerd 高危 CVE 漏洞）**。
 如果重启 containerd 会导致上面的所有业务 Pod 漂移重启，集群升级将是一场灾难。
@@ -208,6 +235,7 @@ flowchart LR
   # 开启无损存活恢复
   [plugins."io.containerd.grpc.v1.cri".containerd]
     # 允许守护进程重启时不杀业务容器
+    # 不变量：容器主进程的父进程是 shim 而非 containerd，daemon 重启不会级联回收容器进程
 ```
 
 当开启 `live-restore`（默认在现代 Kubernetes 发行版中均处于激活状态）后，containerd 的重启对业务容器是**完全零感知**的：
@@ -215,6 +243,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     autonumber
+    %% 不变量：daemon 与 shim 仅通过 Unix Socket 通信，daemon 退出不级联杀死 shim/容器
     participant Op as SRE 工程师 / 系统升级
     participant Ctrd as containerd Daemon (PID 1204)
     participant Shim as containerd-shim-v2 (PID 4589)
@@ -235,6 +264,8 @@ sequenceDiagram
     Note over Ctrd,App: 整个重启过程耗时 < 500ms，业务容器运行未受毫秒级中断!
 ```
 
+> **图 5**：containerd 退出后 shim 与容器继续运行；新 daemon 扫描 address 文件重连 shim。
+
 ### 5.2 状态恢复的物理文件根基
 
 containerd 在重启后，之所以能精准找回宿主机上的所有存活容器，依靠的是 Linux 运行目录 `/run/containerd/io.containerd.runtime.v2.task/` 下持久化的状态文件：
@@ -247,63 +278,64 @@ containerd 在重启后，之所以能精准找回宿主机上的所有存活容
     ├── init.pid    # 记录容器主进程在宿主机上的真实物理 PID
     ├── log.json    # shim 进程日志配置
     └── shim.pid    # 记录 containerd-shim-v2 自身的物理 PID
+
+# 不变量：只要 shim.pid 对应进程仍存活，新 containerd 就能凭 address 重新 connect 接管
+# 不变量：init.pid 是宿主机视角的真实 PID，容器内看到的 PID 1 只是 Namespace 映射
 ```
 
 新启动的 containerd 进程只需要遍历这个目录，读取 `address` 文件并重新发起 `connect()`，即可与每一个正在看护容器的 `shim` 重新恢复心跳同步，实现了极致优雅的架构解耦。
 
 ---
 
-## 六、 架构决策复盘与生产级核心要点总结
+## §6 工程落地先封住不可逆操作
 
-```mermaid
-mindmap
-  root((CRI 与 containerd-shim-v2 架构))
-    演进动机
-      移除 Dockershim 消除 4 层调用冗余
-      全面拥抱轻量标准化 CRI gRPC
-    调用分层
-      Kubelet 调度声明
-      containerd 高级编排与镜像
-      containerd-shim-v2 进程长效看护
-      runc 瞬时内核隔离拼装工具
-    shim-v2 核心职责
-      容器主进程直接父进程
-      wait4 捕获退出码防状态丢失
-      死锁 stdin/stdout FIFO 管道
-      Pod 级别复用节省 60% 进程
-    高可用自愈
-      与 containerd 守护进程解耦
-      live-restore 零停机热升级
-      磁盘 address 重新连接恢复元数据
-```
-
-### 6.1 现场 2 分钟极速电梯演讲（高分答题模板）
-
-> **核心架构问题：**“从 Docker 废弃到 containerd 时代，Pod 启动时 containerd-shim-v2 究竟在干什么？containerd 重启容器会挂吗？”
-
-**高分应答结构（递进式穿透）：**
-
-> “**第一层（架构演进与链路精简）：**
-> Kubernetes 废弃 Dockershim 的核心驱动力是消除架构冗余。旧架构中 Kubelet 需要经过 Dockershim $\to$ Docker Daemon $\to$ containerd $\to$ runc 长达 4 级转换，内存与序列化开销巨大。现代 Kubernetes 通过标准的 **CRI（gRPC 接口）** 直接与 **containerd** 对话，分工明确：containerd 负责高层编排与镜像分发，底层由低级运行时负责容器落地。
->
-> **第二层（runc 瞬时退出与 shim-v2 的三大物理职责）：**
-> 在容器启动时，底层的 **runc** 只是一个短暂的 CLI 工具，它通过系统调用拼装完 Namespaces 和 cgroups 之后便立即调用 `exit(0)` 自行销毁，生命周期仅几十毫秒。如果直接让容器主进程挂在操作系统 PID 1 下，其退出码会被 systemd 吃掉，且标准 IO 管道会随着 daemon 重启而破裂。
-> 因此，containerd 会在创建容器前先派生出 **`containerd-shim-v2`** 进程，充当容器进程的直接父进程：
-> 1. **捕获状态码**：调用 `wait4()` 精准回收容器主进程并记录退出码；
-> 2. **锁定 IO 管道**：持续持有 stdin/stdout/stderr FIFO 管道，避免向应用产生 `SIGPIPE`；
-> 3. **Pod 级复用**：shim-v2 支持单 Pod 共享同一个 shim 实例，大幅降低操作系统进程数。
->
-> **第三层（高可用解耦与 live-restore 生产热升级）：**
-> shim 进程在 Linux 进程树上脱钩独立运行，不受 containerd 守护进程的生命周期制约。在配置了 `live-restore` 的生产集群中，即使 containerd 被 `kill -9` 强杀或执行二进制在线热升级，**宿主机上的业务容器绝对不会死亡**。新启动的 containerd 会通过扫描 `/run/containerd/...` 下保留的套接字地址文件，在毫秒级重新连回存活的 shim 进程恢复纳管，实现真正的零停机稳定性保障。”
-
-### 6.2 生产级架构关键避坑守则
+### 6.1 生产级架构关键避坑守则
 
 1. **绝对不要混淆 containerd 与 runc 的职责**：containerd 是遵循 CRI 的高级运行时，不直接接触底层系统调用；runc 是遵循 OCI 的低级运行时，建完容器即刻退出；
 2. **切记 shim-v2 是以 Pod 为单位复用的**：很多老工程师还停留在 Docker/shim-v1 时代，误以为一个容器配一个 shim。在现代 K8s 中，同一个 Pod 内的 Pause、主业务容器和 Sidecar 共享同一个 `containerd-shim-v2`；
 3. **解释清楚 live-restore 的局限性**：虽然 containerd 重启不影响容器运行，但在重启期间，**节点无法响应新的 Pod 调度与创建请求**，因为 CRI gRPC 接口处于短暂中断状态；
 4. **熟记排障关键路径**：排查容器启动假死或僵尸进程时，直接前往 `/run/containerd/io.containerd.runtime.v2.task/k8s.io/<id>/` 查看 `init.pid` 与 `shim.pid`，是体现一线硬核排障能力的杀手锏。
 
----
+## 总结与重点回溯
+
+回到开头的问题：runc 建完容器就退出，容器为什么没死？因为 runc 只负责拼装 Namespace、cgroups 和 rootfs，退出后容器主进程的父进程是 `containerd-shim-v2`。shim 常驻，负责 `wait4` 收回退出码、持有 stdin/stdout/stderr 的 FIFO，并让容器与 containerd 的生命周期解耦。
+
+这套拓扑的边界在 live-restore：daemon 重启时既有容器继续运行，但重启窗口内节点无法处理新的 CRI 创建请求。排障时先分清问题落在 runc 的创建阶段、shim 的看护阶段还是 daemon 的连接阶段，再去看 `/run/containerd/...` 下的 `address`、`shim.pid` 与 `init.pid`。
+
+```mermaid
+%% 不变量：回顾图只收敛结论，不引入新机制
+mindmap
+  root((CRI 与 containerd-shim-v2))
+    演进
+      移除 Dockershim
+      CRI gRPC 直连
+      减少序列化层级
+    分层
+      Kubelet 调度
+      containerd 编排
+      shim 长驻看护
+      runc 瞬时创建
+    shim 职责
+      父进程收退出码
+      持有 FIFO
+      Pod 级复用
+    高可用
+      daemon 与 shim 解耦
+      live-restore
+      address 重连
+```
+
+> **图 6**：CRI、containerd、shim 与 runc 的分工回顾。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| Dockershim 链路多一层转换就多一次序列化 | 旧架构还需维护 Docker Daemon 的额外组件 | §1 | 图 1 |
+| runc 是瞬时 CLI，建完即退出 | 它只负责内核隔离拼装，不负责长期看护 | §3 | 表 1 |
+| 容器主进程的父进程必须是 shim | 直接挂 PID 1 会丢失退出码并受 daemon 重启波及 | §4 | 图 2 |
+| shim 持有 FIFO 并收割退出码 | shim 退出会导致管道破裂与状态丢失 | §4 | 图 3、图 4 |
+| live-restore 只保障既有容器存活 | 重启期间仍无法创建新 Pod | §5 | 图 5 |
+
+> **表 2**：五条判据把容器存活问题拆成创建、看护、管道与 daemon 连接四层约束。
 
 ## 参考资料与权威规范
 

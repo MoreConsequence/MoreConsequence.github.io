@@ -1,8 +1,8 @@
 ---
-title: "Kubernetes CPU Limits 的延迟陷阱：CFS 完全公平调度、cpu.cfs_quota 限流与 oom_score_adj 驱逐状态机"
+title: "Kubernetes CPU Limits 的 CFS 限流、cpu.cfs_quota 与 OOM 驱逐状态机"
 description: "为什么在生产环境中给应用配了 CPU Limits 反而频繁遭遇 P99 延迟暴涨与莫名超时？深度拆解 Kubernetes 资源管理的第一性原理：CPU Requests 如何对应 Linux CFS 调度器的 cpu.shares/cpu.weight，而 Limits 如何触发 100ms 周期内的 cpu.cfs_quota_us 强制造停（CPU Throttling）；剖析 Memory Limits 如何在内核层触发 Page Cache 回收与 OOM Killer 物理诛杀；推导 Guaranteed、Burstable、BestEffort 三大 QoS 等级与 oom_score_adj 的数学计算公式；彻底搞懂 Kubelet 节点软硬驱逐（Eviction Manager）的淘汰状态机。"
 publishedAt: "2026-06-15"
-updatedAt: "2026-10-29"
+updatedAt: "2026-12-06"
 tags: ["Kubernetes", "cgroups", "CFS调度器", "CPU Throttling", "OOM Killer", "QoS", "资源隔离", "面试题", "系统设计"]
 category: "系统架构设计与资深实战"
 draft: false
@@ -10,13 +10,26 @@ featured: false
 series: "Kubernetes 架构内核与生产实战"
 ---
 
+## 前言
+
+CPU 利用率只有 30%，P99 却出现数十毫秒尖刺；加了 CPU limits 本意是防止抢占，结果延迟更差。问题不在监控口径，而在 CFS 的 100ms 记账周期：配额一旦耗尽，容器内所有线程会被整体挂起，直到下个周期。
+
+内存走的是另一条路径：它不可压缩，触顶后内核先回收 Page Cache，回收失败就发 SIGKILL。本文用可压缩/不可压缩、CFS 周期、QoS 与 oom_score_adj、Kubelet 驱逐五条边界，解释这些现象何时成立、何时不该归因于 Kubernetes。
+
+> **核心命题卡**
+> - **核心问题**：为什么容器 CPU 利用率只有 30% 却频繁出现 P99 尖刺，而内存触顶时内核与 Kubelet 又依据什么决定先杀哪个 Pod？
+> - **核心机制**：CPU 是可压缩资源，`requests` 映射 CFS 相对权重（`cpu.shares` / `cpu.weight`），`limits` 映射 100ms 周期的 `cpu.cfs_quota_us` 硬配额，配额耗尽即触发 Throttling；内存不可压缩，`memory.max` 触顶先直接回收，回收失败即由 OOM Killer 发送 `SIGKILL`（退出码 137），QoS 通过 `oom_score_adj`（Guaranteed `-997`、BestEffort `1000`、Burstable 按 requests 占比反比例计算）决定诛杀顺序。
+> - **适用边界**：结论基于 Linux cgroups v1/v2 与 Kubelet 默认资源模型，覆盖 CPU/内存的限额、QoS 与节点驱逐；不展开 Windows 容器、GPU 等扩展资源及自定义调度器的完整归因。
+> - **关键证据**：`cpu.stat` 的 `nr_throttled` / `throttled_time`、`memory.max` 与 `/proc/<pid>/oom_score_adj` 内核接口，Kubernetes `pkg/kubelet/qos/` 与 `pkg/kubelet/eviction/` 源码，以及官方 QoS 与 Node-pressure Eviction 文档。
+
 **TL;DR：** 在许多团队将微服务迁移到 Kubernetes 的初期，常常遭遇一个反直觉的诡异故障：**应用分配了充足的 CPU Limits（如 2 核），CPU 整体利用率才 30%，但接口的 P99 延迟却莫名飙升至数秒，甚至频繁发生 RPC 调用超时**。一旦将 `resources.limits.cpu` 彻底移除，延迟立刻恢复丝滑。这背后的物理根源在于**Kubernetes 的 CPU 与 Memory 在 Linux 内核层有着截然不同的资源映射本质**：CPU 是“可压缩资源（Compressible）”，`requests` 对应 CFS 完全公平调度器的相对权重分配（`cpu.shares` / `cpu.weight`），而 `limits` 对应 CFS 硬配额限制（`cpu.cfs_quota_us`）。在默认 100ms 的配额周期内，多线程突发流量会瞬间耗尽配额，导致容器被内核**强制冰冻暂停数十毫秒（CPU Throttling）**。相反，Memory 是“不可压缩资源（Incompressible）”，一旦触顶 `memory.max` 无法回收，内核将立即激活 **OOM Killer** 强杀进程。为了在资源紧缺时维持集群秩序，Kubernetes 划分了 **Guaranteed、Burstable、BestEffort** 三大 QoS 等级，并通过精密计算宿主机 `/proc/<pid>/oom_score_adj` 分数（-997 到 1000），决定了节点内存枯竭时的物理诛杀与 Kubelet 驱逐顺序。
 
 ---
 
-## 一、 核心痛点与演进背景：从“配置 Limits 反致 P99 暴涨”到“内核诛杀驱逐”的连环追问
+## §1 CPU Limits 的 100ms 硬配额会把多线程突发冻成 P99 尖刺
 
 ```text
+# 不变量：三个问题分别指向 CPU 节流、内存 OOM 与驱逐顺序。
 核心架构挑战：
   "你们线上服务如果配置了 CPU Requests 和 Limits，为什么有时应用 CPU 利用率才 30%，P99 延迟却莫名暴涨数秒甚至超时？
    CPU 和 Memory 在 Linux 内核底层是如何被限额的？
@@ -48,18 +61,19 @@ series: "Kubernetes 架构内核与生产实战"
 ```yaml
 resources:
   requests:
-    cpu: "500m"
-    memory: "1Gi"
+    cpu: "500m"          # 不变量：requests 决定争用时的 CFS 相对权重，空闲算力仍可向上借用
+    memory: "1Gi"        # 不变量：memory requests 参与 Burstable 的 oom_score_adj 反比例计算
   limits:
-    cpu: "2000m"
-    memory: "2Gi"
+    cpu: "2000m"         # 不变量：limits 是 100ms 周期内的 cfs_quota 硬上限，触顶即被 Throttling
+    memory: "2Gi"        # 不变量：memory limits 即 memory.max，回收失败后触发 cgroup OOM Killer
 ```
 研发往往预期：该容器平时保底 0.5 核，突发峰值最高允许跑到 2 个整核。
 
 然而，一旦应用是基于多线程模型（如 Java Web 服务启动了 64 个 Worker 线程，或 Go 启动了成百上千个 Goroutine），在遇到高并发瞬时打压时，监控指标中的 CPU 利用率可能显示仅为 40%，但请求却出现了数十毫秒的悬停停顿。查看内核指标发现，容器的 `nr_throttled`（节流周期数）高达 30%~50%！
 
 ```mermaid
-flowchart TD
+%% 不变量：配额按周期重置；周期内耗尽后只能等待下一次重置，不能跨周期借额。
+flowchart LR
     subgraph PeriodicWindow["Linux CFS 100ms 时间窗口 (Period = 100,000 us)"]
         direction TB
         Quota["分配配额: Limits = 2000m = 2 核<br/>每 100ms 允许消耗 200,000 us CPU 时间"]
@@ -80,6 +94,8 @@ flowchart TD
     end
 ```
 
+> **图 1**：CFS 以 100ms 为周期记账；多线程在前 30ms 耗尽 200ms 配额，剩余 70ms 整个容器被强制挂起。
+
 这就是 **CFS 周期性限额算法（Completely Fair Scheduler Quota）** 的物理惩罚：
 - 内核默认以 `100ms`（`100,000 微秒`）作为一个记账周期（Period）；
 - `limits: 2000m` 意味着在每个 100ms 周期内，该容器内**所有线程在宿主机所有 CPU 核心上累加运行的时间上限是 200ms**；
@@ -88,9 +104,10 @@ flowchart TD
 
 ---
 
-## 二、 CPU 资源深水区：Requests 与 Limits 的内核映射
+## §2 requests 是争用权重，limits 是周期硬上限
 
 ```mermaid
+%% 不变量：requests 不设上限，limits 不保底；两者语义不可互换。
 flowchart LR
     subgraph K8sSpec["Kubernetes 资源声明"]
         direction TB
@@ -115,6 +132,8 @@ flowchart LR
     Lim --> QuotaV1
     Lim --> MaxV2
 ```
+
+> **图 2**：requests 映射 cgroups 的相对权重，limits 映射周期配额；v1 与 v2 只是接口名不同。
 
 ### 2.1 Requests 的底层本质：`cpu.shares` 与 `cpu.weight`
 
@@ -143,6 +162,7 @@ flowchart LR
 $$T_{\text{exhaust}} = \frac{\text{cfs\_quota\_us}}{N_{\text{active\_threads}}} = \frac{200,000\,\mu\text{s}}{16} = 12,500\,\mu\text{s} = 12.5\,\text{ms}$$
 
 ```mermaid
+%% 不变量：线程数越多，耗尽配额所需的物理时间越短，节流窗口越长。
 flowchart LR
     subgraph Period100ms["单周期 100ms 物理时间轴"]
         direction LR
@@ -151,6 +171,8 @@ flowchart LR
         Run --- Throttled
     end
 ```
+
+> **图 3**：16 个线程只需 12.5ms 物理时间就耗尽 2 核配额，随后 87.5ms 处于节流状态。
 
 **结论**：在整整 100ms 的窗口里，容器**只跑了 12.5ms 就把配额透支殆尽，剩下的 87.5ms 处于绝对的冰冻挂起状态！** 这就是为什么微服务 CPU 利用率仅显示 20%~30%，但 RPC 接口 P99 却经常出现 80ms~90ms 恐怖尖刺的微观物理真相！
 
@@ -164,14 +186,17 @@ flowchart LR
 | **内存硬天花板** | `memory/memory.limit_in_bytes` | `memory.max` | 绝对物理内存上限，无法回收即触发 OOM Killer |
 | **I/O 带宽限制** | `blkio/blkio.throttle.read_bps_device` | `io.max` (rbps/wbps/riops/wiops) | 单个控制组的块设备磁盘吞吐天花板 |
 
+> **表 1**：cgroups v1 与 v2 的资源控制接口对照：语义相同，文件路径与复合参数不同。
+
 ---
 
-## 三、 内存资源深水区：Page Cache 与 OOM Killer 物理杀戮
+## §3 内存不可压缩，触顶后先回收再 OOM 强杀
 
 与 CPU 这种可压缩资源不同，**物理内存是不可压缩的（Incompressible）**。CPU 超配只会带来排队和变慢，而内存超配一旦无法回收，系统将面临无法分配新内存页的死地。
 
 ```mermaid
-flowchart TD
+%% 不变量：匿名页不可回收；Page Cache 可回收，两者在 OOM 判定中的角色不同。
+flowchart LR
     subgraph MemoryPressure["容器内存逼近极限 (cgroups v2 视角)"]
         direction TB
         Used["物理内存使用量持续上涨"]
@@ -187,6 +212,8 @@ flowchart TD
     KernelReclaim -- "无法回收 (全为匿名页 Anonymous Memory)" --> MaxLine
     MaxLine --> OOMK
 ```
+
+> **图 4**：内存触顶先触发同步回收；可回收的 Page Cache 耗尽后，才进入 cgroup OOM Killer。
 
 ### 3.1 内存的真实构成：Anonymous Memory vs Page Cache
 
@@ -227,12 +254,13 @@ flowchart TD
 
 ---
 
-## 四、 Kubernetes 三大 QoS 等级判定标准
+## §4 QoS 由 requests 与 limits 的相等关系唯一决定
 
 Kubernetes 根据 Pod 内所有容器对 CPU 和内存的 `requests` 与 `limits` 的配置关系，在 Pod 准入时自动为其打上三个互斥的 **QoS 等级（Quality of Service）**。
 
 ```mermaid
-flowchart TB
+%% 不变量：QoS 在 Pod 准入时确定；运行期修改 requests/limits 会改变等级。
+flowchart LR
     subgraph QoSClassification["Kubernetes 三大 QoS 判定决策树"]
         direction TB
         Q1{"是否所有容器的 CPU 与 Memory<br/>都显式配置了 requests 与 limits，<br/>且 requests == limits？"}
@@ -250,15 +278,19 @@ flowchart TB
     end
 ```
 
+> **图 5**：QoS 判定只看 requests 与 limits 的配置关系，不看实际使用量。
+
 | QoS 等级 | 判定严格条件 | 典型业务场景 | 内核保护力度 |
 | --- | --- | --- | --- |
 | **Guaranteed** | 1. 每一个容器（包括 Init 容器）都设置了 CPU 和 Memory 的 limits 和 requests<br/>2. 且对应值的数值**绝对相等** | 核心数据库、核心金融交易路由、毫秒级敏感服务 | **最高**（只有在整机内核濒临崩溃时才会考虑） |
 | **Burstable** | 1. 不满足 Guaranteed<br/>2. 且至少有一个容器配置了 CPU 或 Memory 的 requests | 大多数常规 Web 微服务、API 服务 | **中等**（依据实际内存超配比例动态计算护身符） |
 | **BestEffort** | 所有容器都**完全没有配置**任何 requests 和 limits | 离线计算批处理、低优先级日志转储、测试验证任务 | **最低**（宿主机一旦缺内存，第一时间处决） |
 
+> **表 2**：三大 QoS 的判定条件、典型场景与内核保护力度。
+
 ---
 
-## 五、 `oom_score_adj` 数学推导与内核诛杀优先级
+## §5 oom_score_adj 按 QoS 与内存承诺反比例决定诛杀顺序
 
 当整台宿主机发生严重内存枯竭时，Linux 内核的 OOM Killer 会扫描全局所有进程，并计算每个进程的综合死亡得分（`oom_score`）：
 
@@ -268,6 +300,7 @@ $$\text{oom\_score} = \text{BadnessScore}(\text{MemoryUsage}) + \text{oom\_score
 Kubernetes 的核心把控点，就在于利用 `/proc/<pid>/oom_score_adj`（取值范围：`-1000` 到 `1000`）强行干预内核的屠杀次序！
 
 ```mermaid
+%% 不变量：只有 Guaranteed 写死 -997；Burstable 的分数随 requests 占节点容量变化。
 flowchart LR
     subgraph ScoreScale["oom_score_adj 物理分布轴 (-1000 到 1000)"]
         direction LR
@@ -279,6 +312,8 @@ flowchart LR
         Immune --- GScore --- BScore --- BEScore
     end
 ```
+
+> **图 6**：oom_score_adj 从 -1000 的系统进程到 1000 的 BestEffort，Guaranteed 固定在 -997。
 
 ### 5.1 各 QoS 等级的计算公式
 
@@ -306,11 +341,12 @@ $$\text{oom\_score\_adj} = \max\left(2, \; 1000 - \frac{1000 \times \text{reques
 
 ---
 
-## 六、 Kubelet Eviction Manager：节点级优雅自愈驱逐
+## §6 Kubelet 驱逐在内核 OOM 之前按节点水位主动止损
 
 除了内核被动的 OOM Killer 强杀之外，Kubelet 内部还运行着一个主动防范灾难的守护者——**Eviction Manager（驱逐管理器）**。
 
 ```mermaid
+%% 不变量：驱逐先于内核 OOM；硬驱逐不给宽限期，软驱逐保留优雅终止时间。
 sequenceDiagram
     autonumber
     participant Node as 物理宿主机 (Node)
@@ -336,6 +372,8 @@ sequenceDiagram
     Note over Guaranteed: 4. Guaranteed Pod 全程得到保护，不受任何驱逐影响!
 ```
 
+> **图 7**：节点内存跌破硬阈值后，Kubelet 按 QoS 与超限比例依次驱逐，Guaranteed 最后受影响。
+
 ### 6.1 硬驱逐（Hard Eviction）与软驱逐（Soft Eviction）
 Kubelet 支持配置保护阈值（如 `--eviction-hard=memory.available<500Mi,nodefs.available<10%`）：
 - **硬驱逐（Hard Eviction）**：一旦触发，Kubelet 不给任何缓冲宽限期，直接将 Pod 的 `status.phase` 改为 `Failed`，并立即强制杀掉容器，防止宿主机陷入死机；
@@ -343,55 +381,46 @@ Kubelet 支持配置保护阈值（如 `--eviction-hard=memory.available<500Mi,n
 
 ---
 
-## 七、 架构决策复盘与生产级核心要点总结
+## 总结与重点回溯
+
+回到开头的矛盾：CPU 利用率 30% 与 P99 尖刺并不冲突。利用率是周期平均值，节流看的是 100ms 预算；多线程在周期前段打满配额，后段就会被整体挂起。limits 不是“最多用多少”的软目标，而是每个周期必须重新充值的硬预算。
+
+内存的路径完全不同：它不可压缩，先回收缓存，再 OOM 强杀；Kubelet 的驱逐则发生在节点水位跌破阈值时，比内核 OOM 更早、更可控。排障时先分清资源类型与记账周期，再谈 QoS 和 oom_score_adj，才不会把节流误判成内存泄漏。
 
 ```mermaid
+%% 不变量：回顾图只收敛结论，不引入新机制
 mindmap
   root((Kubernetes 资源模型与内核隔离))
-    CPU 模型 (可压缩)
-      Requests 对应 CFS cpu.shares 相对权重
-      Limits 对应 CFS cfs_quota 绝对配额
-      100ms 周期多线程打爆触发 Throttling 延迟尖刺
-      生产建议: 关键在线服务慎配 CPU Limits
-    Memory 模型 (不可压缩)
-      RSS 常驻堆内存 vs Page Cache 缓存
-      触顶触发同步回收 Direct Reclaim
-      回收失败触发内核 OOM Killer (退出码 137)
-    QoS 等级与护身符
-      Guaranteed: req == lim 享有 -997 免死权
-      Burstable: 依据 requests 比例动态推导 2~999
-      BestEffort: 无配额写死 1000 优先处决
-    Kubelet 节点保护
-      Eviction Manager 硬驱逐与软驱逐
-      保护宿主机免于内核 Panic
+    CPU 可压缩
+      requests 对应 CFS 权重
+      limits 对应周期配额
+      多线程突发触发 Throttling
+      在线服务慎配 limits
+    Memory 不可压缩
+      RSS 与 Page Cache
+      触顶先同步回收
+      回收失败触发 OOM Killer
+    QoS 与护身符
+      Guaranteed -997
+      Burstable 按 requests 比例
+      BestEffort 1000
+    Kubelet 驱逐
+      硬驱逐立即止损
+      软驱逐保留宽限期
 ```
 
-### 7.1 现场 2 分钟极速电梯演讲（高分答题模板）
+> **图 8**：资源模型与内核隔离的判据回顾。
 
-> **核心架构问题：**“为什么线上服务配了 CPU Limits 反而频繁遭遇 P99 延迟暴涨与超时？内核与 Kubelet 是如何处理 OOM 驱逐的？”
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| CPU 节流由 100ms 周期配额触发，不由平均利用率决定 | 配额在周期内耗尽；线程数少或请求稀疏时可能不触发 | §1 / §2 | 图 1、图 3 |
+| requests 只提供争用权重，limits 才是硬上限 | 节点有空闲算力时 requests 不限制借用 | §2 | 图 2、表 1 |
+| 内存触顶先回收 Page Cache，失败才 OOM | 匿名页占比高时回收无法释放足够内存 | §3 | 图 4 |
+| QoS 由 requests 与 limits 的配置关系决定 | 运行期修改资源声明会改变 QoS | §4 | 图 5、表 2 |
+| Guaranteed 固定 -997，Burstable 按承诺反比例打分 | -1000 留给系统核心进程，普通 Pod 不可达 | §5 | 图 6 |
+| Kubelet 驱逐早于内核 OOM，按 QoS 与超限比例排序 | 节点水位阈值与驱逐策略需显式配置 | §6 | 图 7 |
 
-**高分应答结构（递进式穿透）：**
-
-> “**第一层（内核限额物理机制与 CPU Throttling）：**
-> CPU 是可压缩资源，在 Linux cgroups 中，`requests` 对应 CFS 调度器的相对权重（`cpu.shares` / `cpu.weight`），而 `limits` 对应 CFS 周期带宽配额（`cpu.cfs_quota_us`，默认以 100ms 为一个周期）。若为多线程服务（如 Java/Go）配置了 2 核的 Limits，则每个 100ms 周期最多消耗 200ms 的 CPU 累积时间。当突发并发到来时，10 个线程仅需 20ms 的物理时间就会将 200ms 配额耗尽；在当前周期的剩余 80ms 内，内核 CFS 调度器会将整个容器的所有线程直接挂起（Throttled），直到下一个周期重新充值配额，这直接导致服务 P99 延迟暴涨甚至 RPC 超时。因此在线核心业务推荐‘只配 Requests、不配 Limits’或将 Limits 放大 3~5 倍。
->
-> **第二层（内存不可压缩与内核 OOM Killer）：**
-> 内存是不可压缩资源，对应 cgroups 的 `memory.max`。容器内存由常驻 RSS 与 Page Cache 构成；当内存触顶时，内核首先触发同步回收（Direct Reclaim）尝试清理缓存；若回收后依然不足以分配新页，内核立即激活 **OOM Killer**，向容器主进程发送 `SIGKILL` 强制诛杀（进程退出码 137）。
->
-> **第三层（QoS 等级、oom_score_adj 映射与双重防线）：**
-> Kubernetes 基于 Requests 与 Limits 的关系划分为三大 QoS 等级，并直接计算宿主机 `/proc/<pid>/oom_score_adj` 分数：
-> 1. **Guaranteed**（Req == Lim）：`oom_score_adj = -997`，除系统核心组件（-1000）外拥有绝对免死权；
-> 2. **BestEffort**（无 Req/Lim）：`oom_score_adj = 1000`，宿主机承压时最优先被处决；
-> 3. **Burstable**：根据公式 $\max(\lfloor 1000 - \frac{\text{req}}{\text{node}} \times 1000 \rfloor, 2)$ 动态打分，使用超额越多越先死。
-> 在防线分工上，**cgroup OOM Killer** 是容器自身内存超额时的内核级处决；而 **Kubelet Eviction Manager** 则是宿主机物理内存濒临枯竭时（如低于 500MiB），为防止主机雪崩死机而主动由外向内发起的软/硬优雅驱逐。”
-
-### 7.2 生产级架构关键避坑守则
-
-1. **在线核心微服务慎配 CPU Limits**：业界大厂（如 Google、Uber）在线低延迟核心微服务普遍推行‘No CPU Limits’策略，或者设置 3~5 倍弹性上限，避免 CFS 周期节流；
-2. **严密监控 CPU Throttling 比例**：在 Prometheus 中监控 `container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total`，一旦节流周期占比超过 15%，必须立刻调优；
-3. **关键基础设施锁定 Guaranteed QoS**：Envoy 网关、CoreDNS、注册中心等组件，必须将 CPU 与 Memory 的 Requests 和 Limits 设为完全一致，锁定 `-997` 的免死金牌；
-4. **澄清 Java 容器内存参数**：Java 应用必须配置 `-XX:MaxRAMPercentage=75.0`，为堆外内存（Off-Heap）、Metaspace、线程栈以及 glibc 内存碎片预留出 25% 的安全缓冲，否则即使堆没满也会触发 cgroup OOM。
----
+> **表 3**：六条判据把“资源限制”拆成可压缩性、记账周期、QoS 与驱逐四层约束。
 
 ## 参考资料与权威规范
 

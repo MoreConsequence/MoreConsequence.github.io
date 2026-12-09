@@ -1,23 +1,34 @@
 ---
-title: "MCP 2026-07-28 无状态核心：删掉握手和 session 之后，多轮请求去哪了"
+title: "MCP 2026-07-28 无状态核心的握手移除与多轮请求语义"
 description: "MCP 2026-07-28 把 initialize 握手和 Mcp-Session-Id 删了：每个请求自带版本与身份、网关按头路由、list 可缓存、多轮改走 MRTR 重试。本文用一个无依赖 Node 原型验证轮询与跨实例重试，并列出三处必改的迁移点。"
 publishedAt: "2026-09-13"
-updatedAt: "2026-09-18"
+updatedAt: "2026-12-07"
 tags: ["大模型工程", "MCP", "协议设计", "Agent架构", "系统设计"]
 draft: false
 featured: false
 series: "大模型后端架构与推理加速"
 ---
 
-**TL;DR：** [MCP 2026-07-28](https://blog.modelcontextprotocol.io/posts/2026-07-28/)（2026-09-13 核对）把协议级会话删了：不再有 `initialize`/`initialized` 握手和 `Mcp-Session-Id`，每个请求自带协议版本、客户端身份与能力，任何实例都能处理，普通 round-robin 负载均衡即可。应用状态没有消失，而是显式化了——短多轮走 MRTR（服务端回 `input_required`，客户端带答案重试），长任务走 `io.modelcontextprotocol/tasks` 扩展轮询。迁移时必改三处：依赖 session 的网关粘性、服务端主动下发的 elicitation/sampling、匹配 `-32002` 的错误处理。下面 7 个本地断言全部通过，但它们只证明教学原型的控制流，不证明真实 SDK 与生产网关。
+# MCP 2026-07-28 无状态核心的握手移除与多轮请求语义
 
-本文是 [MCP 架构剖析](/writing/llm-07-model-context-protocol-mcp) 的续篇。前文第五节的三步握手状态机和第六节的网关是旧版合同；本文只回答一个新问题：**删掉握手和 session 之后，重试、多轮和网关路由的语义由谁承担？**
+**TL;DR：** MCP 2026-07-28 删除了协议级会话：不再有 `initialize` 握手和 `Mcp-Session-Id`，每个请求自带版本、身份与能力，任意实例都能处理。应用状态没有消失，而是显式化——短多轮走 MRTR 重试，长任务走 Tasks 扩展轮询。迁移必改三处：网关粘性、服务端主动下发、`-32002` 错误匹配。文末 7 个本地断言只证明教学原型控制流，不证明真实 SDK 与生产网关。
 
-![MCP 无状态多轮：换实例重试时序](../../../public/images/mcp-stateless-retry.svg)
+## 前言
 
-## 一、先看完整路径：一个请求在新版里走完什么
+本文是 [MCP 协议与服务端网关工程原理解析](/writing/ai-backend-06-mcp-protocol-engineering) 的续篇。前文第三节的 `HTTP+SSE` 传输与第四节的三步握手状态机属于旧版有状态合同；本文只回答一个新问题：删掉握手和 session 之后，重试、多轮和网关路由的语义由谁承担？
+
+> **核心命题卡**
+> - **核心问题**：删掉 `initialize` 握手与 `Mcp-Session-Id` 之后，重试、多轮输入与网关路由的语义应由谁承担，它们如何在不依赖粘性会话的前提下保持正确？
+> - **核心判断**：无状态核心不是把状态删除，而是把它从传输层搬到模型看得见的应用层。协议只保证任意实例可处理自描述请求；短多轮由 client 持有上下文发起 MRTR 重试，长任务由 Tasks 扩展显式轮询，业务连续性由 tool 颁发的 handle 显式传递。
+> - **适用边界**：适用于按 2026-07-28 规范新建或迁移的 MCP server 与网关；本地教学原型不能替代真实 SDK、多机部署与鉴权网关验证。
+> - **跳读索引**：完整请求路径 → §1；新版合同 → §2；旧版粘性根因 → §3；原型验证 → §4；迁移清单 → §5；证据与边界 → §6；结论 → §7。
+
+---
+
+## §1 自描述请求与头路由让任一实例都能处理，网关不再被会话绑架
 
 ```text
+# 不变量：每个请求自带版本、方法与身份；网关只读头，不解析 body
 client 自描述请求（版本头 + 方法头 + _meta 身份）
   → 网关只读 Mcp-Method / Mcp-Name 头路由（不解析 body）
   → 任一实例处理（无 session 存储可查）
@@ -27,9 +38,11 @@ client 自描述请求（版本头 + 方法头 + _meta 身份）
   → tools/list 带 ttlMs，client 缓存复用
 ```
 
-和旧版的唯一差别在前两步：旧版请求必须先 `initialize` 拿到 `Mcp-Session-Id`，之后每个请求都要落到“认识这个 session”的实例上；新版这两步不存在了。`server/discover` 仍然可以按需查询能力，但它是可选项，不是前置条件。
+和旧版的唯一差别在前两步：旧版请求必须先 `initialize` 拿到 `Mcp-Session-Id`，之后每个请求都要落到“认识这个 session”的实例上。
 
-## 二、新版合同：保证什么、不保证什么、调用者还欠什么
+新版这两步不存在了。`server/discover` 仍然可以按需查询能力，但它是可选项，不是前置条件。
+
+## §2 新版合同只保证路由与能力发现，业务连续性仍归调用者
 
 | 维度 | 保证 | 不保证 | 调用者仍负责 |
 | --- | --- | --- | --- |
@@ -40,24 +53,34 @@ client 自描述请求（版本头 + 方法头 + _meta 身份）
 | 鉴权 | issuer 校验（RFC 9207）、凭证与颁发者绑定、主推 CIMD | 老 DCR 客户端永远可用（已正式 deprecate，至少 12 个月窗口） | 升级授权服务与客户端注册方式 |
 | 应用状态 | 不再藏进传输层 | 无状态的 server 自动有业务连续性 | 需要跨调用状态时，自己发显式 handle 让模型回传 |
 
+> **表 1**：新版协议只把路由与能力发现标准化，多轮上下文、任务状态与业务连续性仍然显式落在调用者一侧。
+
 关键的一句官方建议值得单独记住：如果 server 需要跨调用带状态，应该从 tool 里 mint 一个显式 handle，让模型把它当参数传回来——**模型看得见的 handle，比藏在传输层看不见的 session 更可靠。**
 
-## 三、旧版为什么一定要粘性：一个失败断言
+## §3 旧版粘性的根因是状态放在传输层，路由因此被状态绑架
 
-旧版实例各持一张 session 表。client 在实例 A 上 `initialize` 拿到 `sid-1`，当负载均衡把下一个 `tools/call`（带 `sid-1`）送到实例 B 时，B 不认识这个 session，只能回 `-32002`。对照组证明协议本身没坏：同一个请求发回 A 就成功。
+旧版实例各持一张 session 表。client 在实例 A 上 `initialize` 拿到 `sid-1`，当负载均衡把下一个 `tools/call`（带 `sid-1`）送到实例 B 时，B 不认识这个 session，只能回 `-32002`。
+
+对照组证明协议本身没坏：同一个请求发回 A 就成功。
 
 ```text
+# 不变量：会话只存在于实例本地；脱离该实例的请求必被 -32002 拒绝
 PASS A1 旧版跨实例无粘性被拒绝 | code=-32002 sid=sid-1
 PASS A2 旧版同实例调用成功 | {"content":[{"type":"text","text":"ok"}]}
 ```
 
 这就是旧版网关必须做 sticky session 或共享 session 存储的根因：**状态放在传输层，路由就被状态绑架。**
 
-## 四、新版验证：轮询、头路由、缓存、跨实例重试
+## §4 原型验证：轮询、头路由、缓存与跨实例重试都不依赖会话表
 
 原型是两个新版实例 C、D，内存里没有任何会话表（源码见 `experiments/mcp-stateless/demo.mjs`，`node experiments/mcp-stateless/demo.mjs` 可重跑，原始输出见 `evidence/mcp-stateless-core/2026-09-13-local/run.out`）。
 
+![MCP 无状态多轮：换实例重试时序](../../../public/images/mcp-stateless-retry.svg)
+
+> **图 1**：MRTR 把中途上下文留在 client，实例 C 只回 `input_required`，重试落到实例 D 仍能完成——整条链路没有需要网关粘住的会话。
+
 ```text
+# 不变量：无会话表；头路由 + MRTR 重试让任意实例可处理同一逻辑调用
 PASS B1 新版任意实例可处理 | C=C D=D
 PASS B2 头路由无需解析 body
 PASS B3 list 可缓存且顺序确定 | tools=delete-db,search ttlMs=60000 fetches=1
@@ -75,6 +98,7 @@ PASS B5 未知方法返回标准 -32602 | code=-32602
 
 ```mermaid
 sequenceDiagram
+    %% 不变量：中途上下文由 client 持有，网关只需按头路由，重试可跨实例
     participant Client as Client
     participant GW as 网关（读头路由）
     participant C as 实例 C
@@ -88,7 +112,9 @@ sequenceDiagram
     D-->>Client: applied=true
 ```
 
-## 五、迁移清单：三处必改，两处可缓
+> **图 2**：同一逻辑调用在 C 上被要求补充输入，在 D 上完成重试；网关始终不需要根据 session 选择实例。
+
+## §5 迁移清单：三处必改，两处可缓
 
 **必改：**
 
@@ -98,7 +124,7 @@ sequenceDiagram
 
 **可缓（12 个月 deprecation 窗口内）：** Roots、Sampling、Logging 照常工作但不建议新实现采用；旧 HTTP+SSE 传输同样进入一年 offramp；DCR 继续兼容，但新客户端应走 CIMD。
 
-## 六、证据卡与边界
+## §6 证据卡只覆盖控制流，不能外推到真实 SDK 与生产网关
 
 | 字段 | 内容 |
 | --- | --- |
@@ -110,18 +136,45 @@ sequenceDiagram
 | 支持结论 | 传输会话是粘性的唯一根因；自描述请求 + 头路由 + MRTR 重试在控制流层面成立 |
 | 不支持结论 | 真实 Tier-1 SDK（TS/Python/Go/C#）的迁移成本、多机部署、TLS/鉴权网关、百万级工具目录的缓存收益、供应商兼容性 |
 
+> **表 2**：证据只覆盖本地原型的控制流正确性，真实 SDK 迁移成本、生产网关与跨供应商兼容性均未验证。
+
 版本事实核对日期均为 2026-09-13，来自一手来源（见参考资料）。`ttlMs` 取值、确认文案与实例名均为原型教学参数，不是规范 mandated 值。
 
-## 七、结论：传输无状态，状态显式化
+## §7 传输无状态、状态显式化，多轮语义回到模型看得见的地方
 
-回到开头的问题：删掉握手和 session 之后，多轮请求去哪了？答案是**回到了看得见的地方**——短多轮由 client 持有上下文并发起 MRTR 重试，长任务由 Tasks 扩展显式轮询，业务连续性由 tool 颁发的 handle 显式传递。网关第一次可以把 MCP 当成普通 HTTP 对待：按头路由、按头限流、缓存 list。
+回到开头的问题：删掉握手和 session 之后，多轮请求去哪了？答案是**回到了看得见的地方**——短多轮由 client 持有上下文并发起 MRTR 重试，长任务由 Tasks 扩展显式轮询，业务连续性由 tool 颁发的 handle 显式传递。
+
+网关第一次可以把 MCP 当成普通 HTTP 对待：按头路由、按头限流、缓存 list。
 
 行动清单只有三行：搜 `-32002`，搜 `Mcp-Session-Id`，搜服务端主动下发（elicitation/sampling）。这三处清零，升级就完成了大半；剩下的 DCR→CIMD 与旧传输下线，可以在 12 个月窗口里从容处理。
+
+---
+
+## 总结与重点回溯
+
+**核心设计法则：无状态核心不是消灭状态，而是把状态从传输层显式搬到应用层——协议只保证任意实例可处理自描述请求，多轮上下文与业务连续性必须由调用者用 MRTR、Tasks 或显式 handle 自己承担。**
+
+MCP 2026-07-28 撕掉的只是“套路式握手”，不是“应用状态”。只要按下面这张表逐条核对，就能判断一次迁移是真的完成了语义搬家，还是只把 session 换了个名字藏起来：
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 网关应只读 `Mcp-Method`/`Mcp-Name` 头路由 | 协议把方法与工具名放入头；旧客户端未自描述时需兼容层 | §1、§2 | 图 1、表 1 |
+| 任意实例都可处理自描述请求 | 状态不再依赖实例本地 session 表 | §1、§3 | 表 1、`run.out` B1 |
+| 多轮输入改由 client 发起 MRTR 重试 | 中途上下文由 client 持有，服务端只回 `input_required` | §1、§4 | 图 1、图 2、表 1 |
+| list 结果顺序确定且可按 `ttlMs` 缓存 | 规范只规定携带缓存提示，具体 TTL 由 server 定 | §2、§4 | 表 1、`run.out` B3 |
+| 长任务必须显式轮询并自持久化状态 | Tasks 扩展不会替 server 保存任务状态 | §2 | 表 1 |
+| 错误处理应从 `-32002` 迁移到 `-32602` | 旧错误码不再表示协议会话缺失；旧匹配会静默误判 | §4、§5 | `run.out` B5 |
+| 服务端主动请求改走 MRTR 模式 | elicitation/sampling/roots 不再是服务端直推流 | §5 | 表 1 |
+| 登录与注册方式从 DCR 迁向 CIMD | 存在至少 12 个月 deprecation 窗口 | §2、§5 | 表 1 |
+| 传输无状态不等于业务无状态 | 需要跨调用状态时仍须发显式 handle | §2、§7 | 表 1、表 2 |
+| 本地断言不能外推为生产结论 | 未验证真实 SDK、多机、TLS/鉴权与供应商兼容性 | §6 | 表 2、`run.out` |
+
+---
 
 ## 参考资料
 
 - Model Context Protocol 官方博客：The 2026-07-28 Specification，<https://blog.modelcontextprotocol.io/posts/2026-07-28/>（2026-07-28 发布，2026-09-13 核对）
 - MCP 2026-07-28 完整 changelog，<https://modelcontextprotocol.io/specification/2026-07-28/changelog>（2026-09-13 核对；SEP-2575/2567 删握手、SEP-2322 MRTR、SEP-2243 头路由、SEP-2549 list 缓存、SEP-2663 Tasks、SEP-2577 deprecations）
 - MCP 2026-07-28 规范正文，<https://modelcontextprotocol.io/specification/2026-07-28>
-- 前篇：Model Context Protocol (MCP) 深度剖析，`/writing/llm-07-model-context-protocol-mcp`（旧版三步握手与网关上下文）
+- 前篇：MCP 协议与服务端网关工程原理解析，`/writing/ai-backend-06-mcp-protocol-engineering`（旧版有状态三步握手与 `HTTP+SSE` 网关上下文）
 - 协议选型上下文：AI Agent 协议栈，`/writing/ai-agent-protocol-stack`

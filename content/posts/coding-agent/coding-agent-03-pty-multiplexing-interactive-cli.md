@@ -1,7 +1,8 @@
 ---
-title: "Linux 伪终端（PTY）多路复用与交互式 CLI：如何像人类工程师一样与 Bash 终端交互？"
+title: "Linux 伪终端多路复用与交互式 CLI 原理解析"
 description: "生产级 Coding Agent 架构与自主执行引擎第 3 篇：深度拆解 Aider、Cline 与 OpenHands 终端执行内核。从 child_process.exec 管道全缓冲阻塞、交互式 Prompt 挂起与孤儿进程泄露反例，到 Linux PTY 主从架构（Master/Slave）、ANSI 逃逸序列虚拟状态机、环形日志缓冲区与跨进程组原子熔断。"
 publishedAt: "2026-10-08"
+updatedAt: "2026-12-07"
 tags: ["Coding Agent", "Linux PTY", "TTY", "Bash", "Process Group", "大模型与智能体系统", "系统设计"]
 series: "生产级 Coding Agent 架构与自主执行引擎"
 category: "大模型与智能体系统"
@@ -9,16 +10,32 @@ draft: false
 featured: true
 ---
 
-**TL;DR：** 在自主 Coding Agent（如 Cline、Aider、Roo Code、OpenHands）的生产级演进中，**如何让大模型拥有像真实人类工程师一样执行命令、捕获输出并与 Bash 终端交互的能力**，是连接“只看不练的聊天模型”与“能跑通测试、启动开发环境的自主智能体”之间的决定性桥梁。直接调用 `child_process.exec()` 或 `subprocess.run()` 看起来轻巧，但在生产环境中会遭遇三大致命阻碍：glibc 管道全缓冲（4KB Block Buffer）导致的输出延迟卡死、交互式提问（如 `npm init`、`git commit`、`[y/n]` 确认）引发的**永久挂起死锁**，以及 `kill(pid)` 仅杀死包装壳导致的**后台孤儿进程端口泄露**。本文从操作系统底层第一性原理出发，深度拆解现代 Coding Agent 的终端运行时核心：利用 Linux/macOS POSIX 伪终端（PTY, Pseudo-Terminal）构建 Master/Slave 虚拟设备对，欺骗子进程启用行缓冲与交互模式；结合 VT100/ANSI 虚拟终端状态机实时清洗光标覆写与进度条噪音；通过无锁环形缓冲区（RingBuffer）防御日志洪泛；并基于 POSIX 进程组（Process Group, `kill(-pgid)`）实现毫秒级超长命令原子熔断。
+**TL;DR：** 在自主 Coding Agent 的生产级演进中，让模型像真实工程师一样执行命令、捕获输出并与 Bash 交互，是连接“只会聊天”与“能跑测试、能起服务”的关键桥梁。
+
+直接调用 `child_process.exec()` 或 `subprocess.run()` 看似轻巧，却会撞上三件事：glibc 管道全缓冲导致输出迟迟不刷出、交互式提问让进程永久挂起、`kill(pid)` 只杀包装壳而留下占用端口的孤儿进程。
+
+本文从 POSIX 终端语义出发，拆解现代 Coding Agent 的终端运行时：用 PTY 主从设备对恢复 `isatty` 与行缓冲，用 VT100/ANSI 状态机清洗光标覆写，用环形缓冲防御日志洪泛，并用 `kill(-pgid)` 原子收割整棵进程树。
+
+## 前言
+
+终端不是一根单向管道。它有缓冲模式、有控制终端、有会话与进程组，还有一套用转义序列描述二维屏幕的协议。
+
+`exec()` 把这些语义全部抹平成一个字符串，于是模型既看不到实时进度，也无法回答交互提问，更无法在超时后确认后台进程真的死干净。
+
+> **核心命题卡**
+> - **核心问题**：如何让 Coding Agent 在真实终端语义下执行命令：既拿到实时、可读的输出，又能响应交互，并在超时后彻底清理整棵进程树？
+> - **核心判断**：执行内核的关键不是“调用哪个 spawn API”，而是恢复三件事：TTY 缓冲语义、全双工输入通道与进程组所有权。缺一件，Agent 就会在长任务或交互式 CLI 上失效。
+> - **适用边界**：面向本地或远程开发机上的命令行执行；纯批处理、无交互、短生命周期的脚本可以直接用管道，不必引入 PTY 复杂度。
+> - **跳读索引**：管道失败 → §1；PTY 架构 → §2；ANSI 清洗 → §3；进程组熔断 → §4；环形缓冲与自愈 → §5；统一生命周期 → §6；安全围栏 → §7；总结反查 → 文末。
 
 ---
 
-## 一、 管道之殇：为什么 `child_process.exec()` 在生产环境中必然卡死？
+## §1 管道批处理为何在生产终端里必然卡死
 
 初学者在开发 Agent 时，通常会写出如下代码来执行终端命令：
 
 ```typescript
-// 典型玩具级实现：基于标准管道的子进程执行
+// 不变量：exec 只在子进程退出后一次性返回，实时流与 stdin 通道在 API 层即缺失
 const { stdout, stderr } = await execAsync("npm test");
 ```
 
@@ -26,6 +43,7 @@ const { stdout, stderr } = await execAsync("npm test");
 
 ```mermaid
 flowchart LR
+    %% 不变量：两条陷阱都源于 stdout/stdin 不是 TTY；PTY 的作用就是同时恢复这两端语义
     subgraph TrapA["陷阱 1: glibc 管道全缓冲阻塞 (4KB Block Buffering)"]
         A1["编译脚本逐行输出 (如 make / webpack)"] --> A2["stdout 不是 TTY (isatty = 0)"]
         A2 --> A3["glibc 积攒至 4096 字节才刷盘"]
@@ -39,7 +57,9 @@ flowchart LR
     end
 ```
 
-### 1. 物理缓冲区的语义反转：`isatty()` 的暗礁
+> **图 1**：管道模式下的两类假死：输出被 4KB 缓冲截留，交互提问则让子进程永远等不到输入。
+
+### 1.1 isatty 反转缓冲语义
 
 在 Linux 的标准 C 库（glibc / musl）实现中，I/O 流的缓冲行为直接取决于底层文件描述符的物理属性：
 - **当目标是终端设备（TTY）时**：标准输出（`stdout`）默认采用**行缓冲（Line Buffered）**，即每遇到一个换行符 `\n`，就立即通过系统调用刷入终端；
@@ -47,7 +67,7 @@ flowchart LR
 
 这导致许多编译、测试或爬虫命令在管道模式下，明明已经在控制台打印了多行日志，但因总长度未达到 4KB，操作系统将其死死截留在子进程内存中。大模型迟迟看不到输出，误以为进程卡死而强制打断。
 
-### 2. 交互式 Prompt 的黑洞死锁
+### 1.2 交互式提示把 exec 变成死锁
 
 现实中的命令行工具极其普遍地包含“交互式确认”：
 - `npm init` 询问包名与版本；
@@ -55,9 +75,9 @@ flowchart LR
 - `rm -i` 询问 `remove regular file 'foo'?`；
 - Python 脚本中的 `input("Enter API Key: ")`。
 
-当子进程在管道中发出此类提问时，它会阻塞在 `read(0, ...)` 系统调用上，等待标准输入写入换行。而传统的 `exec()` API 是**一次性批处理模式**（等待子进程完全退出后才返回 Promise），没有任何机制让外部 Agent 在运行中注入按键。两者形成绝对死锁，直到 10 分钟全局超时触发。
+当子进程在管道中发出此类提问时，它会阻塞在 `read(0, ...)` 系统调用上，等待标准输入写入换行。而传统的 `exec()` API 是**一次性批处理模式**（等待子进程完全退出后才返回 Promise），没有任何机制让外部 Agent 在运行中注入按键。两者形成绝对死锁，直到外层全局超时触发。
 
-### 3. 杀不死的“僵尸孤儿进程”（Orphan Process Leak）
+### 1.3 只杀父进程会留下孤儿端口
 
 当运行 `npm run dev` 启动前端开发服务器时，Node.js 会派生一个子 Shell（PID 100），该 Shell 进而派生 Vite 进程（PID 101），Vite 再派生 esbuild 编译进程（PID 102）。
 
@@ -68,16 +88,17 @@ flowchart LR
 
 ---
 
-## 二、 破局利器：POSIX 伪终端（PTY）主从架构解密
+## §2 POSIX PTY 用主从设备对恢复真实终端语义
 
 人类工程师通过 iTerm2、Alacritty 或 Windows Terminal 运行命令时，为什么从来不会遇到管道缓冲阻塞和无法交互的问题？因为人类与终端之间隔着一层极其精妙的操作系统抽象——**伪终端（Pseudo-Terminal, PTY）**。
 
-### 1. PTY 的历史脉络与物理工作原理
+### 2.1 从物理 TTY 到主从虚拟设备
 
-在 20 世纪 70 年代早期的 UNIX 系统中，计算机通过真实的物理硬件打字机（Teletypewriter, TTY）与大型机串行电缆相连。随着图形界面的普及，物理电缆演进为软件模拟的**主从虚拟设备对（Master/Slave Pair）**：
+在 20 世纪 70 年代早期的 UNIX 系统中，计算机通过真实的物理硬件打字机（Teletypewriter, TTY）与大型机串行电缆相连。图形界面普及之后，物理电缆演进为软件模拟的**主从虚拟设备对（Master/Slave Pair）**：
 
 ```mermaid
 flowchart LR
+    %% 不变量：Agent 只读写主端；子进程只看到从端，两端由内核行规程转发
     subgraph AgentSpace["Coding Agent 宿主进程"]
         AgentCore["Agent 运行时"]
         PtyMaster["PTY 主端 (Master FD)\n模拟物理键盘/屏幕"]
@@ -98,18 +119,21 @@ flowchart LR
     end
 ```
 
+> **图 2**：PTY 主从设备对把 Agent 的读写映射为键盘与屏幕，内核行规程负责回显、信号与换行转换。
+
 1. **PTY 从端（Slave FD, `/dev/pts/X`）**：
-   子进程（如 `bash` 或 `python`）将其标准输入、标准输出和标准错误全部重定向至从端设备。由于从端是正统的 TTY 字符设备，子进程在调用 `isatty(1)` 时必定返回 `1`，从而强制启用**纳秒级行缓冲与彩色终端输出**。
+   子进程（如 `bash` 或 `python`）将其标准输入、标准输出和标准错误全部重定向至从端设备。由于从端是正统的 TTY 字符设备，子进程在调用 `isatty(1)` 时必定返回 `1`，从而强制启用**行缓冲与彩色终端输出**。
 2. **内核行规程（Line Discipline, termios）**：
    位于主从两端之间的内核驱动层。负责自动处理控制字符：例如将输入的回车 `\r` 转换为换行 `\n`、处理按键回显（Echoing），以及当从主端写入 `\x03` 时，自动向从端关联的进程组广播 `SIGINT`（相当于按下了 `Ctrl+C`）。
 3. **PTY 主端（Master FD）**：
    直接暴露给 Coding Agent 的双向文件描述符。Agent 向主端写入字节，相当于人类在键盘上打字；Agent 从主端读取字节，相当于屏幕上打印出的光标与像素文本。
 
-### 2. POSIX 终端创建的标准四部曲
+### 2.2 创建受控终端的四步系统调用
 
 在 POSIX 规范下，宿主程序通过以下系统调用建立受控的虚拟终端：
 
 ```c
+// 不变量：主端归 Agent 持有，从端必须成为子进程的控制终端，才能恢复 TTY 语义
 // 1. 打开未分配的主端伪终端
 int master_fd = posix_openpt(O_RDWR | O_NOCTTY);
 
@@ -127,11 +151,11 @@ char *slave_name = ptsname(master_fd);
 
 ---
 
-## 三、 ANSI 逃逸序列虚拟状态机与视觉降噪引擎
+## §3 ANSI 状态机把二维屏幕还原成可读文本
 
 虽然 PTY 解决了交互与缓冲问题，但它引入了一个全新的副产物：**海量混乱的 ANSI 终端控制码（ANSI Escape Codes）**。
 
-### 1. 终端控制码对大模型的灾难性污染
+### 3.1 控制码对大模型是双重污染
 
 当在 PTY 下运行现代构建工具（如 npm、cargo、docker）时，输出中充斥着复杂的终端控制指令：
 - **颜色与样式码**：`\x1b[32mSUCCESS\x1b[0m`；
@@ -139,46 +163,51 @@ char *slave_name = ptsname(master_fd);
 - **屏幕清除**：`\x1b[2J`（清屏）。
 
 如果直接将这些原始字节流喂给大模型：
-1. **Token 极度膨胀**：一段简单的 10 秒进度条可能会产生数千行无意义的光标上移和重画序列，消耗数万 Token；
+1. **Token 极度膨胀**：一段持续刷新的进度条可能产生大量光标上移与重画序列，消耗可观的 Token；
 2. **语义失真**：大模型无法感知二维光标移动，它只按线性序列阅读。模型会把被擦除的旧日志和新覆盖的日志交织混读，产生严重的理解幻觉。
 
-### 2. 纯正则清洗的局限性 vs VT100 虚拟屏幕状态机
+### 3.2 正则清洗失效与 VT100 虚拟屏幕
 
 许多初级项目试图用一段简单的正则表达式清洗 ANSI 码：
 
 ```typescript
-// 脆弱的纯正则方案：无法处理 \r 光标覆写
+// 反例（不变量：纯正则只能删除转义序列，无法执行 \r 覆写，还原不出最终屏幕状态）
 const cleanText = rawOutput.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
 ```
 
 这种方案遇到以下进阶场景直接破防：
 ```text
+# 不变量：同一行的 \r 覆写只应保留最终帧，而不是把三帧串成一串
 Download: 10% \r Download: 50% \r Download: 100% \n
 ```
 纯正则清洗后，文本变成了：`Download: 10% Download: 50% Download: 100%`，三行本应在屏幕同一行原地覆盖的文本，被拼接成了连续的重复胡言乱语。
 
 ```mermaid
 flowchart LR
+    %% 不变量：输出必须是最终稳定帧，不能把历史动画帧逐条拼接后喂给模型
     PtyRawStream["PTY 原始字节流 (含 \x1b 码与 \r)"] --> VT100Parser["VT100 / X3.64 虚拟屏幕解析器"]
     VT100Parser --> ScreenBuffer["2D 虚拟屏幕矩阵 (80 列 x 24 行)\n维护光标 (x, y) 物理坐标"]
     ScreenBuffer --> ViewportExtract["视口提取器: 仅导出最终稳定渲染文本"]
     ViewportExtract --> CleanText["干净紧凑的无噪音文本 (投喂大模型)"]
 ```
 
+> **图 3**：正则只能删除转义序列，二维屏幕状态机才能正确执行 `\r` 覆写并导出最终稳定帧。
+
 **工业级解决方案**：引入轻量级 Headless 终端状态机（如 `xterm-headless` 或基于状态机的行覆写解析器）。它在内存中维护一个虚拟的二维屏幕矩阵（行号、列号与光标指针）。当收到 `\r` 时，光标指针重置回行首；当收到新字符时，真实覆盖当前行的旧字符。最终输出给大模型的，是**用户在屏幕上实际看到的静止图像文本**。
 
 ---
 
-## 四、 跨进程组原子熔断机制（Process Group Kill）
+## §4 进程组广播让超时熔断收割整棵进程树
 
 为了从根本上杜绝前文提到的后台孤儿进程（如僵尸 Vite、webpack 守护进程）导致的端口占用，Coding Agent 必须在创建子进程时，重构其**进程拓扑树**。
 
-### 1. POSIX 进程组（Process Group）与会话（Session）
+### 4.1 进程组与会话的拓扑
 
 在 Linux/Unix 内核中，每个进程除了拥有唯一的 `pid`，还拥有一个进程组 ID（`pgid`）。当通过终端启动一个管道链或复杂子进程时，内核通常将它们划归同一个进程组。
 
 ```mermaid
 flowchart LR
+    %% 不变量：信号必须发给进程组而不是单个 PID；否则只会杀掉组长，后代仍存活
     subgraph AgentHost["Agent 宿主进程 (PID 10)"]
         AgentRuntime["PTY Controller"]
     end
@@ -193,32 +222,35 @@ flowchart LR
     AgentRuntime -- "发送 SIGTERM 至 -PGID (-100)\n原子收割整棵进程树!" --> ProcessGroup
 ```
 
-### 2. 负数 PID 杀进程的底层魔法
+> **图 4**：把子进程放进独立进程组后，`kill(-pgid)` 能一次广播到整棵进程树，而不是只杀父壳。
+
+### 4.2 负数 PID 的广播语义
 
 在 C 语言与 POSIX 标准中，`kill()` 系统调用具有一个极具威力但常被忽视的特性：
 > **如果 `pid` 是负数，则信号会被广播分发给进程组 ID 等于 `|pid|` 的所有进程！**
 
 因此，当 Coding Agent 派生执行环境时：
-1. 强制在 `spawn` 参数中设置 `detached: true`（或子进程系统调用中执行 `setpgid(0, 0)`），使子进程成为一个**全新独立进程组的组长（Process Group Leader）**；
+1. 让子进程成为一个**全新独立进程组的组长（Process Group Leader）**：使用 `child_process.spawn` 时设置 `detached: true`，或在子进程启动后执行 `setpgid(0, 0)`；`node-pty` 的 `forkpty` 路径本身会创建新会话，无需额外参数；
 2. 当需要中止命令（超时、用户点击取消、或死循环熔断）时，Agent **绝不执行 `kill(child.pid)`**，而是执行：
    ```typescript
-   // 致命一击：负号通知内核广播至该进程组全员
+   // 不变量：负号通知内核广播至该进程组全员，而不是只杀组长
    process.kill(-child.pid, "SIGTERM");
    ```
-3. 等待 200 毫秒后，若仍有未响应进程，追加广播 `process.kill(-child.pid, "SIGKILL")` 彻底清除全部后代进程，确保本地开发端口被瞬间 100% 释放。
+3. 等待一个短暂宽限期后，若仍有未响应进程，追加广播 `process.kill(-child.pid, "SIGKILL")` 清除全部后代进程，确保本地开发端口被释放。
 
 ---
 
-## 五、 工业级无锁环形缓冲区与超时自愈状态机
+## §5 环形缓冲与挂起自愈把日志洪泛变成有界状态
 
 在执行类似全量单测或编译打包任务时，子进程可能会在一秒钟内输出数万行日志（例如大量重复的警告日志或大块二进制 Dump）。如果简单将其保存在内存字符串中，会引发内存泄漏；若全量塞进 Prompt，又会直接挤爆 Token 预算。
 
-### 1. 滚动环形缓冲区（Rolling RingBuffer）
+### 5.1 固定容量环形缓冲
 
 Agent 终端运行时必须内置固定容量的行级环形缓冲区：
 
 ```typescript
 export class TerminalRingBuffer {
+  // 不变量：读取顺序永远是旧→新；写指针回绕时只覆盖最旧行，容量不随日志量增长
   private buffer: string[];
   private capacity: number;
   private head: number = 0;
@@ -231,11 +263,12 @@ export class TerminalRingBuffer {
 
   public push(line: string): void {
     this.buffer[this.head] = line;
-    this.head = (this.head + 1) % this.capacity;
-    if (this.head === 0) this.isFull = true;
+    this.head = (this.head + 1) % this.capacity; // 写指针环形回绕，新行覆盖最旧行
+    if (this.head === 0) this.isFull = true;      // 指针回到起点即说明已发生过覆盖
   }
 
   public getSnapshot(): string[] {
+    // 未写满时按写入顺序返回；已满时从 head 切开，保证输出始终是旧→新的时间序
     if (!this.isFull) return this.buffer.slice(0, this.head);
     return [
       ...this.buffer.slice(this.head),
@@ -245,14 +278,15 @@ export class TerminalRingBuffer {
 }
 ```
 
-即使命令输出了 100 万行日志，内存中永远只驻留最新的 1000 行核心输出，同时在日志头部保留首屏 50 行的上下文摘要，其余中间冗余日志被自动丢弃。
+即使命令输出了 100 万行日志，内存中也只驻留最新的 1000 行核心输出；更早的日志被环形覆写丢弃，不会随命令时长无限增长。
 
-### 2. 交互式挂起自愈状态机
+### 5.2 交互式挂起的启发式自愈
 
 Agent 必须具备**自动识别终端挂起并介入**的能力：
 
 ```mermaid
 sequenceDiagram
+    %% 不变量：静默检测与提示词匹配都是启发式规则，必须允许人工覆盖或超时兜底
     participant LLM as Coding Agent
     participant PTY as PTY Session 运行时
     participant Child as Bash / 子进程 (npm install)
@@ -260,7 +294,7 @@ sequenceDiagram
     LLM->>PTY: 执行命令 "npm init"
     PTY->>Child: 启动子进程 (绑定到 /dev/pts/X)
     Child-->>PTY: 输出 "package name: (my-project)"
-    Note over PTY: 检测到已超过 3000ms 且无新输出 (Idle Quiet)
+    Note over PTY: 检测到静默窗口 (约 3 秒) 内无新输出 (Idle Quiet)
     PTY->>PTY: 启发式正则匹配: 命中交互式提问模式 (name:|y/n|\?)
     PTY-->>LLM: 触发挂起回调: 捕获待回答问题及候选输入
     LLM->>PTY: 注入按键响应 "my-awesome-tool\n"
@@ -268,9 +302,11 @@ sequenceDiagram
     Child-->>PTY: 输出 "version: (1.0.0)"
 ```
 
+> **图 5**：挂起自愈状态机在静默窗口内识别交互提示，注入按键后继续等待子进程返回。
+
 ---
 
-## 六、 完整工业级 TypeScript PTY 终端会话实现
+## §6 用一个生命周期统一 PTY 派生、熔断与输出清洗
 
 以下给出了可在生产环境中直接运行的 `PTYSessionManager` 核心实现，完整封装了 PTY 派生、独立进程组熔断、ANSI 虚拟终端清洗与超时防御：
 
@@ -292,6 +328,7 @@ export interface ExecutionResult {
 }
 
 export class PTYSessionManager extends EventEmitter {
+  // 不变量：任何退出路径都必须清掉超时定时器，并确保进程组已被收割
   /**
    * 执行单个命令并以真实终端环境捕获清洗后的输出
    */
@@ -369,7 +406,7 @@ export class PTYSessionManager extends EventEmitter {
         const { execSync } = require("child_process");
         execSync(`taskkill /pid ${pid} /T /F`);
       } else {
-        // Linux / macOS: 向负数进程组发送 SIGTERM
+        // Linux / macOS: 子进程已是新会话/进程组首进程，负数 PID 广播到整组
         process.kill(-pid, "SIGTERM");
 
         // 200ms 后补刀 SIGKILL
@@ -433,25 +470,30 @@ export class PTYSessionManager extends EventEmitter {
 
 ---
 
-## 七、 生产级防御指南：逃逸与死循环安全策略
+## §7 终端最高特权必须用分层围栏限制爆炸半径
 
 在赋予 Coding Agent 执行 Bash 终端的最高特权时，必须在控制面构筑严格的安全防护围栏：
 
 | 攻击面 / 事故类型 | 现实破坏力 | 防御机制设计 |
 | :--- | :--- | :--- |
-| **交互式死循环炸弹** | 命令进入死循环（如 `while true; do echo; done`）导致日志溢出 | 环形缓冲区硬顶截断（Max 1000 行）+ 速率限制（单秒 >1MB 输出立即触发 SIGSTOP 暂停） |
+| **交互式死循环炸弹** | 命令进入死循环（如 `while true; do echo; done`）导致日志溢出 | 环形缓冲区硬顶截断（Max 1000 行）+ 速率限制（输出速率超阈值立即触发 SIGSTOP 暂停） |
 | **危险破坏性命令拦截** | 模型误判执行 `rm -rf /` 或递归 `chmod 777` | 正则预拦截过滤器（AST-level Command Parser），对高危系统调用强制触发人类确认（HITL） |
 | **环境变量凭据嗅探** | 恶意代码诱导 Agent 打印 `env`，外泄 `AWS_SECRET_KEY` | PTY 运行时执行敏感环境变量脱敏（Secret Masking），自动将 Token 与 Key 替换为 `[REDACTED]` |
 | **终端转义序列命令注入** | 不可信输入通过构造特权 OSC 52 剪贴板注入恶意代码 | 剥除一切非常规 OSC（Operating System Command）控制码，禁用远程终端交互扩展 |
 
+> **表 1**：终端安全边界必须分层：缓冲与速率限制防资源耗尽，命令解析防破坏，脱敏与 OSC 剥除防泄露与注入。
+
 ---
 
-## 八、 总结与因果主线全景图
+## 总结与重点回溯
 
-从脆弱不堪的管道批处理，到原汁原味的 POSIX 伪终端体系，Coding Agent 的执行环境完成了从“黑盒盲猜”到“沉浸交互”的关键跨越：
+PTY 执行内核的价值，不是把命令跑起来，而是把“终端”这件事重新还给模型：缓冲语义、输入通道与进程所有权必须在同一个执行边界内成立。
+
+管道模式省掉了终端仿真，也省掉了实时性、交互能力与清理能力；PTY 模式把这些能力补回来，代价是必须长期维护跨平台终端差异、ANSI 清洗与进程组生命周期。选型的关键，是任务是否真的需要交互与实时反馈。
 
 ```mermaid
 flowchart LR
+    %% 不变量：每一段都依赖上一段成立；缺少进程组隔离时，最后一步的 kill(-pgid) 就会失效
     C1["Agent 生成命令行执行意图"] --> C2["POSIX posix_openpt() 建立虚拟终端"]
     C2 --> C3["子进程附加到 /dev/pts 从端\n强推 isatty = 1 行缓冲"]
     C3 --> C4["独立 Session 与 Process Group 隔离"]
@@ -461,12 +503,19 @@ flowchart LR
     C7 --> C8["产出纯净、确定性的结果供大模型闭环自愈"]
 ```
 
-1. **`isatty()` 是程序行为的第一道分水岭**：PTY 从端为子进程提供了最真实的终端物理假象，彻底根治全缓冲阻塞；
-2. **交互能力源于全双工的主从通道**：只有能够像人类一样向标准输入实时喂入确认键，Agent 才能自如穿梭在各种现代 CLI 工具中；
-3. **视觉降噪是保护模型认知带宽的关键**：通过虚拟状态机还原真实屏幕图像，剔除海量动画帧与控制码噪音；
-4. **进程组是避免环境污染的终极底线**：通过负数 PID 广播信号，确保每一次命令取消与超时熔断都能做到斩草除根、滴水不漏。
+> **图 6**：PTY 执行内核的六段因果链：从建立虚拟终端到进程组收割，每一步都为下一步提供必要语义。
 
-正是这套工业级 PTY 执行内核，赋予了 Coding Agent 真正掌控开发机、自主编译、自动运行测试与排障自愈的强大双手。
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 |
+| --- | --- | --- | --- |
+| 用 PTY 替代管道执行 | 需要实时输出、交互输入或 TTY 感知；纯批处理脚本可直接用管道 | §1 | 图 1 |
+| 子进程必须绑定从端 TTY | 依赖 `isatty` 切换行缓冲；对非 TTY 工具无额外收益 | §2 | 图 2 |
+| 用虚拟屏幕状态机清洗 ANSI | 需要还原 `\r` 覆写与光标移动；纯正则只能删除序列 | §3 | 图 3 |
+| 超时必须广播到进程组 | 子进程需为新会话/进程组首进程；否则负数 PID 无效 | §4 | 图 4 |
+| 输出必须落入有界环形缓冲 | 日志洪泛时防止内存无界增长；会丢弃更早日志 | §5 | 图 5 |
+| 交互挂起需启发式自愈 | 静默窗口与提示词模式都是启发式，可能误判 | §5 | 图 5 |
+| 环境变量与 OSC 需脱敏/剥除 | 防止凭据泄露与终端注入；不能替代命令级权限控制 | §7 | 表 1 |
+
+---
 
 ## 参考资料
 

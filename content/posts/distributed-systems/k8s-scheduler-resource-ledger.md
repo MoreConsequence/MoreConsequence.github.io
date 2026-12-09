@@ -1,5 +1,5 @@
 ---
-title: "K8s 调度器不是找最空的机器：filter 与 score 的两轮筛选"
+title: "K8s 调度器如何用 filter 与 score 两轮筛选决定 Pod 落点"
 description: "调度器不'选最优'，它只做两件事：先用 filter 把不合格的节点拒掉，再对剩下的打分——而且打分阶段可能根本不全量。以 Kubernetes v1.33 为版本边界复查 LeastAllocated/MostAllocated/BalancedAllocation，并用固定输入模型解释四个节点、三种策略为何会选出不同赢家。"
 publishedAt: "2026-08-10"
 updatedAt: "2026-08-17"
@@ -9,6 +9,14 @@ featured: false
 series: "系统设计手记"
 ---
 
+## 前言
+
+> **核心命题卡**
+> - **核心问题**：调度器凭什么把 Pod 放进某台节点，以及它给出的“最优”为何只是抽样范围内的相对最优？
+> - **核心机制**：filter 按 requests 账一票否决硬约束，score 对可行节点按插件权重打分；大集群只抽样打分，同分节点用 reservoir sampling 抽签。
+> - **适用边界**：机制与默认值以 Kubernetes v1.33 为版本边界；SchedulerConfiguration、发行版或版本变化后必须重新核对，且结论不对应真实用量或生产容量。
+> - **关键证据**：v1.33 源码中的 NodeResourcesFit 公式与 `numFeasibleNodesToFind`，以及四节点 8C/16GiB 固定输入教学模型输出 `least:n1 most:n3 balanced:n4`。
+
 **TL;DR：** 调度器不是"找最合适的节点"，而是两轮筛选：**filter 先砍掉不合格的（硬约束），score 再给剩下的按加权算分（软偏好）**。三个反直觉点：**filter 阶段只按 requests 记账，不看真实用量**（"requests 是调度账、limits 是运行时账"）；**score 阶段不是必须全量打分**——以 Kubernetes v1.33 源码公式为例，大集群按 `50 - n/125`（最低 5%）抽样；**同分节点之间用抽签（reservoir sampling）**，没有任何"就近"或稳定性保证。版本或 SchedulerConfiguration 改变后，这些默认值必须重新核对。
 
 
@@ -16,11 +24,14 @@ series: "系统设计手记"
 
 ![Kubernetes 调度器核心两轮筛选：Filter 过滤硬约束 vs Score 评分软偏好算法拓扑](../../../public/images/k8s-scheduler-filter-scoring-resource-ledger.svg)
 
-## 一、先说直觉错在哪：调度没有"最优"这一说
+> **图 1**：两轮筛选：filter 先砍掉不合格节点，score 再给可行节点排偏好。
+
+## §1 调度没有“最优”，只有抽样范围内的相对最优
 
 几乎所有 K8s 入门文章都会把调度形容成"给 Pod 找一台合适的机器"。正确的心智模型是三步的：
 
 ```text
+// 不变量：filter 只做否决，score 只做排序，两步都不读取容器真实用量
 排队（PrioritySort）→ 找合格节点（filter）→ 给合格节点打分（score）→ 挑分数最高的（同分抽签）
 ```
 
@@ -30,16 +41,20 @@ series: "系统设计手记"
 
 ![Kubernetes kube-scheduler 两阶段调度流水线：PreFilter -> Filter -> Score -> Reserve -> Bind](../../../public/images/k8s-scheduler-filtering-scoring-pipeline.svg)
 
-## 二、filter：否决权在谁手上
+> **图 2**：调度流水线是 PreFilter→Filter→Score→Reserve→Bind，任一阶段失败都会回到队列。
+
+## §2 filter 用 requests 账一票否决硬约束
 
 得分前先过 filter。以 Kubernetes v1.33 的默认插件配置为例，负责资源的 filter 是 `NodeResourcesFit`，规则简单到可以直接贴出核心公式：
 
 ```go
 // fit.go — 每个资源维度的硬检查
+// 不变量：只比较 allocatable - requested，容器真实用量不参与准入
 if podRequest.MilliCPU > (nodeInfo.Allocatable.MilliCPU - nodeInfo.Requested.MilliCPU) {
     return Unschedulable // "Insufficient cpu"
 }
 if podRequest.Memory > (nodeInfo.Allocatable.Memory - nodeInfo.Requested.Memory) {
+    // 不变量：任一资源维度越界即整节点出局，没有部分放行的余地
     return Unschedulable // "Insufficient memory"
 }
 ```
@@ -51,7 +66,7 @@ if podRequest.Memory > (nodeInfo.Allocatable.Memory - nodeInfo.Requested.Memory)
 
 filter 是多插件并行跑的（`parallelize.Until`），一个节点只要有一个 filter 说不，就出局，**不出局的节点才进入打分**。这个检查列表还包括 `NodePorts`（hostPort 冲突）、`VolumeBinding`（PVC 可否绑定）、`TaintToleration` 的硬版（required 污点必须有 toleration）——这些全是"一票否决"。
 
-## 三、score：默认权重与三分公式
+## §3 score 按插件权重打分，默认公式偏向均衡
 
 分是**多把尺子加权**。下面是 Kubernetes v1.33 源码快照中的默认权重示例，不是所有发行版或自定义 SchedulerConfiguration 的合同：
 
@@ -65,9 +80,12 @@ filter 是多插件并行跑的（`parallelize.Until`），一个节点只要有
 | NodeResourcesBalancedAllocation | 1 | CPU 与内存占用比例均衡 |
 | ImageLocality | 1 | 节点上已有镜像 |
 
+> **表 1**：插件权重表说明“好”的定义由插件与权重共同决定，默认权重不是唯一配置。
+
 其中跟资源相关的是 `NodeResourcesFit`（默认 LeastAllocated：**越空越好**）和 BalancedAllocation（**CPU 和内存占用率别一边倒**）。公式在 `pkg/scheduler/framework/plugins/noderesources/` 下；本文另写了一个固定输入的 Python 教学模型，只复现这三条资源计分公式，不模拟完整 scheduler framework、插件权重合并或真实节点状态（四个 8C/16GiB 节点，新 Pod 请求 1C/2GiB）：
 
 ```go
+// 不变量：三条公式都只依赖 capacity 与 requested，输入相同则输出确定
 // least:       ((capacity-requested)*100)/capacity，CPU/内存加权平均
 // most:        (requested*100)/capacity              （装箱策略）
 // balanced:    (1 - |cpu占比-内存占比|/2) * 100      （均衡策略）
@@ -83,6 +101,7 @@ filter 是多插件并行跑的（`parallelize.Until`），一个节点只要有
 实测打分（Go 实现，本机运行）：
 
 ```text
+# 不变量：同一份余量与同一份请求下，只改打分策略才可比较选点结果
 node least   most    balanced  说明
 n1   50      50      87         CPU 松、内存松 → least 爱它
 n2   37      62      75         若塞得进，most 认为它"划算"
@@ -98,17 +117,22 @@ n4   43      56      93         CPU/内存平衡得最好
 | MostAllocated（装箱） | 高利用率、节点少 | 单点过载风险、互相挤兑 |
 | BalancedAllocation | CPU 与内存比例匀称 | 单一维度负载场景收益有限 |
 
+> **表 2**：三种抽样策略在保证与代价之间取舍；同分抽签不提供稳定性。
+
 `NodeResourcesFit` 默认 LeastAllocated，MostAllocated 需要 SchedulerConfiguration 显式配置（参考[资源装箱官方文档](https://kubernetes.io/docs/concepts/scheduling-eviction/resource-bin-packing/)）。成本敏感的集群才值得切。
 
 
 
 ![调度器乐观并发与冲突自愈：SchedulerCache 预扣、假设失败 (AssumePod) 与回滚](../../../public/images/scheduler-optimistic-cache-etcd-reconciliation.svg)
 
-## 四、两个反直觉细节：打分不全量、同分靠抽签
+> **图 3**：乐观并发靠 SchedulerCache 预扣，Assume 失败要回滚，最终仍由 etcd 对齐。
+
+## §4 大集群只抽样打分，同分节点靠抽签
 
 **反直觉 1：score 阶段未必给所有可行节点打分。** Kubernetes v1.33 的 `schedule_one.go` 里的 `numFeasibleNodesToFind`：
 
 ```go
+// 不变量：可行节点数 n 越大，抽样比例越低，下限 5%
 // 节点总数 < 100：全打
 // 否则：percentage = 50 - n/125，最低 5%
 // 打分台数 = n * percentage / 100，且不低于 100 台
@@ -121,17 +145,20 @@ n4   43      56      93         CPU/内存平衡得最好
 两个设计加在一起，调度链路其实是：
 
 ```text
+// 不变量：reservoir 只在最高分组内抽签，不改变最高分本身
 队列 → filter（只剩可行节点）→ score 只看抽样组 → reservoir 抽签选 host → 异步 bind
 ```
 
-## 五、对照实验的用法：怎么用这三把尺子
+## §5 对照实验用来分别量 filter、score 与抽签
 
 回到第四节那份 Python 教学模型：给定任意节点起点与新请求，三把尺子会给不同赢家，这就是集群形态的杠杆。它的输出是 `least:n1 most:n3 balanced:n4`；实操上你改的是 weights/strategy，而不是"调随机数"：
 
 ```bash
 cd experiments
+# 不变量：模型只复现三条资源计分公式，不模拟完整 scheduler framework
 python3 k8s-scheduler-boundary/schedule_model.py
 
+# 不变量：先核对当前集群实际权重，再解释调度结果
 kubectl -n kube-system get cm kube-scheduler -o yaml   # 看当前权重
 kubectl describe pod mypod                              # 看被拒原因
 kubectl logs -n kube-system kube-scheduler-xxx --v=5     # 调度日志明细
@@ -143,7 +170,7 @@ kubectl logs -n kube-system kube-scheduler-xxx --v=5     # 调度日志明细
 2. **想达成什么形态？** 论分布（least）、论装箱（most）、论匀称（balanced）。默认 least。
 3. **同分抽签你介意吗？** 介意就加 `PodTopologySpread` 权重或 `nodeAffinity` 硬约束，把"唯一峰值"变成明确偏好，而不是赌随机。
 
-## 六、结论：filter 决定能不能调，score 决定偏好
+## §6 filter 决定能不能调，score 决定偏好
 
 调度器把"一人一台"改成"两轮筛选 + 加权偏好"后，行为就可预测了：**filter 决定能不能调，score 决定调在哪**。摸清三件事就够用：
 
@@ -152,6 +179,20 @@ kubectl logs -n kube-system kube-scheduler-xxx --v=5     # 调度日志明细
 3. **抽签是特性不是 bug**，要确定性就上偏好约束，别赌随机。
 
 下一步（2 分钟）：`kubectl describe pod` 找出你排不进去的 pod，看是哪个 filter 报的 `Insufficient`；如果卡在资源上，重点看那台节点的 requests 账是不是被占满。
+
+## 总结与重点回溯
+
+回到开头：调度器做的不是“找最合适的节点”，而是在可行集合里按插件偏好挑一个。filter 用 requests 账一票否决硬约束，score 给剩下的节点加权，大集群再抽样以控制开销，同分则抽签。理解这三层，才能解释为什么同一个 Pod 在不同时间会落到不同节点，以及为什么“最优”只是抽样范围内的相对最优。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 调度只有相对最优 | 可行集合由 filter 决定，score 只在其中排序 | §1 / §6 | 图 1 |
+| filter 只按 requests 记账 | 不看节点真实用量 | §2 | 图 2 |
+| 大集群只抽样打分 | 抽样比例随节点数下降，最低约 5% | §4 | 正文 |
+| 同分节点用抽签决定 | 没有就近或稳定性保证 | §4 | 表 2 |
+| 版本与 SchedulerConfiguration 会改变默认值 | 结论以 v1.33 为边界 | §3 / §6 | 表 1 |
+
+> **表 3**：全文可复核判据及其成立前提；未列入此表的推断不应被当作结论。
 
 ## 参考资料
 

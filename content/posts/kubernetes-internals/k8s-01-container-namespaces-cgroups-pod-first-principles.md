@@ -1,8 +1,8 @@
 ---
-title: "容器与 Pod 的物理第一性原理：Linux Namespaces、cgroups v2 与 Pause 容器内核机制"
+title: "容器与 Pod 的 Namespaces、cgroups v2 与 Pause 容器内核机制"
 description: "深度拆解大厂云原生与资深架构师面试高频连环必考题：容器与 Pod 底层物理边界。为什么说“容器是轻量级虚拟机”在资深面试中直接挂人？从 Linux 6.x 内核 clone(2) 系统调用与 6 大 Namespaces，到 cgroups v2 单一统一层次结构（Unified Hierarchy）如何根治 v1 多控制器死锁与 OOM 归属混乱；深度拆解 Kubernetes 为何放弃单容器而引入 Pod 抽象；逆向分析 Pause 容器（pause:3.9）极简汇编与 C 语言源码（孤儿进程回收与信号屏蔽）；解密 Pod 内部网络与 IPC 共享拓扑、多容器原子协同（Sidecar）生命周期调度哲学。"
 publishedAt: "2026-06-12"
-updatedAt: "2026-10-29"
+updatedAt: "2026-12-06"
 tags: ["Kubernetes", "面试题", "容器", "Linux内核", "cgroups", "Namespaces", "Pod", "系统设计"]
 category: "系统架构设计与资深实战"
 draft: false
@@ -10,13 +10,26 @@ featured: false
 series: "Kubernetes 架构内核与生产实战"
 ---
 
+## 前言
+
+容器常被描述成“轻量级虚拟机”，Pod 常被描述成“一组容器的打包”。这两个比喻在讲部署单元时够用，一旦落到网络打通、CPU 限流、OOM 归因和多容器协作就会同时失效：容器里没有独立内核，Pod 也不是把多个进程塞进一个镜像。
+
+本文从 Linux 内核的实际对象出发：一个受限进程如何由 Namespace、cgroups 和 rootfs 拼出来，Pod 又为什么必须引入一个永不退出的 Pause 进程，把网络与 IPC 的命名空间锚定住。读完后应能判断，哪些行为来自内核机制，哪些只是 Kubernetes 的编排约定。
+
+> **核心命题卡**
+> - **核心问题**：Linux 视角下不存在名为“容器”的独立实体，“容器即轻量级虚拟机”的认知模型为何会在网络打通、CPU Throttling、OOM 误杀与多容器协同上系统性失效，Kubernetes 又为何以 Pod 而非单容器作为最小调度原子。
+> - **核心机制**：容器是共享宿主机内核、由 Namespaces 遮蔽系统视野、cgroups v2 施加资源配额、chroot/pivot_root 切换文件系统根的受限进程；Pod 先启动 Pause 容器持有 net/ipc 等 Namespace 并充当 PID 1，业务容器经 `setns(2)` 加入同一网络与 IPC 空间。
+> - **适用边界**：Namespace 只隔离视图、不提供硬件级强隔离，所有容器共享同一内核；cgroups v2 统一层级以 Linux 4.5+ 为起点、Kubernetes 1.25+ 默认推荐；`shareProcessNamespace` 等能力仅适用于特定可观测性与故障注入场景。
+> - **关键证据**：`clone(2)` 的六类 `CLONE_NEW*` 调用示例、八类 Namespace 隔离矩阵、cgroups v1 多树割裂与 v2 单一层级对比、`pause.c` 的 `SIGCHLD`/`waitpid(-1, WNOHANG)` 与 `pause()` 循环、Pod 生命周期状态机与 `setns(2)` 网络拓扑图。
+
 **TL;DR：** 绝大多数初学者乃至有数年经验的后端工程师，往往将容器误解为“轻量级虚拟机”，将 Pod 误解为“一组打成压缩包的进程”。这种认知模型在面对容器网络打通、资源毛刺限制（CPU Throttling）、内存 OOM 误杀以及多容器协同生命周期时，会引发一系列致命误判。**在 Linux 操作系统的物理视角下，根本不存在任何名为“容器（Container）”的独立实体。** 容器的物理本质，不过是**被 Linux Namespaces 遮蔽了系统视野、被 cgroups（控制组）戴上了资源枷锁、被 chroot/pivot_root 限制了文件系统视图的普通受限进程**。而 Kubernetes 之所以不将“单容器”作为最小调度原子，而是抽象出 **Pod**，是为了解决分布式操作系统中经典的“超亲密多进程协作”难题。通过一个极简的 **Pause 容器（`pause:3.9`）** 率先初始化并持有 `net`、`ipc` 等命名空间，业务容器得以通过 `setns(2)` 共享网络栈与 IPC 通道；同时 Pause 进程充当 PID 1 守门人，彻底兜底了容器内部僵尸孤儿进程的回收难题。
 
 ---
 
-## 一、 核心痛点与演进背景：从“轻量级虚拟机”幻觉到连环死亡追问
+## §1 容器不是轻量级虚拟机，而是共享宿主内核的受限进程
 
 ```text
+# 不变量：这段列出的三个问题对应后文三条主线：进程视图、调度原子与共享命名空间。
 核心架构挑战：
   "在简历上看到你精通 Kubernetes 和容器底层原理。那请问：
    1. 在 Linux 操作系统的视角下，容器到底是不是一种独立的虚拟硬件或者沙箱实体？
@@ -40,6 +53,7 @@ series: "Kubernetes 架构内核与生产实战"
 而在 Linux 容器世界中，**所有容器内的进程，物理上都直接运行在宿主机的同一个内核之上**。你在宿主机执行 `ps -ef`，能够毫无阻碍地看到容器内跑着的 Go 二进制程序或 JVM 进程。
 
 ```mermaid
+%% 不变量：容器与虚拟机共享硬件，但容器不模拟硬件；隔离对象是同一内核上的进程视图。
 flowchart LR
     subgraph VM["虚拟机架构 (Hardware Virtualization)"]
         direction TB
@@ -60,6 +74,8 @@ flowchart LR
     end
 ```
 
+> **图 1**：虚拟机各自持有 Guest OS 内核；容器进程共享宿主内核，只靠 Namespace 与 cgroups 划出视图和配额边界。
+
 容器技术并没有发明任何新的内核硬件指令，它只是将 2000 年代初就逐步演进的 Linux 内核能力做了工业化封装：
 1. **Linux Namespaces**：给进程戴上“障眼法眼罩”，让它误以为自己独占了全局 PID 空间、网卡、挂载点和主机名；
 2. **Control Groups (cgroups)**：给进程戴上“紧箍咒”，限制其能够压榨的 CPU 时间片配额、物理内存上限与 I/O 带宽；
@@ -67,7 +83,7 @@ flowchart LR
 
 ---
 
-## 二、 Linux 6.x Namespaces：构建进程维度的障眼法
+## §2 Namespace 只隔离系统视图，不提供硬件级隔离
 
 ### 2.1 核心系统调用：从 `fork(2)` 到 `clone(2)`
 
@@ -85,6 +101,7 @@ static int container_main(void* arg) {
     printf("[容器内部] 进程已在隔离命名空间中启动，PID: %d\n", getpid());
     // 此时通过 getpid() 拿到的是 1，但在宿主机上它是一个普通的大 PID（如 38921）
     system("mount -t proc proc /proc"); // 挂载专用 proc 文件系统
+    // 不变量：新 PID Namespace 必须重新挂载 proc，否则 /proc 仍暴露宿主机全局进程视图
     system("hostname container-demo");
     execlp("/bin/sh", "/bin/sh", NULL);
     return 0;
@@ -93,6 +110,7 @@ static int container_main(void* arg) {
 int main() {
     printf("[宿主机] 准备基于 clone(2) 创建隔离进程...\n");
     char stack[1024 * 1024]; // 分配 1MB 栈空间
+    // 不变量：clone(2) 的栈由调用者提供，栈顶必须传高地址（stack + sizeof(stack)），内核不代为分配
 
     // 传入 6 大 Namespace 隔离标记
     int clone_flags = CLONE_NEWPID  | // 独立 PID 空间
@@ -102,8 +120,10 @@ int main() {
                       CLONE_NEWIPC  | // 独立进程间通信 (共享内存/信号量)
                       CLONE_NEWUSER | // 独立用户与用户组 UID/GID
                       SIGCHLD;
+    // 不变量：这些 CLONE_NEW* 位会让内核新建 nsproxy，子进程不再继承父进程的命名空间指针
 
     pid_t child_pid = clone(container_main, stack + sizeof(stack), clone_flags, NULL);
+    // 不变量：返回值是宿主机全局 PID；容器内 getpid() 看到的 1 只是该 PID Namespace 内的映射
     if (child_pid == -1) {
         perror("clone 失败");
         exit(1);
@@ -111,11 +131,13 @@ int main() {
 
     printf("[宿主机] 容器子进程已创建，在宿主机物理 PID 为: %d\n", child_pid);
     waitpid(child_pid, NULL, 0);
+    // 不变量：父进程必须回收子进程，否则已退出进程在全局进程表中残留为僵尸
     return 0;
 }
 ```
 
 ```mermaid
+%% 不变量：nsproxy 是命名空间引用集合；换指针不等于换内核，所有容器仍运行在同一内核。
 classDiagram
     class task_struct {
         +pid_t pid (全局物理进程ID)
@@ -138,6 +160,8 @@ classDiagram
     task_struct --> nsproxy : 持有指针
 ```
 
+> **图 2**：task_struct 通过 nsproxy 持有一组命名空间指针；clone(2) 替换这组指针，而不是复制一份内核。
+
 ### 2.2 八大 Namespaces 隔离全景
 
 | 命名空间 | 内核标识位 | 隔离的物理与逻辑实体 | 生产故障典型场景 |
@@ -151,6 +175,8 @@ classDiagram
 | **Cgroup** | `CLONE_NEWCGROUP` | 进程视角的 `/proc/self/cgroup` 路径根化 | 防止容器感知宿主机全局 cgroups 拓扑，提供虚拟化视角 |
 | **Time** | `CLONE_NEWTIME` (5.6+) | `CLOCK_MONOTONIC` 与 `CLOCK_BOOTTIME` 时钟偏移 | 允许容器在不更改宿主机硬件时钟的前提下，独立调整自身系统时间 |
 
+> **表 1**：八类 Namespace 各自隔离的对象，以及生产中最常见的失效方式。
+
 ### 2.3 文件系统隔离：OverlayFS 联合挂载与 `pivot_root`
 
 命名空间解决了进程号、网络和主机名的障眼法，但容器启动时如果直接执行 `ls /`，看到的仍是宿主机的文件。容器如何拥有独立的操作系统文件系统（rootfs）？
@@ -158,6 +184,7 @@ classDiagram
 在 Linux 工业生产中，容器使用 **OverlayFS** 联合文件系统与 **`pivot_root(2)`** 系统调用：
 
 ```mermaid
+%% 不变量：只读层不被修改；写操作先复制到 upperdir，删除用 whiteout 遮蔽下层。
 flowchart LR
     subgraph OverlayFS["OverlayFS 联合挂载物理层级 (Union Mount)"]
         direction TB
@@ -180,12 +207,14 @@ flowchart LR
     end
 ```
 
+> **图 3**：OverlayFS 将只读 lowerdir 与可写 upperdir 联合成容器看到的单一根目录。
+
 1. **写时复制（Copy-on-Write, CoW）**：容器读取文件时自顶向下查找；当修改只读层文件时，内核先将其完整拷贝到 `upperdir` 读写层，再在读写层执行写操作；删除文件时在读写层创建一个特殊的字符设备白障（Whiteout，主次设备号 0:0），遮蔽下层文件；
 2. **`pivot_root` 彻底安全隔离**：早期容器使用 `chroot(2)`，但 `chroot` 只修改了当前进程的根路径指针，未分离挂载树，攻击者利用 `fchdir(2)` 与相对路径 `../../` 可轻松实现容器逃逸。现代 OCI 运行时全部使用 `pivot_root(new_root, put_old)`，将宿主机旧根目录彻底卸载（`umount2(put_old, MNT_DETACH)`），使进程从物理上永远无法越狱访问宿主机挂载点！
 
 ---
 
-## 三、 cgroups v2 统一层级：彻底终结资源拓扑割裂
+## §3 cgroups v2 用一个层级把资源记账绑回同一进程组
 
 ### 3.1 cgroups v1 的历史债务：多树割裂与 OOM 死锁
 
@@ -199,6 +228,7 @@ flowchart LR
 Linux 4.5+ 引入并在 5.x/6.x 中成为标准基线（也是 Kubernetes 1.25+ 默认推荐并逐步强制）的 **cgroups v2**，打破了这种割裂，建立了**单一统一层次结构**。
 
 ```mermaid
+%% 不变量：一个进程只能属于一个 cgroup 叶子；v2 用统一层级保证跨资源记账指向同一组进程。
 flowchart LR
     Root["/sys/fs/cgroup<br/>(Root)"] --> Kubelet["kubepods.slice<br/>(Kubelet)"]
 
@@ -234,6 +264,8 @@ flowchart LR
     Pod1 -.-> Controllers
 ```
 
+> **图 4**：cgroups v2 的单一层级把 QoS、Pod、容器与控制器挂在同一棵树上。
+
 在 cgroups v2 中：
 1. **一个进程只能归属于叶子节点目录**，不再允许多个独立树交叉归属；
 2. **多资源联合记账**：内存 Page Cache 的脏页回写被准确标记所有者，`memory.max` 与 `io.max` 协同生效；
@@ -241,7 +273,7 @@ flowchart LR
 
 ---
 
-## 四、 为什么单容器不够用？Pod 诞生的第一性原理
+## §4 Pod 不是容器打包，而是为超亲密进程共享命名空间
 
 当业界普遍沉浸在 Docker 单容器的轻量级狂欢中时，Google Borg/Kubernetes 团队却坚定地选择了 **Pod** 作为最小调度和管理原子。这是为什么？
 
@@ -266,11 +298,12 @@ flowchart LR
 
 ---
 
-## 五、 Pause 容器物理拆解：优雅的 PID 1 与命名空间锚点
+## §5 Pause 用永不退出的睡眠持有 Pod 的命名空间锚点
 
 每个 Pod 在被 Kubelet 创建时，启动的第一个容器永远不是用户编写的业务容器，而是一个名为 `pause`（镜像如 `registry.k8s.io/pause:3.9`）的极简容器。
 
 ```mermaid
+%% 不变量：命名空间只要有进程存活就不会被内核回收；Pause 不退出的意义就是保住这个引用。
 sequenceDiagram
     autonumber
     participant Kubelet as Kubelet / CRI 运行时
@@ -286,6 +319,8 @@ sequenceDiagram
     Note over Sidecar: Sidecar 共享 localhost，可直接访问业务服务端口
     Note over Pause,Sidecar: 业务进程如果产生孤儿进程，由 Pause (PID 1) 负责 waitpid(-1) 回收
 ```
+
+> **图 5**：Pause 先创建并持有网络与 IPC 命名空间，业务容器和 Sidecar 再通过 setns 加入。
 
 ### 5.1 Pause 容器的两大物理职责
 
@@ -317,6 +352,7 @@ Kubernetes 官方的 Pause 容器镜像之所以只有几百 KB，是因为其�
 // 信号处理回调：当子进程退出时，内核向父进程发送 SIGCHLD
 static void sigchld_handler(int sig) {
     // 循环非阻塞调用 waitpid，必须带 WNOHANG，回收所有已退出的孤儿进程
+    // 不变量：一次 SIGCHLD 可能对应多个退出子进程，必须循环到返回 0 才停止
     while (waitpid(-1, NULL, WNOHANG) > 0) {
         // 成功回收僵尸进程，释放 task_struct 资源
     }
@@ -324,6 +360,7 @@ static void sigchld_handler(int sig) {
 
 // 信号透传：屏蔽并处理常见终止信号
 static void sigterm_handler(int sig) {
+    // 不变量：PID Namespace 的 PID 1 对未注册处理器的信号会忽略默认动作，SIGTERM 必须显式注册才能停机
     // 触发退出流程
     exit(0);
 }
@@ -348,6 +385,7 @@ int main(int argc, char **argv) {
     // 3. 进入永久睡眠状态，让出 CPU，等待信号唤醒
     for (;;) {
         pause(); // 执行 Linux 内核 pause() 系统调用，原子挂起线程直至捕获信号
+        // 不变量：pause() 被信号打断后会返回，循环必须重新挂起，否则 Pause 提前退出会让 Namespace 锚点失效
     }
 
     return 0;
@@ -360,7 +398,7 @@ int main(int argc, char **argv) {
 
 ---
 
-## 六、 Pod 内部网络与多容器共享通信机制
+## §6 Pod 内容器共享网络与 IPC，但端口与资源仍各自记账
 
 ### 6.1 `setns(2)`：业务容器如何借道加入 Pause 空间？
 
@@ -370,6 +408,7 @@ int main(int argc, char **argv) {
 3. 同理，对 `/proc/<pause_pid>/ns/ipc` 执行 `setns(fd, CLONE_NEWIPC)`。
 
 ```mermaid
+%% 不变量：同一网络命名空间内端口唯一；两个容器不能同时监听同一端口。
 flowchart LR
     subgraph Host["宿主机网络与文件系统 (Linux Host)"]
         direction TB
@@ -402,6 +441,8 @@ flowchart LR
     ContB -. "setns(2)" .-> ProcFS
 ```
 
+> **图 6**：同一 Pod 的容器共享 eth0 与 lo，跨容器流量走本地回环而不是外部网络。
+
 ### 6.2 共享通信特权带来的工程优势
 
 1. **Localhost 零开销通信**：业务容器内的应用与 Sidecar 代理（如 Envoy）之间通信，可以直接向 `127.0.0.1:<port>` 发起请求，流量直接穿过 Linux 本地回环网卡（`lo`），避免了跨宿主机乃至跨 Pod 的封包和路由损耗；
@@ -413,6 +454,7 @@ flowchart LR
 理解了底层命名空间与 Pause 容器的协作，我们才能真正推导出 Pod 在物理世界中的状态流转闭环：
 
 ```mermaid
+%% 不变量：Terminating 的宽限期从 SIGTERM 发出开始计时，超时才进入 SIGKILL。
 stateDiagram-v2
     [*] --> Pending: 1. API Server 准入持久化 / etcd 记账
     Pending --> Scheduled: 2. kube-scheduler 算法选定宿主机 Node
@@ -445,6 +487,8 @@ stateDiagram-v2
     Failed --> [*]
 ```
 
+> **图 7**：Pod 从 Pending 到 Terminating 的状态迁移，以及 ContainerCreating 与 Terminating 的内部阶段。
+
 ### 6.4 共享 PID 命名空间：`shareProcessNamespace` 深度实操
 
 默认情况下，Kubernetes 每个容器拥有独立的 PID 命名空间，业务容器无法看到 Sidecar 容器的进程。
@@ -452,6 +496,7 @@ stateDiagram-v2
 
 ```yaml
 spec:
+  # 不变量：开启后同一 Pod 的所有容器共享一个 PID Namespace，Pause 成为绝对 PID 1
   shareProcessNamespace: true # 开启 Pod 级共享 PID Namespace
   containers:
   - name: main-app
@@ -461,6 +506,7 @@ spec:
     securityContext:
       capabilities:
         add: ["SYS_PTRACE"] # 允许跟踪调试
+        # 不变量：ptrace 跨进程附加需要 SYS_PTRACE 能力，默认容器能力集不包含此项
 ```
 
 **物理影响**：
@@ -470,53 +516,48 @@ spec:
 
 ---
 
-## 七、 架构决策复盘与生产级核心要点总结
+## 总结与重点回溯
+
+回到开头的问题：容器不是虚拟机，Pod 也不是容器压缩包。容器是共享宿主内核、由 Namespace 遮蔽视图、由 cgroups 限制资源、由 pivot_root 切换根目录的受限进程；Pod 则是为超亲密进程提供的共享命名空间与统一记账单元，Pause 容器用一次永不退出的 pause() 把网络和 IPC 的引用钉住。
+
+因此判断一个 Pod 行为是否“异常”，应先问它落在哪条内核边界上：视图问题查 Namespace，资源问题查 cgroups，生命周期问题查 Pause 与 PID 1，通信问题查共享命名空间。
 
 ```mermaid
+%% 不变量：回顾图只收敛结论，不引入新机制
 mindmap
   root((Kubernetes 容器与 Pod 物理基石))
     物理本质
-      普通进程 + 隔离眼罩
+      普通进程 + 隔离视图
       Namespaces 障眼法
-      cgroups v2 统一配额控制
-      chroot/pivot_root 独立文件树
+      cgroups v2 统一配额
+      pivot_root 独立文件树
     为什么放弃单容器
       超亲密进程协同困境
-      关注点分离与独立镜像解耦
-      单 Pod 包含多容器独立记账
-    Pause 容器核心职责
-      Namespace 物理锚点防销毁
-      PID 1 充当孤儿进程回收器
-      C 极简源码与零 CPU 开销
-    通信与协作机制
-      setns 动态加入网络栈
-      127.0.0.1 零延迟回环通信
-      EmptyDir Bind-Mount 内存文件共享
-      Sidecar 原生生命周期管理
+      关注点分离与独立镜像
+      单 Pod 内独立资源记账
+    Pause 容器职责
+      Namespace 物理锚点
+      PID 1 回收孤儿进程
+      零 CPU 常驻睡眠
+    通信与协作
+      setns 加入网络栈
+      127.0.0.1 回环通信
+      Bind-Mount 共享卷
+      Sidecar 生命周期
 ```
 
-### 7.1 现场 2 分钟极速电梯演讲（高分答题模板）
+> **图 8**：容器与 Pod 的物理基石回顾——每个分支都对应正文的一条内核边界。
 
-> **核心架构问题：**“容器与虚拟机有什么本质区别？K8s 为什么不直接调度容器而要设计 Pod？”
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 容器是共享宿主内核的受限进程，不是轻量级虚拟机 | 所有容器共用同一内核；内核漏洞会穿透隔离边界 | §1 / §2 | 图 1、图 2 |
+| Namespace 只隔离视图，不提供硬件级强隔离 | 需要更强隔离时要用 gVisor/Kata 等沙箱运行时 | §2 | 表 1 |
+| cgroups v2 用单一层级把资源记账绑回同一进程组 | 依赖内核 4.5+ 与运行时启用 unified 层级 | §3 | 图 4 |
+| Pod 的价值是共享命名空间与统一调度，而非镜像打包 | 容器仍需独立镜像、独立资源声明 | §4 / §6 | 图 6 |
+| Pause 以 PID 1 身份持有命名空间并回收孤儿进程 | Pause 退出会导致 Pod 网络与 IPC 锚点失效 | §5 | 图 5、图 7 |
+| 同 Pod 容器共享网络但端口互斥，资源仍各自记账 | 共享 PID 命名空间需显式开启 | §6 | 图 6、图 8 |
 
-**高分应答结构（递进式穿透）：**
-
-> “**第一层（本质定性）：**
-> 虚拟机基于 Hypervisor 虚拟化物理硬件，拥有独立的 Guest OS 内核和虚拟 BIOS，隔离性彻底但开销大（GB 级内存、分钟级冷启动）；而 Linux 容器的本质只是宿主机上的一个普通受限进程，通过 Linux 内核的 **Namespaces（提供隔离视图障眼法）**、**cgroups（限制物理资源用量）** 和 **rootfs/pivot_root（隔离文件系统根目录）** 拼装而成，与宿主机完全共享同一内核，毫秒级启停且零 Hypervisor 损耗。
->
-> **第二层（设计推导）：**
-> K8s 调度 Pod 而不是单容器，核心原因是为了解决**超亲密进程组（Colocated & Co-scheduled Processes）**的生命周期与通信协同难题。现实业务中存在大量强依赖组件（如 Envoy Sidecar 代理、日志实时采集 Filebeat、本地内存共享进程），如果分别调度为独立容器，调度器极难将它们原子绑定到同一台物理机；强行打包成一个大胖镜像又破坏了解耦与镜像复用。
->
-> **第三层（内核落地）：**
-> 因此 K8s 抽象出了 Pod，它是资源分配与原子调度的基本单元。在物理实现上，Kubelet 会先启动一个极简的 **Pause 容器**（仅百余字节 C 代码调用 `pause()` 挂起系统调用），由它创建并死锁住 Network/IPC 等 Namespaces，并作为 Pod 级 PID 1 回收孤儿进程。随后业务容器和 Sidecar 通过 Linux `setns()` 动态挂载加入 Pause 的网络与 IPC 空间，从而天然共享同一 Pod IP、同一 Port 范围和同一 `localhost` 回环，共享卷通过宿主机挂载点 Bind-Mount 直通，以极小内核开销完美实现了超亲密协作。”
-
-### 7.2 生产级架构关键避坑守则
-
-1. **绝对不要说“容器是轻量级虚拟机”**：面试官听到这句话通常直接扣分。必须清晰点出“容器只是宿主机受限制的普通进程，没有虚拟硬件，共享 Host 内核”；
-2. **切记 Pod 是调度器原子单位**：绝不可能同一个 Pod 里的容器 A 调度到 Node 1，容器 B 调度到 Node 2；
-3. **解释清楚 PID 1 僵尸陷阱**：在自定义容器镜像中，如果你使用 Shell 脚本（如 `ENTRYPOINT ["/bin/sh", "-c", "run.sh"]`）启动应用，Shell 成为 PID 1 但它默认并不转发系统信号，导致应用在 Pod 销毁时无法感知 `SIGTERM`，直到 30 秒超时被 `SIGKILL` 暴力杀死；
-4. **知晓 Native Sidecar（K8s 1.28+）**：早期 Init 容器与业务容器严格串行，导致 Sidecar 容器生命周期脱节。掌握 `restartPolicy: Always` 的 Native Sidecar 机制是体现技术跟进度的绝佳加分项。
----
+> **表 2**：六条判据把“容器/Pod 是什么”落回可检查的内核对象与编排约定。
 
 ## 参考资料与权威规范
 

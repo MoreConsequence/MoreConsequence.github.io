@@ -1,5 +1,5 @@
 ---
-title: "A2A 协议两步：从 Agent Card 动态发现到最小输入委派"
+title: "A2A 协议如何用智能体名片完成动态发现与最小输入委派"
 description: "多智能体协作不能依赖集中硬编码。本文拆解 A2A 协议的核心机制：通过 well-known 智能体名片实现零配置动态发现与主版本校验，再按最小输入原则完成跨智能体任务委派与结果组装。"
 publishedAt: "2026-09-14"
 updatedAt: "2026-10-21"
@@ -9,11 +9,25 @@ featured: false
 series: "系统设计手记"
 ---
 
+## 前言
+
+多智能体协作有两种默认写法：把所有上下文和凭证转发给每个子智能体，或者把所有对等体的地址硬编码进调用方配置。前者放大攻击面与 Token 成本，后者让任何一次能力变更都变成一次全量配置发布。A2A 试图把这两件事拆成两个协议动作——根路径拉名片、按名片转包子任务。
+
+但名片能当路由依据，前提是调用方把它当唯一真相、服务端再按同一份名片复核。本文用可运行的本地实验划出这条边界，也明确它没有覆盖的调度与网络部分。
+
+> **核心命题卡**
+> - **核心问题**：多智能体对等协作时，如何在不硬编码静态拓扑、不泄露完整上下文的前提下，让调用方自动找到具备目标能力的节点并安全转包子任务？
+> - **核心机制**：客户端凭根路径 `/.well-known/agent-card.json` 拉取 Agent Card，按 `skills` 构建本地路由索引并做主版本兼容拦截；委派时只发送子任务输入，服务端再按名片校验 `skill` 兜底拒绝越权请求。
+> - **适用边界**：适用于能力可声明、任务可原子拆分的对等智能体网络；不覆盖分布式长连接会话恢复、DAG 并发委派调度与跨地域网络抖动，公网暴露时还需 mTLS 或私有 CA 签名。
+> - **关键证据**：`experiments/a2a-card-discovery/demo.mjs` 与 `experiments/a2a-delegate-chain/chain.mjs` 的 D1–D5 断言，覆盖卡即配置、按卡路由、未知技能零请求、HTTP 400 兜底与主版本断路。
+
 **TL;DR：** 多智能体对等协作（Agent-to-Agent，简称 A2A）的核心是把配置信息收敛进协议消息中。协作由两个原子步骤组成。第一步是发现。客户端只凭基础网络地址拉取 `/.well-known/agent-card.json` 名片，依据声明的 `skills` 构建路由表，完成主版本兼容性拦截，对未知能力实现本地零请求拒绝。第二步是委派。主智能体按名片把子任务转包给专门对等体，严格遵循最小输入原则，下游仅见子任务输入而不见完整上下文，越权直调则由服务端防御性拦截。本地测试用例证明了这套发现与隔离状态机的完整闭环。
 
 ![A2A 发现与委派时序：拉卡、转包、组装](../../../public/images/a2a-delegate-chain.svg)
 
-## 一、为什么多智能体协作需要 A2A 协议
+> **图 1**：协作被拆成两段时序——先拉名片建立路由，再把子任务输入交给对等体并组装结果。
+
+## §1 单中心工具调用在上下文隔离与静态拓扑两处先失效
 
 模型上下文协议（MCP）解决了大语言模型与外部工具（Tools）之间的客户端到服务器单向绑定。在工具调用模型中，主模型掌握全部上下文，每次通过 JSON-RPC 调用无状态工具并等待结果回填。
 
@@ -24,7 +38,7 @@ series: "系统设计手记"
 
 A2A 协议借鉴了 Web 的去中心化设计思想。对等智能体之间不依赖统一注册中心强行绑定，而是将能力契约（Agent Card）与任务委派（Task Delegation）标准化。
 
-## 二、智能体名片与动态发现合同
+## §2 智能体名片把路由所需配置收敛成一次根路径拉取
 
 在 A2A 体系中，每个智能体服务在根路径提供静态元数据描述文件。标准路径固定为 `/.well-known/agent-card.json`。
 
@@ -39,6 +53,8 @@ A2A 协议借鉴了 Web 的去中心化设计思想。对等智能体之间不�
 | `skills` | `string[]` | 当前节点承诺处理的技能列表 | 构建本地能力匹配索引 |
 | `endpoint` | `string` | 任务提交的 HTTP 路径 | 构造实际调用的请求目标 |
 
+> **表 1**：四个字段分别对应“认谁、能不能用、会什么、往哪发”，构成发现与路由的最小充分集。
+
 调用端在初始化阶段仅需要目标节点的 IP 与端口，即可自动完成能力协商。
 
 ```ts
@@ -50,10 +66,13 @@ interface AgentCard {
 }
 
 async function discoverPeer(baseUrl: string): Promise<AgentCard> {
+	// 不变量：名片路径固定，调用方只需 baseUrl 即可完成能力发现
 	const response = await fetch(`${baseUrl}/.well-known/agent-card.json`);
 	if (!response.ok) {
+		// 不变量：拉卡失败必须显式抛错，禁止带着未知能力继续路由
 		throw new Error(`Failed to fetch card from ${baseUrl}: ${response.status}`);
 	}
+	// 不变量：名片是路由与版本校验的唯一依据，不做二次推断
 	return (await response.json()) as AgentCard;
 }
 ```
@@ -68,11 +87,12 @@ async function discoverPeer(baseUrl: string): Promise<AgentCard> {
 
 第三层是服务端防御性校验。即使客户端由于缓存未刷新等原因发出了越权或不支持的请求，对等体在处理任务入口仍然会严格检查请求参数中的 `skill`。如果不在自身名片中，立即返回 HTTP 400 状态码，避免不可预测的代码执行。
 
-## 三、任务委派：最小输入原则与状态组装
+## §3 委派只传子任务输入，隔离性由服务端名片校验强制收敛
 
 当智能体需要将部分工作转包给对等体时，协议要求遵守最小知识原则（Principle of Least Privilege）。
 
 ```text
+# 不变量：跨智能体只传递子任务输入，原始提示词与凭证不随委派下沉
 用户任务: "修复重试逻辑并完成审查"
   ↓
 Coder 智能体:
@@ -103,6 +123,7 @@ function createAgentServer(card, handler) {
 		};
 
 		if (req.method === "GET" && req.url === "/.well-known/agent-card.json") {
+			// 不变量：名片端点只读，声明内容与自身实际能力保持一致
 			return reply(card);
 		}
 
@@ -111,10 +132,12 @@ function createAgentServer(card, handler) {
 			for await (const chunk of req) buffer += chunk;
 			const task = JSON.parse(buffer || "{}");
 
+			// 不变量：服务端以自报名片为唯一真相，未声明技能一律 400
 			if (!card.skills.includes(task.skill)) {
 				return reply({ error: `skill not offered: ${task.skill}` }, 400);
 			}
 
+			// 不变量：任务入口只消费子任务输入，不读取调用方原始上下文
 			const output = await handler(task);
 			return reply(output);
 		}
@@ -130,7 +153,7 @@ function createAgentServer(card, handler) {
 
 如果外部调用方绕过工作流，直接向 Coder 请求 `review` 技能，Coder 的服务端前置校验会根据名片契约直接丢弃该请求。这就确保了每个智能体的职责边界由代码强制收敛，而不是依赖提示词的软约束。
 
-## 四、生产落地必须补齐的工程边界
+## §4 循环、缓存与防伪是名片式发现必须自己补的三道边界
 
 在真实微服务或 Agent 基础设施中落盘 A2A 协议，以下四项机制必不可少。
 
@@ -148,7 +171,7 @@ function createAgentServer(card, handler) {
 
 公开暴露的 `agent-card.json` 可能受到中间人篡改。生产环境中，名片必须由内部私有 CA 签名，或者整个对等网络运行在双向 mTLS 网格中。调用端在验证对等体名片时，校验公钥指纹与证书主体，确保能力声明真实可信。
 
-## 五、验证实验与边界说明
+## §5 本地闭环只证明状态机，跨地域调度仍未验证
 
 本机制在 `experiments/a2a-card-discovery/demo.mjs` 和 `experiments/a2a-delegate-chain/chain.mjs` 中完成了闭环验证。
 
@@ -162,10 +185,24 @@ function createAgentServer(card, handler) {
 
 本实验验证了轻量协议的核心状态机，未包含分布式长连接会话恢复、复杂有向无环图（DAG）的并发委派调度以及跨地域网络抖动处理。
 
+## 总结与重点回溯
+
+回到开头的问题：A2A 既不想让调用方硬编码拓扑，也不想让子智能体看到全量上下文。它的做法是把“我会什么”写进名片、把“我要什么”收进子任务输入，再用服务端校验把声明变成强制边界。名片只是声明，隔离要由代码执行，安全要由传输层和跳数预算兜住。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| 名片是路由与版本校验的唯一依据 | 对等体在根路径真实暴露名片；反向代理改写路径时失效 | §2 | 表 1、D1 |
+| 未声明技能必须在客户端零请求拦截 | 本地索引完整；缓存过期时靠服务端 400 兜底 | §2 | D3、D4 |
+| 主版本不一致必须断路 | 对等体遵循 SemVer；同主版本内部仍可能有行为差异 | §2 | D5 |
+| 委派只传子任务输入 | 下游不依赖上游上下文；需要全局状态时显式传状态引用 | §3 | 图 1、隔离性断言 |
+| 循环、缓存失效与防伪不由协议自带 | 必须由工程侧补跳数预算、mTLS 与主动失效 | §4 | 正文 |
+
+> **表 2**：全文可复核判据及其成立前提；未列入此表的推断不应被当作协议保证。
+
 ## 参考资料
 
 - A2A Protocol 规范草案：<https://a2a-protocol.org/>
 - Model Context Protocol (MCP) 规范说明：<https://modelcontextprotocol.io/>
 - RFC 9562: Universally Unique IDentifiers (UUID)，版本兼容性与元数据发现规范
 - 站内对照：MCP 无状态核心与协议分层，`/writing/llm-09-mcp-stateless-core`
-- 架构演进：多智能体编排与共识机制，`/writing/ai-backend-12-multi-agent-orchestration-consensus`
+- 架构演进：A2A 协议与 Agent Card 能力发现 `/writing/multi-agent-02-a2a-protocol-agent-cards`，多智能体编排拓扑对比 `/writing/multi-agent-01-topology-hierarchical-vs-blackboard`

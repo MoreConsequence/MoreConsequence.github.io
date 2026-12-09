@@ -1,5 +1,5 @@
 ---
-title: "分布式追踪：从 OpenTelemetry 看一次请求的一生"
+title: "分布式追踪如何用 OpenTelemetry 的 span 树还原一次请求的完整生命周期"
 description: "从 trace/span 模型与 W3C traceparent 传播，到 head/tail 采样策略与成本账，再到三支柱联动与时钟同步陷阱，讲透分布式追踪的原理和落地。"
 publishedAt: "2026-08-02"
 updatedAt: "2026-08-17"
@@ -9,6 +9,17 @@ featured: false
 series: "系统设计手记"
 ---
 
+## 前言
+
+日志记录“发生了什么”，指标记录“哪类请求变慢”，但两者都无法还原某一次请求在各服务之间的等待分布。分布式追踪补的正是这段因果：用同一个 trace id 下的 span 父子树，把一次请求拆到具体服务与操作。
+但接上 SDK 不等于拥有证据链。采样、传播与 Collector 任一环丢数据，trace 就会断。本文按“因果树—传播—采样—三支柱”的顺序说明它能证明什么、不能证明什么。
+
+> **核心命题卡**
+> - **核心问题**：一次请求横跨网关、RPC 与数据库后变慢时，日志只有无因果的碎片、指标只有丢失单次故事的聚合，如何还原这一次请求的完整时间分布。
+> - **核心机制**：用同一 trace id 下的 span 父子树表达因果，以 W3C `traceparent` 在每一跳传播 context 并新建 span，再按 head、tail 或自适应策略决定哪些 trace 值得保留。
+> - **适用边界**：trace 能定位慢在哪个服务与操作，但不能自动证明根因是锁、数据库、网络还是队列；采样、传播或 Collector 任一环节丢数据，证据链都会断。
+> - **关键证据**：原文的 span 树定位示例、`traceparent` 头结构、10 万 QPS × 20 span × 200 字节的容量下界模型，以及 head/tail/adaptive 的保留代价对照表。
+
 **TL;DR：** 分布式追踪把一次请求的父子调用组织成一棵 span 树，并用 trace context 跨进程传播。它补上了日志和指标之间的缺口：指标告诉你哪类请求变慢，trace 才能把某一次请求的等待拆到具体服务和操作。落地最大的坑不是“接入了 SDK”，而是采样和证据闭环：head sampling 可能在入口就丢掉慢请求，tail sampling 需要先承受整条 trace 的接收和聚合成本。理解 trace/span、`traceparent`、采样决策和日志关联，才算掌握追踪的骨架。
 
 
@@ -16,7 +27,9 @@ series: "系统设计手记"
 
 ![分布式链路追踪：从 OpenTelemetry 看一次请求跨越网关、RPC 与数据库的一生](../../../public/images/opentelemetry-distributed-tracing-w3c-tracecontext.svg)
 
-## 一、 单机监控的三个盲区
+> **图 1**：一次请求从网关穿到 RPC 与数据库，每一跳都新建 span；trace 树记录的是这段路径，不是因果之外的原因。
+
+## §1 日志与指标补不上跨服务的因果缺口
 
 假设一个下单请求慢了三秒，日志和指标分别告诉你什么：
 
@@ -29,7 +42,9 @@ series: "系统设计手记"
 
 ![OpenTelemetry 跨服务链路传播：W3C traceparent (TraceID + SpanID) 与 Baggage 协议](../../../public/images/opentelemetry-w3c-trace-context-propagation.svg)
 
-## 二、 trace 与 span：请求的因果树
+> **图 2**：W3C traceparent 携带 trace id 与 span id，下一跳据此把新 span 挂到父节点上。
+
+## §2 trace 用 span 父子树表达因果，不表达因果之外的根因
 
 分布式追踪的核心模型只有两个概念：
 
@@ -40,6 +55,8 @@ series: "系统设计手记"
 
 ```mermaid
 flowchart TD
+    %% 不变量：同一 trace 内所有 span 共享 trace-id，父子关系只由 parent span id 决定
+    %% 不变量：子 span 区间可以重叠或只覆盖父 span 的一部分，总时长不能机械相加
     R["GET /orders/123<br/>trace-id: a1b2...<br/>（根 span，1000ms）"] --> O["order-service: POST /orders<br/>（span，985ms）"]
     O --> Q["db: SELECT orders<br/>（span，12ms）"]
     O --> I["inventory-service: check<br/>（span，820ms）← 慢在这"]
@@ -48,15 +65,18 @@ flowchart TD
     P --> D["db: INSERT payments<br/>（span，40ms）"]
 ```
 
+> **图 3**：采样决策发生在 trace 生命周期的不同位置：head 在入口决定，tail 在 Collector 聚合后决定。
+
 看树的第一眼就能定位：根 span 约 1000ms，其中 820ms 花在 `inventory.check` 上，`order-service` 还包含排队和其他调用的时间。子 span 可以重叠，也可以只覆盖父 span 的一部分，不能把所有 span 时长机械相加。单机 profiling（火焰图）主要回答"这个进程的 CPU 时间去哪了"，回答不了"跨了三个服务的等待时间去哪了"，两者互补。
 
 span 上还能挂**属性与事件**：`http.method`、`db.statement`、`error.message`、关键节点埋点。排查时按属性过滤（"所有 inventory 失败的 trace"），比翻日志快一个数量级。
 
-## 三、 传播：trace id 怎么穿过进程边界
+## §3 传播靠 traceparent 逐跳续接，断一跳证据链就断
 
 树要跨服务长出来，trace id 必须跟着请求走。HTTP 场景的标准是 W3C 的 **`traceparent` 头**：
 
 ```text
+# 不变量：每一跳新建自己的 span，只共享 trace id，不把同一个 span id 传到底
 traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
               │ └─────── trace-id（16 字节）──────┘ └── span-id（8 字节）─┘ └flags
               └ 版本
@@ -64,13 +84,25 @@ traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
 
 下游服务收到请求时：解析 `traceparent` 中的父 span context，在这个 context 下创建自己的 server span，再把新 span 的 context 注入下一个出站请求。它不是“把同一个 span id 传到底”，而是每一跳创建自己的 span，并共享同一个 trace id。gRPC 通常把它放在 metadata，消息队列则需要把 context 放进消息头；异步消息还要决定生产 span、消费 span 和跨消息的 span link 如何表达。
 
+```text
+# 不变量：trace_id 跨进程保持不变，span_id 每跳重新生成，父子关系只靠 parent_span_id 维系
+# 不变量：只有执行 extract/inject 的边界才传播 context，进程内新建的协程必须显式携带
+handle(inbound_headers):
+    parent_ctx = propagator.extract(inbound_headers)      # 从 traceparent 读回父 context
+    span       = tracer.start_span("server", parent_ctx)  # 本跳新 span 挂在父 span 下
+    ...
+    propagator.inject(outbound_headers, span.context)    # 出站注入本跳 span_id，供下游继续挂树
+```
+
 传播链上最脆弱的环节是**异步和队列**：请求经过 Kafka 中转时，消费端需要从消息头取 context，并处理消息重试、批量消费和 fan-out 的关系。自动 instrumentation 可以减少 HTTP 或 gRPC 的遗漏，但不能替业务代码决定消息边界；新建 goroutine、线程或回调时，应把 context 显式传进去，不要靠全局变量。
 
 
 
 ![链路采样策略：Head-based 盲目丢弃 vs Tail-based 错误与慢调用 100% 保留](../../../public/images/tail-based-sampling-head-vs-tail-storage.svg)
 
-## 四、 采样：追踪真正的成本账
+> **图 4**：head 采样在入口就可能丢掉慢请求，tail 采样保留错误与慢调用，但要先承受完整 trace 的接收成本。
+
+## §4 采样决定保留谁，head sampling 可能先丢掉慢请求
 
 全量追踪的账要算清楚。一个每秒 10 万请求的服务，按每次请求 20 个 span、每个 span 仅按 200 字节的有效载荷估算，每秒就是约 400 MB；按 30 天计算约 1,036.8 TB。这个只是未计入协议封装、索引、重试和副本的下界模型，不是任何后端的实际账单。它说明采样策略必须和保留期、查询目标、Collector 容量和预算一起定，而不是凭“1% 看起来够了”拍板。
 
@@ -91,9 +123,11 @@ traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
 | 按整条 trace 的错误或延迟筛选 | tail sampling | 需要聚合、超时和按 trace 路由，先承担接收成本 |
 | 在预算内稳定保留样本 | 自适应或远端采样决策 | 规则更复杂，不能自动保证错误和慢请求覆盖 |
 
+> **表 1**：head、tail 与自适应采样的差别在决策时机与成本；保留谁，决定了证据链偏向哪类请求。
+
 如果排查一次慢请求仍然经常找不到 trace，应先修采样规则、传播和 Collector 丢弃指标，再讨论压缩存储或换后端。
 
-## 五、 三支柱：trace 不是孤岛
+## §5 trace 必须与日志、指标关联才形成闭环
 
 trace 单独用价值有限，与日志、指标联动才有意义：
 
@@ -101,7 +135,7 @@ trace 单独用价值有限，与日志、指标联动才有意义：
 - **trace × 指标**：span 的耗时天然可以聚合成 histogram（`db.query` 的 P99），这就是"RED 指标"（Rate/Errors/Duration）的来源——追踪系统在采集的同时把关键 span 的延迟指标导给指标系统，两个系统共用一份埋点数据。
 - **trace × profiling**：trace 告诉你"慢在哪个服务哪个接口"，火焰图告诉你"这个进程在该接口上算了什么"。两者能否用 trace id 直接关联，取决于 profiler 和 SDK 的集成；不能因为都叫 profiling 就假设已有共同主键。on-CPU 采样对等待区间是盲的，把 span 耗时和火焰图放在同一时间窗口看，才能同时观察“等在哪”和“算在哪”。
 
-## 六、 落地实践：时钟、采样与排查闭环
+## §6 落地先对齐时钟与采样，再谈排查闭环
 
 **时钟和时间语义要分开。** span 的父子关系靠 trace context 建立，单个进程内的时长通常可以使用单调时钟计算；跨进程的绝对时间戳仍可能受时钟偏移影响，于是可视化时出现父子区间重叠或负的相对间隔。发现这类现象时，先确认 SDK、Collector 和后端的时间处理，再查 NTP/PTP、虚拟化时钟和容器环境，不能仅凭一张 trace 图断言业务真的倒退了。
 
@@ -113,7 +147,21 @@ trace 单独用价值有限，与日志、指标联动才有意义：
 
 [^1]: 延伸阅读：W3C Trace Context 规范（traceparent 头）一页能读完；OpenTelemetry 文档里 Concepts → Traces 章节是模型定义的标准答案；《分布式系统模式》里"跨进程追踪"一章把 span 树的拼装讲得很清楚。
 
-## 七、参考资料：传播、采样与 SDK 语义
+## 总结与重点回溯
+
+回到开头：日志告诉你发生了什么，指标告诉你哪类请求变慢，但都无法还原“这一次请求”的等待分布。trace 用 span 父子树补上因果，用 traceparent 跨进程续接。它的边界同样清楚：采样、传播或 Collector 任一环丢数据，证据链就断；trace 能定位慢在哪个服务与操作，不能自动证明根因。
+
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表 / 证据 |
+| --- | --- | --- | --- |
+| span 父子树表达因果，不表达根因 | 只能定位到服务与操作 | §2 | 图 3 |
+| 传播断一跳，证据链就断 | 每一跳都必须续接 traceparent | §3 | 图 2 |
+| head sampling 可能在入口丢慢请求 | 慢请求比例低时尤其明显 | §4 | 图 4 |
+| tail sampling 需要先承受整条 trace 成本 | Collector 要聚合完整 trace | §4 | 表 1 |
+| trace 必须与日志、指标关联 | 三支柱任一缺失都难闭环 | §5 | 正文 |
+
+> **表 2**：全文可复核判据及其成立前提；未列入此表的推断不应被当作结论。
+
+## 参考资料：传播、采样与 SDK 语义
 
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/)：`traceparent` 与 `tracestate` 的跨进程传播规范。
 - [OpenTelemetry：Traces](https://opentelemetry.io/docs/concepts/signals/traces/)：trace、span、上下文与链接的概念模型。

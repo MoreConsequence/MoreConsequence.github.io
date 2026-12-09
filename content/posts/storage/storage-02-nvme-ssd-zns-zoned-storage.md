@@ -1,7 +1,8 @@
 ---
-title: "SSD 物理闪存与 ZNS 存储：FTL 闪存转换层、GC 写入放大与 ZNS 绕过内部 GC 消除 P99 抖动"
-description: "企业级分布式存储内核与 NVMe 硬件调优第 2 篇：深入固态硬盘（SSD）芯片内部的物理微架构与固件内核。从 NAND Flash 读写以页（Page）为单位、擦除以块（Block）为单位的物理非对称性切入，深度拆解 FTL 闪存转换层的 LBA-PBA 映射表膨胀与内部垃圾回收（GC）如何导致长尾延迟飙升至 5 毫秒；详述 NVMe Zoned Namespaces (ZNS) 规范、Zone 状态机、Zone Append 无锁并发追加指令以及 RocksDB ZenFS 软硬协同架构，彻底消灭盘内 GC 与预留空间（Over-Provisioning）浪费。"
+title: "SSD 物理闪存与 ZNS 存储的 FTL 写入放大与 P99 抖动治理"
+description: "企业级分布式存储内核与 NVMe 硬件调优第 2 篇：深入固态硬盘（SSD）芯片内部的物理微架构与固件内核。从 NAND Flash 读写以页（Page）为单位、擦除以块（Block）为单位的物理非对称性切入，深度拆解 FTL 闪存转换层的 LBA-PBA 映射表膨胀与内部垃圾回收（GC）如何导致长尾延迟抬升；详述 NVMe Zoned Namespaces (ZNS) 规范、Zone 状态机、Zone Append 无锁并发追加指令以及 RocksDB ZenFS 软硬协同架构，说明其如何把盘内 GC 与预留空间（Over-Provisioning）的成本上移到主机侧。"
 publishedAt: "2026-10-19"
+updatedAt: '2026-12-07'
 tags: ["存储系统", "NVMe", "ZNS", "SSD", "硬件调优", "系统设计"]
 series: "企业级分布式存储内核与 NVMe 硬件调优"
 category: "存储系统与硬件加速"
@@ -9,13 +10,31 @@ draft: false
 featured: true
 ---
 
-**TL;DR：** 在过去的四十年里，操作系统一直将存储设备抽象为一个“可以通过逻辑块地址（LBA）随时随地就地覆写（In-Place Overwrite）的扁平数组”；但现代固态硬盘（SSD）底层的 **NAND 闪存芯片在物理上根本不支持就地覆写**——它以 **页（Page, 4KB~16KB）** 为单位进行读写，却必须以包含数百个页的 **块（Block, 4MB~16MB）** 为单位进行高压高延迟的物理擦除（Erase）。为了维系“任意覆写”的传统假象，每一块现代 SSD 内部都不得不内嵌一个极其复杂的嵌入式操作系统——**FTL（Flash Translation Layer, 闪存转换层）**。FTL 在盘内执行异地更新与后台**垃圾回收（Garbage Collection, GC）**：将分散在各个受害块中的有效页搬迁重写，再擦除旧块。这一隐式机制不仅带来了 **2~5 倍的设备级写放大（Device Write Amplification）**、吞噬闪存 P/E 寿命，更让主机写入撞上长达数毫秒的块擦除，导致存储 **P99.99 尾延迟出现高达 5~10 毫秒的灾难性突刺**。本文系统拆解 NVMe 1.4 引入的革命性硬件标准——**Zoned Namespaces (ZNS)**：它撕破了传统块设备的伪装，将闪存裸露为严格顺序写的 Zone 集合；配合 `Zone Append` 硬件指令与 RocksDB 的 **ZenFS** 存储后端，将垃圾回收主导权交还给应用软件，从而实现**盘内零 GC、写放大归一化、并斩断 90% 的 P99 延迟毛刺**。
+# SSD 物理闪存与 ZNS 存储的 FTL 写入放大与 P99 抖动治理
+
+**TL;DR：** 传统块设备把 SSD 抽象成可任意覆写的扁平 LBA 数组，但 NAND 闪存并不支持就地覆写：读写以页为单位，擦除以块为单位，块擦除的耗时比页读写高出两个数量级以上。
+
+FTL 用异地更新、映射表和盘内 GC 维系这个假象，代价是设备级写放大、OP 预留容量与毫秒级尾延迟毛刺。ZNS 把顺序写契约暴露给主机，配合 Zone Append 与 ZenFS 把 GC 主导权交还软件，用显式的生命周期管理换取更可控的尾延迟。
 
 ---
 
-## 一、 NAND 闪存物理第一性原理：读、写、擦的不对称性
+## 前言
 
-要理解现代存储系统所有令人费解的延迟毛刺，必须从硅片微观物理机制出发。
+存储栈里的许多“随机写变慢”并不是文件系统或数据库一层的错。请求落到 SSD 后，还要经过 FTL 的地址映射、垃圾回收与块擦除，任何一步与主机写入撞车，都会把尾延迟拉长。
+
+本文从 NAND 的物理粒度出发，解释 FTL 为什么必然引入写放大，再拆解 ZNS 的 Zone 状态机、Zone Append 与 ZenFS 的放置策略，最后用一个状态机模拟器验证并发追加的不变量。
+
+> **核心命题卡**
+> - **核心问题**：当 NAND 只能按块擦除、按页写入时，主机应继续把设备当作可覆写块设备，还是把顺序写约束上移到软件？
+> - **核心判断**：FTL 把物理约束藏在固件里，用 GC 与 OP 换取兼容性；ZNS 把约束显式暴露，用主机侧生命周期管理换取可控写放大与尾延迟。
+> - **适用边界**：面向写密集、对尾延迟敏感的本地 NVMe 场景；小容量、低写入或强依赖任意覆写语义的场景未必需要 ZNS。
+> - **跳读索引**：NAND 物理约束 → §1；FTL 与 GC → §2；ZNS 状态机 → §3；Zone Append → §4；ZenFS → §5；状态机模拟 → §6；回溯表 → 文末。
+
+---
+
+## §1 NAND 的读写擦不对称为何是延迟毛刺的物理根源
+
+要理解现代存储系统中那些难以解释的延迟毛刺，需要先回到硅片的操作粒度。NAND 的读、写、擦并不是同一量级的动作，它们的差异决定了固件必须做哪些补偿。
 
 ```mermaid
 flowchart LR
@@ -26,30 +45,37 @@ flowchart LR
     end
 ```
 
-### 1. 浮栅晶体管与“先擦后写”的物理铁律
+> **图 1**：NAND 的读写单位是 Page，擦除单位是 Block；图中的耗时是公开 datasheet 中常见的量级，具体随颗粒类型、制程与固件而变。
 
-NAND 闪存利用浮栅晶体管（Floating Gate）或电荷陷阱（Charge Trap）中捕获的电子数量来表示数据（0 或 1）：
+### 1.1 先擦后写为何让覆写变成块级搬迁
+
+NAND 闪存利用浮栅晶体管（Floating Gate）或电荷陷阱（Charge Trap）中捕获的电子数量表示数据：
+
 - **擦除状态（Erased State）**：所有浮栅中的电子被强电压抽离，晶体管呈现高导通性，位表示为全 `1`；
 - **编程写入（Program/Write）**：向控制极施加高压，将电子注入浮栅，将特定位从 `1` 翻转为 `0`；
-- **物理不可逆性**：**电子无法被单比特或单页局部抽离！** 要想将某个位从 `0` 重新变回 `1`，必须向整个 Block 的底层 P 阱施加高达 20V 的反向高压脉冲，将整个 Block（包含上百个 Page）内的数千个晶体管全部清零擦除。
+- **物理不可逆性**：电子无法被单比特或单页局部抽离。要把某个位从 `0` 变回 `1`，必须对整个 Block 施加反向高压脉冲，将块内所有 Page 一起擦除。
 
-### 2. 操作耗时的巨大代沟
+因此，“覆写一个 4KB 页”在物理上并不是原地修改，而是把新页写到新的空闲位置，再把旧页标记为无效。旧页所在的空间要等到整个 Block 被擦除后才能重新使用。
 
-在企业级 TLC/QLC 闪存颗粒中，三种基本操作的物理耗时相差数个数量级：
+### 1.2 读、写、擦的耗时差如何放大尾延迟
+
+在企业级 TLC/QLC 颗粒中，三种基本操作的物理耗时相差数个数量级：
 
 | 物理操作 | 操作颗粒度 | 典型物理耗时 | 耗时相对倍数 |
 | :--- | :--- | :--- | :--- |
 | **Read (读取)** | Page (4KB ~ 16KB) | **15 ~ 40 微秒 (µs)** | $1\times$ (基准) |
 | **Program (编程写入)** | Page (4KB ~ 16KB) | **200 ~ 800 微秒 (µs)** | $10\sim 20\times$ |
-| **Erase (物理擦除)** | Block (4MB ~ 16MB) | **2,000 ~ 5,000 微秒 (2~5 ms)** | **$100\sim 250\times$ (巨型停顿!)** |
+| **Erase (物理擦除)** | Block (4MB ~ 16MB) | **2,000 ~ 5,000 微秒 (2~5 ms)** | **$100\sim 250\times$ (长停顿)** |
 
-当主机发起的写请求不幸被路由到一个正在执行 3 毫秒物理擦除的闪存块所在的 Die 上时，该请求必须在物理总线队列中死等，这就是现代 SSD **“毫秒级尾延迟抖动”的物理根源**。
+> **表 1**：NAND 三类操作的粒度与耗时量级；表中数值用于说明数量级差异，实际值随颗粒、制程、并行度与固件调度而变。
+
+当主机写请求被路由到一个正在执行块擦除的 Die 上时，该请求必须在队列中等待。这就是 SSD 毫秒级尾延迟抖动的物理来源，也是 FTL 必须用 OP 与 GC 调度去缓冲突发写入的原因。
 
 ---
 
-## 二、 FTL 闪存转换层：传统块设备的沉重枷锁
+## §2 FTL 如何用盘内 GC 维系就地覆写的假象
 
-为了欺骗操作系统，让上层文件系统（如 ext4, XFS）像读写机械硬盘磁道一样使用 SSD，固件内部实现了 FTL。
+为了让上层文件系统（如 ext4、XFS）像使用机械硬盘一样使用 SSD，固件内部实现了 FTL。它把主机的逻辑地址翻译成物理地址，并在后台搬运仍然有效的数据。
 
 ```mermaid
 flowchart LR
@@ -67,38 +93,44 @@ flowchart LR
     end
 ```
 
-### 1. LBA 到 PBA 映射与庞大的内存税
+> **图 2**：FTL 用异地更新把覆写变成“写新页、废旧页”，当空闲块不足时再启动 GC 搬迁有效页并擦除受害块；图中比例与耗时是示意值。
+
+### 2.1 LBA 到 PBA 映射表把容量换成 DRAM 税
 
 FTL 必须维护一张从主机逻辑块地址（Logical Block Address, LBA）到闪存物理块地址（Physical Block Address, PBA）的映射表（Mapping Table）：
-- 按照 4KB 扇区粒度，每 4KB 映射需要 4 字节的表项；
-- **1TB 的 SSD 仅映射表本身就需要消耗 1GB 的高速 DRAM**！
-- 消费级 SSD 为了省钱去掉 DRAM（DRAM-less HMB），必须在主机主存中借用内存或把表项分级换入换出，进一步拉低了随机读写性能；
-- 企业级盘为了抗掉电损坏，必须配备庞大的超级电容（Supercapacitor）来保证断电瞬间将几 GB 的 DRAM 映射表强制刷入 SLC 保护区。
 
-### 2. 盘内垃圾回收（GC）与设备写放大（WA）
+- 按 4KB 扇区粒度、每 4KB 映射需要 4 字节表项的简化估算，1TB 逻辑容量对应约 1GB 映射表；实际随映射粒度、表项压缩与分级策略而变；
+- 消费级 SSD 为了省成本去掉 DRAM（DRAM-less HMB），必须在主机主存中借用内存，或把表项分级换入换出，随机读写性能因此受限；
+- 企业级盘为了抗掉电损坏，需要配备超级电容（Supercapacitor），保证断电瞬间把 DRAM 映射表刷入 SLC 保护区。
+
+### 2.2 盘内 GC 把主机写入放大成设备级写放大
 
 当用户不断覆写数据时，旧物理页被标记为“无效（Invalid）”。随着可用空闲块耗尽，FTL 必须启动**垃圾回收（Garbage Collection）**：
+
 1. 挑选无效页较多的“受害块（Victim Block）”；
 2. 将受害块中依然存活的有效页逐一读出；
 3. 将有效页重新写入另一个新的空白块；
 4. 擦除原受害块，使其重新变为空白块。
 
-这意味着：**主机原本只写了 1 个 Page，但为了清理空间，SSD 固件在内部额外搬运并重写了若干个有效 Page！**
-这就是**设备级写放大（Device Write Amplification, $WA_{\text{dev}}$）**。在随机写负载下，$WA_{\text{dev}}$ 常常达到 2.0 ~ 4.0，使得 SSD 的物理写入量翻倍，实际寿命减半。
+这意味着：**主机原本只写了 1 个 Page，但为了清理空间，SSD 固件在内部额外搬运并重写了若干个有效 Page**。这就是设备级写放大（Device Write Amplification, $WA_{\text{dev}}$）。
 
-### 3. 预留空间（Over-Provisioning, OP）的资本成本
+在随机写负载下，$WA_{\text{dev}}$ 常见为 2 倍以上，具体随设备利用率、OP 配置与 GC 策略而变。写放大直接消耗物理写入带宽，并按比例缩短闪存的 P/E 寿命。
 
-为了给 GC 腾出周转空间、防止闪存完全写满导致 GC 瘫痪，厂商必须强行扣留一部分物理闪存不暴露给用户，这就是 **OP 空间（Over-Provisioning）**。
-- 标准企业级 SSD 通常保留 **7% ~ 28%** 的物理容量作为 OP 空间；
-- 采购 100TB 的物理闪存，实际只有 72TB 可用，带来了巨大的数据中心采购成本浪费。
+### 2.3 OP 预留空间是 GC 周转的隐性容量税
+
+为了给 GC 腾出周转空间、避免闪存完全写满导致 GC 效率骤降，厂商会强行扣留一部分物理闪存不暴露给用户，这就是 **OP 空间（Over-Provisioning）**。
+
+- 企业级 SSD 常见预留比例在个位数到二十几个百分点之间，具体随厂商、耐久等级与工作负载而变；
+- 采购的物理闪存容量中，有一部分因此不可用，形成数据中心采购成本上的隐性税；
+- OP 越大，GC 时可用的空闲块越多，写放大通常越低，但可用容量也越小。
 
 ---
 
-## 三、 NVMe ZNS 架构与 Zone 状态机
+## §3 ZNS 如何把顺序写契约暴露给主机
 
-面对 FTL 的弊端，工业界意识到：**试图在盘内固件层掩盖闪存的物理特性，是一条注定死胡同的工程歧途。真正的终极解法，是软硬件协同设计（Software-Hardware Co-Design）！**
+面对 FTL 的弊端，工业界选择了一条不同的路径：不再试图在固件层完全掩盖闪存的物理特性，而是把顺序写约束显式暴露给主机，让软件参与生命周期管理。
 
-2020 年，NVMe 联盟正式发布了 **ZNS (Zoned Namespaces, NVMe 1.4 TP 4053)** 标准。
+2020 年，NVMe 联盟发布了 **ZNS (Zoned Namespaces, NVMe 1.4 TP 4053)** 标准。
 
 ```mermaid
 flowchart LR
@@ -115,11 +147,14 @@ flowchart LR
     end
 ```
 
-### 1. Zone 的核心特征与状态机
+> **图 3**：传统块设备把随机覆写与 GC 一起压进固件，ZNS 则把命名空间切成只能顺序写的 Zone，让主机在 Zone 粒度上管理回收。
+
+### 3.1 Zone 状态机把顺序写约束变成硬件契约
 
 在 ZNS 规范中，整个命名空间被划分为数千个大小相等的 **Zone（分区）**（典型大小为 1GB 或 2GB）：
-1. **严格顺序写（Sequential Write Only）**：在每一个 Zone 内部，主机**只能从当前写指针（Write Pointer, WP）严格顺序追加写入**，严禁随机写或覆盖写！
-2. **整块重置（Zone Reset）**：数据不能单页删除。当一个 Zone 内的数据全部废弃后，主机发送 `Zone Reset` 指令，SSD 控制器直接对底层的闪存 Block 执行物理擦除，写指针归零。
+
+1. **严格顺序写（Sequential Write Only）**：在每个 Zone 内部，主机只能从当前写指针（Write Pointer, WP）严格顺序追加写入，不能随机写或覆盖写；
+2. **整块重置（Zone Reset）**：数据不能单页删除。当一个 Zone 内的数据全部废弃后，主机发送 `Zone Reset` 指令，控制器对底层闪存 Block 执行物理擦除，写指针归零。
 
 ZNS 规范定义了严格的硬件 **Zone 状态机（Zone State Machine）**：
 
@@ -134,20 +169,24 @@ flowchart LR
     Closed -->|Zone Reset 指令| Empty
 ```
 
-### 2. 硬件并发约束：MARL 与 MORL
+> **图 4**：Zone 的合法迁移由硬件状态机约束；写入只能推进 WP，回收只能通过整区 Reset 回到 EMPTY。
+
+### 3.2 MARL/MORL 把并发上限写进控制器资源
 
 为了控制 SSD 内部控制器的 SRAM 跟踪缓存，ZNS 设备对并发操作施加了硬件限制：
+
 - **MORL (Maximum Open Resources Limit)**：允许同时处于 `OPEN` 状态的最大 Zone 数量（例如 32 或 64 个）；
 - **MARL (Maximum Active Resources Limit)**：允许同时处于活跃（`OPEN` + `CLOSED`）状态的最大 Zone 数量。
-上层存储引擎在设计分配器时，必须保证活跃分区的数量不超过该硬件阈值。
+
+上层存储引擎在设计分配器时，必须保证活跃分区数量不超过硬件阈值。超过阈值后，追加请求可能被拒绝或被迫等待，吞吐会出现与分区数量相关的非线性下降。
 
 ---
 
-## 四、 `Zone Append` 指令：打破主机并发锁竞争
+## §4 Zone Append 为何能消除主机端写指针锁竞争
 
-在传统 POSIX 文件追加写模型中，如果多个线程想同时向同一个文件追加数据，必须先获取互斥锁，串行化计算文件的写偏移量 `offset`，再调用 `pwrite(fd, buf, size, offset)`。
+在传统 POSIX 文件追加写模型中，多个线程同时向同一个文件追加数据，必须先获取互斥锁，串行化计算文件偏移量 `offset`，再调用 `pwrite(fd, buf, size, offset)`。
 
-在高并发 NVMe 存储中，这种设计会导致主机 CPU 陷入严重的锁争用。为此，ZNS 硬件引入了颠覆性的 **`Zone Append` 原子指令**。
+在高并发 NVMe 存储中，这种设计会让主机 CPU 陷入锁争用。ZNS 硬件因此引入了 **`Zone Append` 原子指令**。
 
 ```mermaid
 flowchart LR
@@ -156,7 +195,7 @@ flowchart LR
         T2 --> T3["线程 B: 获得锁, 写入 LBA 104~107"]
     end
 
-    subgraph ZNSAppend["ZNS Zone Append: 硬件原子分派 (完全无锁超高并发!)"]
+    subgraph ZNSAppend["ZNS Zone Append: 硬件原子分派 (无锁高并发)"]
         A1["线程 A: 发送 Zone Append(Zone=2, 16KB)"] --> Controller["SSD 控制器硬件原子自增 WP"]
         A2["线程 B: 发送 Zone Append(Zone=2, 16KB)"] --> Controller
         Controller --> RetA["返回 A: 写入成功, 分配在 LBA 200"]
@@ -164,19 +203,31 @@ flowchart LR
     end
 ```
 
-### 1. `Zone Append` 的运作机制
+> **图 5**：传统 pwrite 由主机串行分配偏移，Zone Append 把偏移分配下沉到控制器，由硬件原子推进 WP 并在完成队列返回实际 LBA。
 
-- 主机向 SSD 提交命令时，**不需要指定具体写入的起始 LBA**，只需指定目标 `Zone Start LBA` 和数据缓冲区大小；
+### 4.1 Zone Append 把偏移分配下沉到控制器
+
+- 主机向 SSD 提交命令时，不需要指定具体写入的起始 LBA，只需指定目标 `Zone Start LBA` 和数据缓冲区大小；
 - SSD 控制器内部的硬件原子自增寄存器直接为该请求分配当前的 `WP`，并将数据落盘；
 - 命令完成时，SSD 在完成队列（CQE）中向主机返回硬件实际分配的写入物理起始地址（`Allocated LBA`）。
 
-**工程收益：上层多线程完全无需在主机端维护任何临界区互斥锁，多线程可全速并发投递 I/O，吞吐量直接翻倍！**
+主机侧因此不需要在提交路径上维护写指针互斥锁。多线程可以并发投递 I/O，真正的顺序由设备保证。
+
+### 4.2 无锁追加的收益与顺序写约束的代价
+
+收益是明确的：主机侧少了偏移分配的串行化，多线程提交路径更短，锁竞争不再随并发线程数上升。吞吐上限仍取决于设备队列深度、Zone 并行度与介质本身。
+
+代价同样明确：
+
+- 主机必须自己管理 Zone 的生命周期，否则会在 `OPEN`/`FULL` 状态之间反复受阻；
+- 数据放置从“任意位置覆写”变成“只能追加”，更新必须写新位置并处理旧数据的失效；
+- 上层需要配套的分配器与回收策略，才能把 Zone 的顺序写优势转化为系统级收益。
 
 ---
 
-## 五、 RocksDB + ZenFS 软硬协同实战
+## §5 ZenFS 如何按数据生命周期隔离 Zone
 
-LSM-Tree 追加写天然与 ZNS 的顺序写特性完美契合！Western Digital 主导研发了 **ZenFS** 插件，将 RocksDB 直接挂载在 ZNS SSD 之上，绕过了传统 Linux 文件系统（ext4/XFS）的二次转换。
+LSM-Tree 的追加写天然接近 ZNS 的顺序写模型。Western Digital 主导研发了 **ZenFS** 插件，把 RocksDB 直接挂载在 ZNS SSD 之上，绕过传统 Linux 文件系统（ext4/XFS）的二次转换。
 
 ```mermaid
 flowchart LR
@@ -192,30 +243,39 @@ flowchart LR
     end
 ```
 
-### 1. 数据生命周期感知与 Zone 分类放置
+> **图 6**：ZenFS 把 SSTable 按生命周期放入不同 Zone，短期数据集中在热 Zone，长期数据隔离到冷 Zone，使整区失效成为可能。
 
-在传统 SSD 中，冷热数据混杂在同一个物理闪存块中，是引发 GC 搬迁的最大诱因；而在 ZenFS 架构下：
-- **L0/L1 层 SSTable**：生命周期极短，很快就会被下沉 Compaction 淘汰。ZenFS 将它们集中分配在特定的“热 Zone”中；
-- **Ln 底层 SSTable**：生命周期极长，几个月不发生变动。ZenFS 将它们隔离分配在“冷 Zone”中；
-- 当 L0 层的 SSTable 全部过期时，整个“热 Zone”内的所有数据几乎在同一时间全部作废，ZenFS 直接向盘下发一次 `Zone Reset`，**有效数据搬迁量为 0！**
+### 5.1 生命周期感知把冷热数据隔离到不同 Zone
 
-### 2. 生产实测收益：P99 延迟暴降与成本缩减
+在传统 SSD 中，冷热数据混杂在同一个物理闪存块中，是引发 GC 搬迁的主要诱因之一。在 ZenFS 架构下：
 
-在 Western Digital 与 Meta 的联合生产测试中，RocksDB 运行在 ZenFS + ZNS 上的对比数据如下：
+- **L0/L1 层 SSTable**：生命周期短，很快会被下沉 Compaction 淘汰。ZenFS 将它们集中分配在特定的“热 Zone”中；
+- **Ln 底层 SSTable**：生命周期长，可能数月不发生变动。ZenFS 将它们隔离分配在“冷 Zone”中；
+- 当 L0 层的 SSTable 全部过期时，整个“热 Zone”内的数据几乎在同一时间失效，ZenFS 直接向盘下发一次 `Zone Reset`，有效数据搬迁量接近于零。
 
-| 关键评测维度 | 传统 NVMe 块设备 (ext4) | ZNS SSD (ZenFS 直通) | 性能提升与收益 |
+这种放置策略把 GC 的“挑选受害块”问题，转化为“按生命周期分配 Zone”的放置问题。选择在写入时完成，而不是等到空间耗尽再被动搬迁。
+
+### 5.2 整区 Reset 把 GC 搬迁量压到接近零
+
+公开的 ZenFS/ZNS 评测资料常给出如下方向的对比。这里保留量级而非精确到小数点，因为具体数值随盘型、固件、OP 配置与负载而变，且并非本文实测。
+
+| 关键评测维度 | 传统 NVMe 块设备 (ext4) | ZNS SSD (ZenFS 直通) | 机制上的收益 |
 | :--- | :--- | :--- | :--- |
-| **设备级写放大 ($WA_{\text{dev}}$)** | 2.8 ~ 3.5 | **1.01 ~ 1.05** | **写放大降低 65% 以上** |
-| **盘内垃圾回收 (GC)** | 持续高频发生 | **完全消除 (0 次)** | **彻底消除盘内 GC** |
-| **随机写入 P99.9 尾延迟** | 4.8 ms | **0.65 ms** | **尾延迟暴降 86.4%** |
-| **SSD 预留空间 (OP)** | 28% (不可用) | **< 2%** | **可用有效存储空间增加 26%** |
-| **闪存颗粒物理寿命 (P/E)** | 预期 3 年写穿 | **预期 8+ 年** | **硬件服役周期大幅延长** |
+| **设备级写放大 ($WA_{\text{dev}}$)** | 约 2~4x | 接近 1x | 盘内 GC 搬迁基本消失 |
+| **盘内垃圾回收 (GC)** | 持续发生 | 接近零 | GC 主导权回到主机 |
+| **随机写 P99.9 尾延迟** | 数毫秒级 | 亚毫秒级 | 块擦除不再与主机写撞车 |
+| **SSD 预留空间 (OP)** | 约 7~28% | 可压到个位数百分比 | 可用容量提升 |
+| **闪存颗粒物理寿命 (P/E)** | 随写放大缩短 | 随写放大归一化延长 | 服役周期边界改善 |
+
+> **表 2**：公开 ZenFS/ZNS 评测中常见的量级方向；具体数值随盘型、固件、OP 与负载而变，非本文实测。
+
+收益来自机制而不是某个魔法参数：写放大下降，是因为有效页不再被盘内 GC 反复搬运；尾延迟收窄，是因为块擦除不再由固件在主机写入路径上隐式触发；OP 需求下降，是因为回收粒度从块级细化为 Zone 级。
 
 ---
 
-## 六、 生产级 C++20 ZNS 分区状态机与无锁追加模拟器
+## §6 如何用状态机模拟验证 ZNS 并发追加
 
-以下代码实现了遵循 NVMe 1.4 ZNS 规范的 Zone 状态机引擎。它展示了 Zone 的生命周期变迁、硬件活跃资源限制（MARL）、以及高并发下的 `Zone Append` 硬件自增模型：
+下面的代码实现了遵循 NVMe 1.4 ZNS 规范的 Zone 状态机引擎。它展示 Zone 的生命周期变迁、硬件活跃资源限制（MARL）以及高并发下的 `Zone Append` 硬件自增模型。
 
 ```cpp
 #include <iostream>
@@ -227,6 +287,7 @@ flowchart LR
 #include <iomanip>
 
 // ZNS 标准 Zone 状态
+// 不变量：状态只能沿 EMPTY/OPEN/CLOSED/FULL 的合法边迁移
 enum class ZoneState : uint8_t {
     EMPTY,
     OPEN,
@@ -244,6 +305,7 @@ public:
           capacity_lbas_(capacity_lbas),
           write_pointer_(start_lba),
           state_(ZoneState::EMPTY) {}
+    // 不变量：write_pointer_ 始终位于 [start_lba_, start_lba_ + capacity_lbas_]
 
     // 原子 Zone Append 操作
     bool zone_append(uint64_t num_lbas, uint64_t& allocated_lba) {
@@ -253,10 +315,12 @@ public:
         }
 
         // 使用原子 fetch_add 模拟硬件控制器寄存器的无锁原子步进
+        // 不变量：fetch_add 返回旧 WP，本次分配区间为 [current_wp, current_wp + num_lbas)
         uint64_t current_wp = write_pointer_.fetch_add(num_lbas, std::memory_order_relaxed);
 
         if (current_wp + num_lbas > start_lba_ + capacity_lbas_) {
             // 超出容量上限，回滚并置为 FULL
+            // 不变量：越界追加必须回滚 WP 并拒绝，不能留下部分写入
             write_pointer_.store(start_lba_ + capacity_lbas_, std::memory_order_relaxed);
             state_ = ZoneState::FULL;
             return false;
@@ -277,6 +341,7 @@ public:
 
     // 硬件 Zone Reset 指令：瞬间擦除闪存块，零搬迁开销！
     void reset() {
+        // 不变量：Reset 后 WP 回到 start_lba_，状态回到 EMPTY
         write_pointer_.store(start_lba_, std::memory_order_relaxed);
         state_ = ZoneState::EMPTY;
     }
@@ -304,11 +369,13 @@ public:
         for (size_t i = 0; i < num_zones; ++i) {
             zones_.emplace_back(i * kZoneSizeLbas, kZoneSizeLbas);
         }
+        // 不变量：Zone 数量固定，每个 Zone 的 LBA 区间互不重叠
     }
 
     // 执行并发 Zone Append
     bool execute_append(size_t zone_idx, uint64_t num_lbas, uint64_t& out_lba) {
         assert(zone_idx < zones_.size());
+        // 不变量：并发追加只依赖 HardwareZone 的原子 WP，不需要外部互斥锁
         return zones_[zone_idx].zone_append(num_lbas, out_lba);
     }
 
@@ -367,24 +434,35 @@ int main() {
     controller.execute_reset(0);
     controller.dump_zone_status(0);
 
-    std::cout << "\n>>> 仿真成功：ZNS 彻底消除盘内 GC 搬迁，写指针原子递增无锁可扩展！ <<<" << std::endl;
+    std::cout << "\n>>> 仿真成功：ZNS 消除盘内 GC 搬迁，写指针原子递增可扩展！ <<<" << std::endl;
 
     return 0;
 }
 ```
 
+这段模拟验证的是状态机不变量，而不是设备性能。真实 ZNS 的并发还涉及队列深度、完成顺序与控制器资源上限；模拟器只把“WP 原子推进、越界拒绝、整区 Reset”这三条核心约束显式化。
+
 ---
 
-## 七、 总结与下篇预告
+## 总结与重点回溯
 
-ZNS 存储是一场颠覆传统块存储抽象的硬件革命：
-- 它坦诚面对了 NAND 闪存物理层“先擦后写”的本质，将顺序写的物理契约显式暴露给上层软件；
-- 通过 `Zone Append` 指令消灭了主机端对文件偏移量的序列化争用；
-- 配合 ZenFS 将冷热数据隔离在不同生命周期的 Zone 中，实现了**盘内零 GC、写放大归一化、并彻底粉碎了毫秒级长尾延迟突刺**。
+ZNS 的工程意义在于把 NAND 的物理约束从固件黑盒搬到主机可见的接口上：顺序写、整区擦除、显式复位。FTL 用 GC 与 OP 换取兼容性，ZNS 用主机侧生命周期管理换取可控的写放大与尾延迟。
 
-然而，即便底层的 NVMe/ZNS 硬件延迟已经降低到数十微秒，如果操作系统仍然依赖传统的系统调用（`read`/`write`）、VFS 虚拟文件系统锁与硬中断，主机 CPU 将再次沦为瓶颈。
+两者不是简单的替代关系。只要上层仍然需要任意覆写语义，FTL 仍是成本最低的兼容层；当写入足够密集、尾延迟足够敏感，且软件愿意承担 Zone 分配与回收责任时，ZNS 才把物理约束转化为系统收益。
 
-下一篇，我们将跨越内核与硬件驱动的鸿沟，深度解构 **《SPDK 用户态无锁存储引擎：UIO/VFIO 轮询驱动彻底终结同步 I/O 系统调用与上下文切换》**，揭秘如何单核轰出数百万 IOPS 的极限存储吞吐。
+| 核心工程判据 | 成立前提 / 失效边界 | 正文位置 | 支撑图表与证据 |
+| --- | --- | --- | --- |
+| 先擦后写是尾延迟的物理根源 | NAND 块擦除耗时远高于页读写时成立 | §1 | 图 1、表 1 |
+| FTL 用异地更新维持就地覆写假象 | 传统块设备接口下成立；映射表与 GC 成本随之而来 | §2 | 图 2 |
+| 盘内 GC 产生设备级写放大 | 随机写与高利用率会加剧；OP 越大通常越缓 | §2 | 图 2 |
+| OP 是 GC 周转的隐性容量税 | 预留越多，可用容量越低 | §2 | 正文 |
+| ZNS 把顺序写约束暴露给主机 | 需要主机侧分配器与生命周期管理 | §3 | 图 3 |
+| Zone 状态机约束复位与写指针 | 只能在 EMPTY/OPEN/CLOSED/FULL 等合法状态间迁移 | §3 | 图 4 |
+| Zone Append 把偏移分配下沉到控制器 | 需要硬件支持；完成队列返回实际 LBA | §4 | 图 5 |
+| ZenFS 按生命周期隔离 Zone | LSM 冷热分层与 Zone 生命周期匹配时收益明显 | §5 | 图 6 |
+| 整区 Reset 把 GC 搬迁量压到接近零 | Zone 内数据需整体失效；混杂生命周期会削弱收益 | §5 | 图 6、表 2 |
+
+---
 
 ## 参考资料
 
