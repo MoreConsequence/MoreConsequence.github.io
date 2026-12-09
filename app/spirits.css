@@ -1,0 +1,1108 @@
+/* ==========================================================================
+   Spirit Familiar Sanctuary & Global Roaming Companion System
+   Harmonized with DESIGN.md & reading-system.css tokens across all 16 themes.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Global Full-Viewport Roaming Layer (Non-blocking)
+   -------------------------------------------------------------------------- */
+/* 文章三栏布局（>1180px）时，灵宠漫游区让出右侧 200px 边注栏，避免浮层压住边注。 */
+@media (min-width: 1181px) {
+  :root {
+    --spirit-roam-right-inset: 220px;
+  }
+}
+.spirit-roam-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.spirit-roam-canvas {
+  display: block;
+  width: calc(100% - var(--spirit-roam-right-inset, 0px));
+  height: 100%;
+  pointer-events: none;
+}
+
+.spirit-hitbox {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: grab;
+  pointer-events: auto;
+  will-change: transform;
+}
+
+.spirit-hitbox:active {
+  cursor: grabbing;
+}
+
+.spirit-whisper-bubble {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 268px;
+  padding: 7px 13px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-soft));
+  box-shadow:
+    0 8px 24px -6px rgba(0, 0, 0, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.06);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--foreground);
+  font-size: 12.5px;
+  line-height: 1.45;
+  pointer-events: none;
+  will-change: transform;
+  animation: spiritBubbleIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.spirit-whisper-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+@keyframes spiritBubbleIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. Bottom-Right Floating Spirit Companion Quick-Switch Dock
+   -------------------------------------------------------------------------- */
+.spirit-dock-root {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 48;
+}
+
+.spirit-dock-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 5px 4px 10px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--surface) 88%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  box-shadow:
+    0 6px 20px -4px rgba(0, 0, 0, 0.12),
+    0 1px 3px rgba(0, 0, 0, 0.05);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.spirit-dock-bar:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+
+.spirit-dock-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  anchor-name: --spirit-dock-anchor;
+}
+
+.spirit-dock-orb {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.spirit-dock-name {
+  white-space: nowrap;
+}
+
+.spirit-dock-tag {
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.spirit-dock-feed-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.spirit-dock-feed-btn:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+/* Popover Panel with Baseline Fallback + Progressive CSS Anchor Positioning */
+.spirit-dock-panel {
+  display: none;
+  position: fixed;
+  inset: auto;
+  right: 20px;
+  bottom: 66px;
+  width: min(328px, calc(100vw - 32px));
+  margin: 0;
+  padding: 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 96%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  box-shadow:
+    0 18px 44px -10px rgba(0, 0, 0, 0.22),
+    0 4px 12px rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--foreground);
+  z-index: 60;
+}
+
+.spirit-dock-panel[data-open="true"],
+.spirit-dock-panel[popover]:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+
+@supports (position-area: block-start) {
+  .spirit-dock-panel[popover] {
+    position-anchor: --spirit-dock-anchor;
+    position-area: block-start span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    right: auto;
+    bottom: auto;
+    margin-bottom: 10px;
+  }
+}
+
+.spirit-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.spirit-panel-head strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.spirit-panel-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.spirit-panel-cabinet-link {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.spirit-panel-cabinet-link:hover {
+  border-color: var(--accent);
+}
+
+.spirit-panel-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spirit-switch-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.spirit-switch-chip:hover {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+.spirit-switch-chip.is-active {
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border-soft));
+}
+
+.spirit-chip-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.spirit-chip-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.spirit-chip-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.spirit-chip-title em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.spirit-chip-copy small {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spirit-panel-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.spirit-mode-row {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--border) 42%, transparent);
+}
+
+.spirit-seg-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.spirit-seg-btn:hover {
+  color: var(--foreground);
+}
+
+.spirit-seg-btn.on {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* --------------------------------------------------------------------------
+   3. Article Sidebar Companion Card (.article-spirit-card)
+   -------------------------------------------------------------------------- */
+.article-spirit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--background));
+  border: 1px solid var(--border-soft);
+}
+
+.article-spirit-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.article-spirit-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.article-spirit-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.article-spirit-more {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.article-spirit-more:hover {
+  text-decoration: underline;
+}
+
+.article-spirit-stage-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.article-spirit-portrait-btn {
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--background) 65%, var(--surface));
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.article-spirit-portrait-btn:hover {
+  border-color: var(--accent);
+}
+
+.article-spirit-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.article-spirit-meta strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.article-spirit-meta small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.38;
+}
+
+.article-spirit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.article-spirit-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.article-spirit-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+
+.article-spirit-swatch span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.article-spirit-swatch.on {
+  border-color: var(--foreground);
+  background: var(--surface);
+}
+
+.article-spirit-feed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.article-spirit-feed:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* --------------------------------------------------------------------------
+   4. /pets Spirit Familiar Sanctuary Showcase Page
+   -------------------------------------------------------------------------- */
+.spirit-sanctuary-page {
+  width: min(calc(100% - 2 * var(--gutter)), var(--page-width));
+  margin-inline: auto;
+  padding-top: 32px;
+  padding-bottom: 84px;
+}
+
+.spirit-hero {
+  max-width: 740px;
+  margin-bottom: 28px;
+}
+
+.spirit-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border-soft));
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.spirit-hero-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.spirit-hero h1 {
+  margin: 0 0 12px;
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+}
+
+.spirit-hero p {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.75;
+  color: var(--muted);
+}
+
+/* Main Stage Shell: Asymmetric 7:5 Grid */
+.spirit-stage-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(310px, 1fr);
+  gap: 22px;
+  align-items: stretch;
+  margin-bottom: 56px;
+}
+
+.spirit-stage-main {
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+.spirit-stage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--surface) 92%, var(--background));
+}
+
+.spirit-view-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--border) 45%, transparent);
+}
+
+.spirit-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spirit-tab-btn.on {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
+}
+
+.spirit-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.spirit-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.spirit-tool-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.spirit-tool-btn.is-on {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.spirit-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-height: 396px;
+  background:
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in srgb, var(--accent) 8%, transparent) 0%,
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--background) 55%, var(--surface));
+  cursor: crosshair;
+}
+
+.spirit-stage-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.spirit-stage-caption {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.spirit-stage-caption span {
+  display: inline-block;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border-soft);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.spirit-selector-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--surface);
+}
+
+.spirit-strip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--background) 45%, var(--surface));
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.spirit-strip-pill:hover {
+  border-color: var(--accent);
+}
+
+.spirit-strip-pill.on {
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.spirit-strip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* Right Inspector Card */
+.spirit-inspector-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--card-shadow);
+}
+
+.spirit-domain-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  border: 1px solid currentColor;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.spirit-inspector-titles h2 {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 700;
+}
+
+.spirit-inspector-sub {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.spirit-inspector-sub span {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.spirit-inspector-lore {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.68;
+  color: var(--foreground);
+}
+
+.spirit-kinematics-box {
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--background) 68%, var(--surface));
+  border: 1px solid var(--border-soft);
+}
+
+.spirit-kinematics-head {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.spirit-kinematics-tag {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.spirit-kinematics-box ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spirit-kinematics-box li {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.spirit-affinity-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spirit-affinity-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.spirit-affinity-track {
+  height: 7px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+  overflow: hidden;
+}
+
+.spirit-affinity-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 260ms ease;
+}
+
+.spirit-contract-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.spirit-summon-btn {
+  width: 100%;
+}
+
+.spirit-global-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.spirit-setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spirit-setting-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.spirit-setting-pills {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--border) 42%, transparent);
+}
+
+.spirit-setting-pills button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spirit-setting-pills button.on {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* Section 3: Curated Display Cabinet Grid */
+.spirit-cabinet-heading {
+  max-width: 720px;
+  margin-bottom: 24px;
+}
+
+.spirit-cabinet-heading h2 {
+  margin: 0 0 8px;
+  font-size: 1.55rem;
+  font-weight: 700;
+}
+
+.spirit-cabinet-heading p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.spirit-cabinet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.spirit-cabinet-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--card-shadow);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.spirit-cabinet-card:hover,
+.spirit-cabinet-card.is-inspected {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-soft));
+  box-shadow: var(--card-shadow-hover);
+}
+
+.spirit-cabinet-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.spirit-cabinet-portrait {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--accent) 10%, transparent) 0%,
+      transparent 74%
+    ),
+    color-mix(in srgb, var(--background) 70%, var(--surface));
+  border: 1px solid var(--border-soft);
+  cursor: pointer;
+}
+
+.spirit-cabinet-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.spirit-cabinet-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.spirit-cabinet-pillar {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.spirit-cabinet-count {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--border) 48%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.spirit-cabinet-info h3 {
+  margin: 0;
+  font-size: 1.22rem;
+  font-weight: 700;
+}
+
+.spirit-cabinet-temperament {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.spirit-cabinet-desc {
+  margin: 0;
+  font-size: 13.8px;
+  line-height: 1.65;
+  color: var(--foreground);
+}
+
+.spirit-cabinet-articles {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--background) 62%, var(--surface));
+  border: 1px solid var(--border-soft);
+}
+
+.spirit-cabinet-articles-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.spirit-cabinet-links {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spirit-article-link {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--foreground);
+  text-decoration: none;
+  line-height: 1.45;
+}
+
+.spirit-article-link span:first-child {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.spirit-article-link:hover {
+  color: var(--accent);
+}
+
+.spirit-cabinet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* --------------------------------------------------------------------------
+   5. Responsive Collapse (< 1040px and < 760px per DESIGN.md)
+   -------------------------------------------------------------------------- */
+@media (max-width: 1040px) {
+  .spirit-stage-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .spirit-canvas-stage {
+    min-height: 340px;
+  }
+}
+
+@media (max-width: 760px) {
+  .spirit-sanctuary-page {
+    padding-top: 20px;
+    padding-bottom: 64px;
+  }
+
+  .spirit-cabinet-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .spirit-cabinet-top {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .spirit-canvas-stage {
+    min-height: 290px;
+  }
+
+  .spirit-dock-root {
+    right: 12px;
+    bottom: 14px;
+  }
+
+  .spirit-dock-tag {
+    display: none;
+  }
+}
