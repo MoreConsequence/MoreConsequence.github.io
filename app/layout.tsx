@@ -3,15 +3,16 @@ import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { SearchDialog } from "@/components/search/search-dialog";
 import { TerminalDrawer } from "@/components/sandboxes/terminal-drawer";
+import { SpiritCompanionRoot } from "@/components/spirits/spirit-companion-root";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { ThemeScript } from "@/components/theme/theme-script";
 import { siteConfig } from "@/lib/site";
 import "./globals.css";
 import "./fonts.css";
 import "./design-tokens.css";
-import "./kami-global-layer.css";
 import "./editorial-ui.css";
 import "./sandboxes.css";
+import "./spirits.css";
 import "./reading-system.css";
 import "katex/dist/katex.min.css";
 
@@ -75,6 +76,7 @@ export default function RootLayout({
           <SiteHeader />
           <SearchDialog />
           <TerminalDrawer />
+          <SpiritCompanionRoot />
           <main id="content">{children}</main>
           <SiteFooter />
         </ThemeProvider>

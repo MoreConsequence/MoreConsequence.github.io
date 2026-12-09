@@ -21,8 +21,8 @@ const SANDBOX_LIST = [
     title: "大模型显存容量与吞吐配平计算器",
     desc: "基于 PagedAttention 显存模型与物理硬件约束，实时测算静态权重、KV Cache 水位线与 GPU OOM 告警。",
     href: "/playground/llm-calculator",
-    relatedArticle: "/writing/llm-01-kv-cache-paged-attention",
-    relatedTitle: "大模型显存墙与内存虚拟化：KV Cache 物理开销与 PagedAttention 底层原理",
+    relatedArticle: "/writing/ai-backend-16-paged-attention-kv-cache-virtual-memory",
+    relatedTitle: "PagedAttention 与显存虚拟化原理解析",
   },
   {
     id: "raft-sim",
@@ -75,8 +75,8 @@ const SANDBOX_LIST = [
     title: "高并发 SSE 流式长连接反压（Backpressure）机制模拟器",
     desc: "对比传统无界缓冲区在慢速消费者下的 OOM 崩溃，与 TCP Zero Window / 高低水位线流控的有界内存防护。",
     href: "/playground/sse-backpressure",
-    relatedArticle: "/writing/sse-streaming-gateway-and-backpressure-engineering",
-    relatedTitle: "百万级流式长连接与反压实战：为什么普通网关在 SSE 下会被撑爆？",
+    relatedArticle: "/writing/ai-backend-02-streaming-gateway-sse-backpressure",
+    relatedTitle: "大模型流式网关与 SSE 背压原理解析",
   },
   {
     id: "cache-consistency",
@@ -94,9 +94,6 @@ export default function PlaygroundPage() {
     <div className="playground-page">
       {/* Hero Header */}
       <div className="playground-hero">
-        <div className="playground-badge">
-          <span>✨</span> Interactive Engineering Labs
-        </div>
         <h1 className="playground-title">
           交互式系统设计实验室
         </h1>
@@ -152,7 +149,7 @@ export default function PlaygroundPage() {
             </h2>
           </div>
           <Link
-            href="/writing/llm-01-kv-cache-paged-attention"
+            href="/writing/ai-backend-16-paged-attention-kv-cache-virtual-memory"
             className="playground-section-sublink"
           >
             查看原理解析 ──►
@@ -266,7 +263,7 @@ export default function PlaygroundPage() {
             </h2>
           </div>
           <Link
-            href="/writing/sse-streaming-gateway-and-backpressure-engineering"
+            href="/writing/ai-backend-02-streaming-gateway-sse-backpressure"
             className="playground-section-sublink"
           >
             查看原理解析 ──►

@@ -12,6 +12,7 @@ const navigation = [
   { href: "/series", label: "系列" },
   { href: "/tags", label: "标签" },
   { href: "/playground", label: "实验室" },
+  { href: "/pets", label: "灵宠" },
   { href: "/about", label: "关于" },
 ];
 

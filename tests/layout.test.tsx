@@ -6,15 +6,14 @@ import { ThemeProvider } from "@/components/theme/theme-provider";
 import Home from "@/app/page";
 
 describe("site shell", () => {
-  it("renders the home hero as two explicit horizontal title lines", async () => {
+  it("renders the Field Notes masthead, lead story and issue contents", async () => {
     const html = renderToStaticMarkup(await Home());
 
-    expect(html).toContain(
-      '<span class="hero-line">在复杂系统里，</span>',
-    );
-    expect(html).toContain(
-      '<span class="hero-line hero-line-accent">寻找清晰的边界。</span>',
-    );
+    expect(html).toContain('class="fn-masthead"');
+    expect(html).toContain("边界笔记");
+    expect(html).toContain("本期主文");
+    expect(html).toContain('class="fn-lead-title"');
+    expect(html).toContain("本期目录");
   }, 15_000);
 
   it("renders primary navigation, search and theme controls", () => {

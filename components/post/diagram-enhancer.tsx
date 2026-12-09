@@ -28,6 +28,7 @@ export function DiagramEnhancer() {
       // 创建容器 figure
       const figure = document.createElement("figure");
       figure.className = "tech-diagram-figure tech-diagram-container";
+      figure.id = `fig-${index + 1}`;
 
       // 工业级控制条 (Header)
       const header = document.createElement("div");
@@ -36,8 +37,8 @@ export function DiagramEnhancer() {
       const metaLeft = document.createElement("div");
       metaLeft.className = "tech-diagram-meta";
       metaLeft.innerHTML = `
-        <span class="diagram-fig-badge">FIG ${figNumber}</span>
-        <span class="diagram-spec-sep">//</span>
+        <span class="diagram-fig-badge">图 ${figNumber}</span>
+        <span class="diagram-spec-sep">·</span>
         <span class="diagram-title-text">${altText}</span>
       `;
 
@@ -144,6 +145,23 @@ export function DiagramEnhancer() {
         }
         figure.appendChild(header);
         figure.appendChild(img);
+      }
+
+      // 把随后的「图 N：说明」引用块收进 figcaption，图注与图版同属一个容器
+      const captionSource = figure.nextElementSibling;
+      if (
+        captionSource?.tagName === "BLOCKQUOTE" &&
+        /^\s*图\s*\d+/.test(captionSource.textContent ?? "")
+      ) {
+        const figcaption = document.createElement("figcaption");
+        const strong = captionSource.querySelector("strong");
+        if (strong) strong.remove();
+        const text = (captionSource.textContent ?? "")
+          .replace(/^[\s：:·]+/, "")
+          .trim();
+        figcaption.textContent = text;
+        figure.appendChild(figcaption);
+        captionSource.remove();
       }
 
       cleanupFns.push(() => {

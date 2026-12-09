@@ -35,10 +35,10 @@ export default function SSEBackpressurePlayground() {
           深入剖析从 Linux TCP Socket 接收/发送缓冲区、TCP Zero Window 探测、到 Envoy 水位线与 Node.js drain 事件的完整反压链路。
         </p>
         <Link
-          href="/writing/sse-streaming-gateway-and-backpressure-engineering"
+          href="/writing/ai-backend-02-streaming-gateway-sse-backpressure"
           className="playground-doc-btn"
         >
-          阅读《百万级流式长连接与反压实战》──►
+          阅读《大模型流式网关与 SSE 背压原理解析》──►
         </Link>
       </div>
     </div>

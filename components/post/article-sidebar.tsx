@@ -4,7 +4,8 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { ListTree, ChevronDown } from "lucide-react";
 import type { TocItem, PostMeta } from "@/lib/content/types";
-import { PixelMascot } from "@/components/ui/pixel-mascot";
+import { matchSpiritForArticle } from "@/lib/spirits/catalog";
+import { ArticleSpiritPerch } from "@/components/spirits/article-spirit-bridge";
 
 type SeriesPostItem = {
   slug: string;
@@ -25,10 +26,12 @@ export function ArticleSidebar({
   items,
   series,
   seriesPosts = [],
+  currentSlug,
   currentSeriesIndex = 0,
   seriesHrefUrl = "",
   articleTitle = "",
   markdownBody = "",
+  tags = [],
 }: {
   items: TocItem[];
   series?: string;
@@ -39,14 +42,20 @@ export function ArticleSidebar({
   seriesHrefUrl?: string;
   articleTitle?: string;
   markdownBody?: string;
+  tags?: string[];
 }) {
+  const defaultSpiritCtx = matchSpiritForArticle({
+    slug: currentSlug,
+    title: articleTitle,
+    series,
+    tags,
+  });
   const hasSeries = seriesPosts.length > 1;
   const [navOpen, setNavOpen] = useState(false);
   const [activeId, setActiveId] = useState(items[0]?.id ?? "");
   const [progress, setProgress] = useState(0);
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [mascotMode, setMascotMode] = useState<"shelf" | "floating">("shelf");
 
   // 监听滚动实时计算阅读进度：以正文容器为基准，确保正文末尾与触底坚决达到 100%
   useEffect(() => {
@@ -146,6 +155,9 @@ export function ArticleSidebar({
   if (!items.length && !hasSeries) return null;
 
   const { filledText, emptyText } = getAsciiProgress(progress);
+  const activeTitle =
+    items.find((item) => item.id === activeId)?.title ??
+    (hasSeries && series ? series : "工程手记");
 
   return (
     <aside className="rail" aria-label="文章导读与目录">
@@ -158,29 +170,26 @@ export function ArticleSidebar({
         onClick={() => setNavOpen(!navOpen)}
       >
         <ListTree size={16} aria-hidden="true" />
-        <span>TREE · {progress}%</span>
+        <span>目录 · {progress}%</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
 
       <div className="rail-content" data-open={navOpen}>
-        {/* Sticky Rail Title (Handoff when scrolled past hero, exactly like claude.dev) */}
+        {/* 滚动后接替标题区：显示当前章节，而不是重复文章 H1 */}
         <div className={`rail-title ${scrolledPastHero ? "on" : ""}`}>
-          {articleTitle}
+          {activeTitle}
         </div>
 
-        {/* 伴读专属栖息台：像素小仙 Dango Guardian */}
+        {/* 伴读专属栖息台：领域共鸣灵宠 */}
         <div className="rail-mascot-perch">
-          <PixelMascot
+          <ArticleSpiritPerch
             readingProgress={progress}
-            positionMode={mascotMode}
-            onToggleMode={() =>
-              setMascotMode((prev) => (prev === "shelf" ? "floating" : "shelf"))
-            }
+            defaultContext={defaultSpiritCtx}
           />
         </div>
 
-        {/* 标头: TREE */}
-        <div className="th">TREE</div>
+        {/* 标头: 目录 */}
+        <div className="th">目录</div>
 
         {/* 原生目录树 (Tree Items with └ symbol) */}
         <nav id="tree" aria-label="文章结构目录">
@@ -210,18 +219,18 @@ export function ArticleSidebar({
         </div>
 
         {/* 快捷导航提示 */}
-        <div className="hint">PRESS ↑ / ↓ TO SCROLL</div>
+        <div className="hint">↑ / ↓ 滚动阅读</div>
 
         {/* 工具与分享栏 */}
         <div className="share">
-          <div className="th">ACTIONS</div>
+          <div className="th">操作</div>
           <a role="button" tabIndex={0} onClick={handleCopyMarkdown} title="复制全文 Markdown 原文">
             <span className="br">└</span>
-            <span>{copied ? "COPIED MARKDOWN!" : "Copy markdown"}</span>
+            <span>{copied ? "已复制 Markdown" : "复制 Markdown"}</span>
           </a>
           <a role="button" tabIndex={0} onClick={scrollToTop} title="返回顶部">
             <span className="br">└</span>
-            <span>Back to top</span>
+            <span>回到顶部</span>
           </a>
           {hasSeries && seriesHrefUrl ? (
             <Link href={seriesHrefUrl} title={`专栏《${series}》`}>

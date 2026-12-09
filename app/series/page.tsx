@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getPostSources } from "@/lib/content/posts";
-import { collectSeries, collectSeriesByPillar, getSeriesIcon } from "@/lib/content/series";
+import { collectSeriesByPillar, getSeriesIcon } from "@/lib/content/series";
 import { seriesHref } from "@/lib/site-links";
 
 export const metadata: Metadata = {
@@ -11,13 +11,11 @@ export const metadata: Metadata = {
 
 export default async function SeriesPage() {
   const posts = getPostSources();
-  const allSeries = collectSeries(posts);
   const pillarGroups = collectSeriesByPillar(posts);
 
   return (
     <div className="series-hub-page">
       <header className="page-intro">
-        <p className="eyebrow">Series / {allSeries.length} tracks across 5 pillars</p>
         <h1>体系化系列专栏</h1>
         <p>
           一篇文章解决一个具体问题，一个系列穿透一个工程领域。全站专栏按五大核心技术支柱结构化归集。

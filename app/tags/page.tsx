@@ -49,7 +49,6 @@ export default async function TagsPage() {
   return (
     <div className="tags-page-redesign">
       <header className="page-intro">
-        <p className="eyebrow">Taxonomy / {allTags.length} subjects</p>
         <h1>主题标签索引</h1>
         <p>
           从技术主题切入跨越单一时间线的知识网络。上方展示五大领域核心高频主题，下方提供全量标签即时检索与频次筛选。

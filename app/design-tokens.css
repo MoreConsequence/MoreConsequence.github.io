@@ -1,10 +1,20 @@
 /* ==========================================================================
    Design Tokens & Atomic UI Primitives
-   Unifying spacing, radii, typography scales and base component primitives.
+   Single source of truth for everything that is not a colour.
+   Colours live in globals.css (default palette + one block per theme).
+   Load order: globals → design-tokens → editorial-ui → features → reading-system.
    ========================================================================== */
 
 :root {
-  /* Standard Spacing Scale (4px base grid) */
+  /* Layout — Field Notes 刊物网格 */
+  --page-width: 1200px;
+  --reading-width: 720px;
+  --rail-width: 220px;
+  --gutter: clamp(24px, 4vw, 56px);
+  --reading-line-height: 1.9;
+  --heading-line-height: 1.22;
+
+  /* Spacing (8px baseline, 4px half-step) */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -16,17 +26,65 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  /* Standard Border Radii */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius-pill: 9999px;
+  /* Radii: 工程手记用近直角与细边线，拒绝圆角堆叠 */
+  --radius: 3px;
+  --radius-xs: 2px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-pill: 2px;
 
-  /* Standard Transitions */
-  --motion-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --motion-normal: 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* Legacy aliases kept for component styles */
+  --ui-radius: 3px;
+  --ui-control-radius: 3px;
+  --ui-border-width: 1px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --motion-fast: 150ms var(--ease-out);
+  --motion-normal: 220ms var(--ease-out);
+  --motion-slow: 320ms var(--ease-out);
+  --ui-ease: var(--motion-normal);
+
+  /* Elevation & surfaces (derived from the active palette) */
+  --ui-shadow: 0 10px 30px color-mix(in srgb, var(--shadow) 24%, transparent);
+  --ui-shadow-soft: 0 4px 16px color-mix(in srgb, var(--shadow) 16%, transparent);
+  --card-bg: var(--surface);
+  --card-border: var(--border-soft);
+  --card-hover-border: color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+  --card-shadow: 0 1px 2px color-mix(in srgb, var(--shadow) 35%, transparent);
+  --card-shadow-hover: 0 6px 20px color-mix(in srgb, var(--shadow) 60%, transparent);
+  --hud-bg: var(--surface);
+  --hud-border: var(--border-soft);
+  --header-bg: var(--background);
+  --header-border: var(--border-soft);
+  --badge-bg: var(--surface);
+  --badge-border: var(--border-soft);
+  --code-header-bg: color-mix(in srgb, var(--foreground) 5%, var(--surface));
+  --code-border: var(--border-soft);
+  --brand-gradient: linear-gradient(
+    135deg,
+    var(--accent) 0%,
+    var(--accent-secondary) 100%
+  );
+
+  /* Z-index scale */
+  --z-base: 1;
+  --z-sticky: 50;
+  --z-header: 60;
+  --z-overlay: 80;
+  --z-modal: 100;
+}
+
+/* Dark palettes need stronger separation between page and card. */
+[data-theme="kamisumi"],
+[data-theme="yoruichi"],
+[data-theme="kenpachi"] {
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --card-shadow-hover: 0 8px 26px color-mix(in srgb, var(--accent) 18%, transparent);
+  --header-bg: color-mix(in srgb, var(--background) 92%, var(--surface));
 }
 
 /* --------------------------------------------------------------------------
@@ -41,7 +99,10 @@
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  transition: all var(--motion-fast);
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .ui-badge-sm {
@@ -267,6 +328,15 @@
   margin-top: var(--space-3);
 }
 
+.ui-card-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-soft);
+}
+
 /* --------------------------------------------------------------------------
    UI Tabs Primitives (.ui-tabs)
    -------------------------------------------------------------------------- */
@@ -300,7 +370,10 @@
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all var(--motion-fast);
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast),
+    box-shadow var(--motion-fast);
 }
 
 .ui-tabs-trigger:hover {
@@ -311,6 +384,10 @@
   background: var(--surface);
   color: var(--accent);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--shadow) 12%, transparent);
+}
+
+.ui-tabs-content {
+  margin-top: var(--space-4);
 }
 
 /* --------------------------------------------------------------------------

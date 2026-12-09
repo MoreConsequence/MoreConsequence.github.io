@@ -35,7 +35,7 @@ export default async function SeriesDetailPage({ params }: PageProps) {
     <div className="archive-page series-detail-page">
       <header className="tag-page-header">
         <Link href="/series/">← 所有专栏系列</Link>
-        <p className="eyebrow">Series Track / {posts.length} Chapters</p>
+        <p className="eyebrow">系列 · {posts.length} 篇</p>
         <h1>{name}</h1>
         <p>专栏路线完整目录，按章节阅读顺序由前至后排列（共 {posts.length} 篇）。</p>
       </header>

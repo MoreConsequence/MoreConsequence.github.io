@@ -10,7 +10,6 @@ export default function AboutPage() {
   return (
     <div className="about-page">
       <header className="about-hero">
-        <p className="eyebrow">About / A working note</p>
         <h1>
           你好，
           <br />
@@ -23,7 +22,7 @@ export default function AboutPage() {
 
       <div className="about-grid">
         <aside>
-          <p className="eyebrow">Principles</p>
+          <p className="eyebrow">写作原则</p>
           <ol>
             <li>先理解问题，再选择工具</li>
             <li>让边界比聪明更可靠</li>

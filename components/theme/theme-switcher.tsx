@@ -12,8 +12,31 @@ import {
 } from "@/lib/themes";
 import { useTheme } from "./theme-provider";
 
-const systemSwatch = ["#f3f5f7", "#17324d", "#e85d3f", "#2f7d75", "#7b8794"];
+const systemSwatch = ["#faf9f6", "#171a1f", "#b4442c", "#5f5a52", "#d9d3c6"];
 const slotLabels = ["底色", "撞色一", "撞色二", "撞色三", "撞色四"];
+
+// Field Notes：默认主题与深色映射改名为工程手记，色板与 globals.css 保持一致
+const fieldNoteLabels: Record<
+  string,
+  { label: string; description: string; colors: string[] }
+> = {
+  boundary: {
+    label: "工程手记 · 纸墨",
+    description: "纸面 #faf9f6 × 墨色 #171a1f × 氧化红",
+    colors: ["#faf9f6", "#171a1f", "#b4442c", "#5f5a52", "#d9d3c6"],
+  },
+  kamisumi: {
+    label: "工程手记 · 墨夜",
+    description: "深纸 #14130f × 浅墨 #f0eee8 × 提亮氧化红",
+    colors: ["#14130f", "#f0eee8", "#d9785c", "#a8a29a", "#3a382f"],
+  },
+};
+
+const displayThemes = themes.map((theme) => {
+  const override = fieldNoteLabels[theme.id];
+  return override ? { ...theme, ...override } : theme;
+});
+
 const editorialThemeIds = new Set([
   "boundary",
   "kami",
@@ -29,12 +52,12 @@ const themeGroups = [
   {
     label: "编辑主题",
     description: "清晰、克制，适合长时间阅读",
-    themes: themes.filter((theme) => editorialThemeIds.has(theme.id)),
+    themes: displayThemes.filter((theme) => editorialThemeIds.has(theme.id)),
   },
   {
     label: "角色主题",
     description: "更强的色彩、纹理与界面性格",
-    themes: themes.filter((theme) => !editorialThemeIds.has(theme.id)),
+    themes: displayThemes.filter((theme) => !editorialThemeIds.has(theme.id)),
   },
 ];
 
@@ -48,7 +71,7 @@ export function ThemeSwitcher() {
   );
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const current = themes.find((theme) => theme.id === preference);
+  const current = displayThemes.find((theme) => theme.id === preference);
   const swatch =
     preference === "custom"
       ? (customColors ?? defaultCustomColors)

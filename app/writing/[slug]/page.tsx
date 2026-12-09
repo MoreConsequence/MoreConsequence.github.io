@@ -5,6 +5,8 @@ import { ArticleBody } from "@/components/post/article-body";
 import { ReadingProgress } from "@/components/post/reading-progress";
 import { KeyboardNavigation } from "@/components/post/keyboard-navigation";
 import { ArticleSidebar } from "@/components/post/article-sidebar";
+import { ArticleMargin, ArticleMarginInline } from "@/components/post/article-margin";
+import { ArticleSpiritBridge } from "@/components/spirits/article-spirit-bridge";
 import { getSeriesIcon } from "@/lib/content/series";
 import { getPostBySlug, getPostSources } from "@/lib/content/posts";
 import { getPostsForSeries } from "@/lib/content/series";
@@ -76,56 +78,58 @@ export default async function ArticlePage({ params }: PageProps) {
     <>
       <ReadingProgress />
       <KeyboardNavigation />
-      <article className="article-page claude-dev-layout">
-        <header className="article-hero article-hero-centered">
-          <div className="hero-nav-bar">
-            <Link href="/writing" className="hero-back-link">
+      <ArticleSpiritBridge
+        slug={post.slug}
+        title={post.meta.title}
+        series={post.meta.series}
+        tags={post.meta.tags}
+      />
+      <article className="article-page fn-article">
+        <header className="fn-article-head">
+          <div className="fn-head-bar">
+            <Link href="/writing" className="fn-back">
               ← 文章列表
             </Link>
+            <span className="fn-head-issue">工程手记 · NO.{allPosts.length}</span>
           </div>
-          <div className="hero-center-box">
-            <div className="article-kicker">
-              {post.meta.series ? (
-                <>
-                  <Link href={seriesHref(post.meta.series)} className="kicker-series">
-                    {getSeriesIcon(post.meta.series)} {post.meta.series}
-                    {isSeries ? (
-                      <span className="kicker-chapter">
-                        （{String(currentSeriesIndex + 1).padStart(2, "0")}/{seriesPosts.length}）
-                      </span>
-                    ) : null}
-                  </Link>
-                  <span className="kicker-sep">/</span>
-                </>
-              ) : null}
-              <span className="kicker-tag">{post.meta.tags[0]}</span>
-            </div>
-            <h1 className="hero-title">{post.meta.title}</h1>
-            <p className="hero-standfirst">{post.meta.description}</p>
-            <div className="hero-meta">
-              <div className="meta-col">
-                <span className="meta-lb">AUTHOR</span>
-                <span className="meta-vv">└ 边界笔记</span>
-              </div>
-              <div className="meta-col">
-                <span className="meta-lb">PUBLISHED</span>
-                <span className="meta-vv">└ {post.meta.publishedAt.replaceAll("-", ".")}</span>
-              </div>
-              <div className="meta-col">
-                <span className="meta-lb">READING TIME</span>
-                <span className="meta-vv">└ {post.readingTimeMinutes} 分钟精读</span>
-              </div>
-              {post.meta.updatedAt ? (
-                <div className="meta-col">
-                  <span className="meta-lb">UPDATED</span>
-                  <span className="meta-vv">└ {post.meta.updatedAt.replaceAll("-", ".")}</span>
-                </div>
-              ) : null}
-            </div>
+          <div className="fn-head-kicker">
+            {post.meta.series ? (
+              <Link href={seriesHref(post.meta.series)} className="fn-kicker-series">
+                {getSeriesIcon(post.meta.series)} {post.meta.series}
+                {isSeries ? (
+                  <span className="fn-kicker-chapter">
+                    （{String(currentSeriesIndex + 1).padStart(2, "0")}/{seriesPosts.length}）
+                  </span>
+                ) : null}
+              </Link>
+            ) : null}
+            {post.meta.series ? <span className="fn-kicker-sep">/</span> : null}
+            <span className="fn-kicker-tag">{post.meta.tags[0]}</span>
+          </div>
+          <h1 className="fn-article-title">{post.meta.title}</h1>
+          <p className="fn-article-deck">{post.meta.description}</p>
+          <div className="fn-article-meta">
+            <span>
+              <b>作者</b>边界笔记
+            </span>
+            <span>
+              <b>发布</b>
+              {post.meta.publishedAt.replaceAll("-", ".")}
+            </span>
+            <span>
+              <b>阅读</b>
+              {post.readingTimeMinutes} 分钟
+            </span>
+            {post.meta.updatedAt ? (
+              <span>
+                <b>更新</b>
+                {post.meta.updatedAt.replaceAll("-", ".")}
+              </span>
+            ) : null}
           </div>
         </header>
 
-        <div className="article-layout body-grid">
+        <div className="fn-article-layout body-grid">
           <ArticleSidebar
             items={post.toc}
             series={post.meta.series}
@@ -136,10 +140,23 @@ export default async function ArticlePage({ params }: PageProps) {
             seriesHrefUrl={post.meta.series ? seriesHref(post.meta.series) : ""}
             articleTitle={post.meta.title}
             markdownBody={post.body}
+            tags={post.meta.tags}
           />
           <div className="prose-column">
             <ArticleBody html={post.html} />
+            <ArticleMarginInline
+              html={post.html}
+              toc={post.toc}
+              series={post.meta.series}
+              seriesHrefUrl={post.meta.series ? seriesHref(post.meta.series) : ""}
+            />
           </div>
+          <ArticleMargin
+            html={post.html}
+            toc={post.toc}
+            series={post.meta.series}
+            seriesHrefUrl={post.meta.series ? seriesHref(post.meta.series) : ""}
+          />
         </div>
 
         <nav className="article-neighbors" aria-label="相邻文章">
@@ -181,7 +198,7 @@ export default async function ArticlePage({ params }: PageProps) {
 
         {related.length ? (
           <section className="related-posts">
-            <p className="eyebrow">Continue reading</p>
+            <p className="eyebrow">继续阅读</p>
             <h2>沿着这个问题继续</h2>
             <div>
               {related.map((item) => (
