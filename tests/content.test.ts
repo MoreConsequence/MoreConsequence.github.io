@@ -618,6 +618,17 @@ tags: ["测试"]
     expect(result.html).toContain("shiki");
   });
 
+  it("converts mermaid fences into client-render containers", async () => {
+    const result = await compileMarkdown(
+      "```mermaid\nflowchart LR\n  A[入口] --> B[出口]\n```",
+    );
+
+    expect(result.html).toContain('class="mermaid"');
+    expect(result.html).toContain("data-src=");
+    expect(result.html).toContain("flowchart LR");
+    expect(result.html).not.toContain("language-mermaid");
+  });
+
   it("uses the final HTML heading ids in the table of contents", async () => {
     const result = await compileMarkdown("# 重复标题\n\n## 重复标题");
 

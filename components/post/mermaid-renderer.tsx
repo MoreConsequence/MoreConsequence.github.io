@@ -5,6 +5,9 @@ import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
 import mermaid from "mermaid";
 
+// 站内图表统一由本组件渲染，禁止 mermaid 自己在 window load 时抢先处理 .mermaid。
+mermaid.startOnLoad = false;
+
 const themeVars = (dark: boolean) =>
   dark
     ? {
@@ -135,6 +138,20 @@ const kamiFontStack =
 const defaultFontStack =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif';
 
+// mermaid 12 默认把布局换成 ELK，而站内既有图表是按 v11 的 dagre 画的。
+// mindmap 在 v11 走 cose-bilkent；显式 layout 会把它也拉成 dagre 的横向长条，
+// 所以只对非 mindmap 图注入 dagre 指令，mindmap 保留 v12 的默认布局。
+const DAGRE_DIRECTIVE = '%%{init: {"layout": "dagre"}}%%';
+
+function firstDiagramKeyword(source: string) {
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("%%")) continue;
+    return line.split(/\s+/)[0].toLowerCase();
+  }
+  return "";
+}
+
 function escHtml(text: string) {
   const d = document.createElement("div");
   d.textContent = text;
@@ -197,6 +214,9 @@ export function MermaidRenderer() {
         mermaid.initialize({
           startOnLoad: false,
           theme: "base",
+          // mermaid 12 默认外观换成了 neo；显式固定为 v11 的 classic，
+          // 避免全站既有图表在不改语法的情况下被换皮。
+          look: "classic",
           securityLevel: "loose",
           suppressErrorRendering: true,
           fontFamily: isKami ? kamiFontStack : defaultFontStack,
@@ -214,13 +234,24 @@ export function MermaidRenderer() {
         });
 
         const elements = Array.from(
-          document.querySelectorAll<HTMLElement>(".mermaid:not([data-processed])"),
+          document.querySelectorAll<HTMLElement>(
+            ".mermaid:not([data-mermaid-ready])",
+          ),
         );
         for (let i = 0; i < elements.length; i++) {
           const el = elements[i];
           const src = el.getAttribute("data-src") || el.textContent || "";
           if (!src.trim()) continue;
 
+          const renderSource =
+            firstDiagramKeyword(src) === "mindmap"
+              ? src
+              : `${DAGRE_DIRECTIVE}\n${src}`;
+
+          // 用私有标记而不是 mermaid 的 data-processed 去重：v12 的 startOnLoad
+          // 可能在 React effect 之前先把首个 .mermaid 用默认主题画掉，若按
+          // data-processed 过滤就会漏掉它。这里始终按 data-src 重新渲染。
+          el.dataset.mermaidReady = "true";
           el.dataset.processed = "true";
           el.dataset.tog = "1";
 
@@ -233,7 +264,7 @@ export function MermaidRenderer() {
 
           try {
             const renderId = `mermaid-render-${Date.now()}-${i}`;
-            const { svg } = await mermaid.render(renderId, src);
+            const { svg } = await mermaid.render(renderId, renderSource);
 
             el.innerHTML = [
               `<div class="tech-diagram-header mermaid-header" role="toolbar" aria-label="Mermaid 架构图示">`,
@@ -344,8 +375,9 @@ export function MermaidRenderer() {
 
     const obs = new MutationObserver(() => {
       document
-        .querySelectorAll<HTMLElement>(".mermaid[data-processed]")
+        .querySelectorAll<HTMLElement>(".mermaid[data-mermaid-ready]")
         .forEach((el) => {
+          el.removeAttribute("data-mermaid-ready");
           el.removeAttribute("data-processed");
           el.removeAttribute("data-tog");
         });

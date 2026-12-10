@@ -129,7 +129,7 @@ flowchart LR
         Limit4["DWARF 表体积：大型进程 (Chromium/Java) DWARF 可达上百 MB!"]
     end
 
-    DWARFVM -- "两者绝对冲突！无法在内核直接解析 DWARF!" -.-> eBPFConstraint
+    DWARFVM -. "两者绝对冲突！无法在内核直接解析 DWARF!" .-> eBPFConstraint
 ```
 
 > **图 3**：DWARF 是解释执行的栈式虚拟机，eBPF 要求有界、可验证的执行路径；冲突来自执行模型，而不是某条指令的性能。
