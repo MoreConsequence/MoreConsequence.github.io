@@ -58,7 +58,7 @@ export function createRssXml(posts: CompiledPost[], siteUrl: string) {
 
 export function createSitemapXml(posts: CompiledPost[], siteUrl: string) {
   const origin = normalizeSiteUrl(siteUrl);
-  const staticPaths = ["", "/writing", "/tags", "/about"];
+  const staticPaths = ["", "/writing", "/readings", "/tags", "/about"];
   const urls = [
     ...staticPaths.map((path) => ({
       loc: `${origin}${path || "/"}`,

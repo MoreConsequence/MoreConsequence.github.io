@@ -10,6 +10,7 @@ import { SiteLogo } from "./site-logo";
 const navigation = [
   { href: "/writing", label: "文章" },
   { href: "/series", label: "系列" },
+  { href: "/readings", label: "精读" },
   { href: "/tags", label: "标签" },
   { href: "/playground", label: "实验室" },
   { href: "/pets", label: "灵宠" },
