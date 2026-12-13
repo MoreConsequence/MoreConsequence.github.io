@@ -7,12 +7,15 @@
     "site": "Go Blog",
     "publishedAt": "2023-09-19",
     "language": "en",
+    "source": "go-official",
     "topic": "go",
     "level": "必读",
     "heat": "HN 598 分 · 455 评论",
     "summary": "Go 1.22 把 for 循环变量从“整个循环共享一个变量”改成“每次迭代一个新变量”，修掉一类经典 bug：多个 goroutine 或闭包捕获循环变量时，可能全部读到最后一个值。旧语义下，三个 goroutine 打印出 c、c、c 而不是 a、b、c；Lets Encrypt 的事故里，代码复制了 key 却没复制值，也是同一个坑。新语义只对声明 go 1.22 及以上的模块生效，旧版本编译器会拒绝编译，避免悄悄按旧语义运行。",
     "takeaway": "循环里启动 goroutine 前，先确认捕获的是本轮的值还是共享的变量。",
-    "relateTo": ["go-closure-escape"]
+    "relateTo": [
+      "go-closure-escape"
+    ]
   },
   {
     "id": "go-gc-guide",
@@ -22,12 +25,17 @@
     "site": "go.dev",
     "publishedAt": "2022-08",
     "language": "en",
+    "source": "go-official",
     "topic": "go",
     "level": "必读",
     "heat": "HN 233 分 · 21 评论",
     "summary": "这份官方指南把 Go 的 GC 讲成一套可调的系统：并发标记清扫、非移动、从根出发标记存活对象。GOGC 决定堆目标（Live heap + (Live heap + GC roots) × GOGC/100），GOMEMLIMIT 给物理内存设软上限，并在两者冲突时优先保证内存上限。GC 通过 pacer 决定何时开始标记，分配过快时 goroutine 还要协助标记；CPU 占用被限制在约 50%，因此最坏情况大约带来 2 倍减速。",
     "takeaway": "调 GC 不是调一个开关，而是在堆目标、内存上限与 CPU 成本之间做取舍。",
-    "relateTo": ["go-gc-gctrace-account", "go-mallocgc-allocator", "go-memory-leak-pprof"]
+    "relateTo": [
+      "go-gc-gctrace-account",
+      "go-mallocgc-allocator",
+      "go-memory-leak-pprof"
+    ]
   },
   {
     "id": "go-memory-model",
@@ -37,27 +45,16 @@
     "site": "go.dev",
     "publishedAt": "2022-06-06",
     "language": "en",
+    "source": "go-official",
     "topic": "go",
     "level": "必读",
     "heat": "Go 官方规范 · 语言内存模型",
     "summary": "Go 的内存模型用 happens-before 定义哪些读写可以并发发生而不算数据竞争：同一 goroutine 内的顺序、channel 收发、锁的解锁与加锁、sync.Once 和 atomic 操作都会建立先后关系。无数据竞争的程序保证顺序一致性（DRF-SC），而一旦出现竞争，接口、map、slice、string 这类多字值可能被撕裂，编译器也不允许凭空造出写入。文中逐条否定了双重检查锁、忙等标志等常见写法，结论是别耍聪明，用同步原语把顺序写清楚。",
     "takeaway": "判断并发正确性时，不要凭直觉猜执行顺序，只认 happens-before 边。",
-    "relateTo": ["go-happens-before", "go-atomic-vs-mutex"]
-  },
-  {
-    "id": "go-work-stealing-scheduler",
-    "title": "Go's work-stealing scheduler",
-    "url": "https://rakyll.org/scheduler/",
-    "author": "Jaana Dogan (rakyll)",
-    "site": "rakyll.org",
-    "publishedAt": "2017-07-16",
-    "language": "en",
-    "topic": "go",
-    "level": "必读",
-    "heat": "HN 200 分 · 69 评论",
-    "summary": "Go 的运行时调度是 M:N：G（goroutine）跑在绑定 P 的 M（OS 线程）上，P 的数量由 GOMAXPROCS 决定。每个 P 有本地运行队列，另有全局队列；调度器大约每 61 次才看一眼全局队列，然后查本地队列、从其他 P 偷一半 goroutine，最后轮询网络。为了减少线程交接，运行时维持“自旋线程”：最多 GOMAXPROCS 个 M 在找活，创建 goroutine 或 M 阻塞时至少留一个线程自旋。",
-    "takeaway": "goroutine 的吞吐来自本地队列和偷取，而不是一个全局大锁。",
-    "relateTo": ["go-scheduler-gmp-preemption", "go-netpoll-wakeup-scheduling", "understanding-context-switching-from-cpu-to-goroutines"]
+    "relateTo": [
+      "go-happens-before",
+      "go-atomic-vs-mutex"
+    ]
   },
   {
     "id": "go-context",
@@ -67,12 +64,16 @@
     "site": "Go Blog",
     "publishedAt": "2014-07-29",
     "language": "en",
+    "source": "go-official",
     "topic": "go",
     "level": "必读",
     "heat": "HN 117 分 · 17 评论",
     "summary": "Go 服务器通常一个请求一个 goroutine，而请求需要携带身份、截止时间和取消信号穿过一层层 API。context 包把这三样东西装进 Context：Done 通道在取消时关闭，Err 说明原因，Deadline 给出截止时间，Value 携带请求作用域的数据。接口故意不提供 Cancel 方法，因为接收方不该取消上游操作；取消父 context 会连带取消所有派生 context。",
     "takeaway": "context 是请求生命周期的传递契约，不是随便塞业务参数的袋子。",
-    "relateTo": ["go-context-patterns", "go-context-vs-abortsignal"]
+    "relateTo": [
+      "go-context-patterns",
+      "go-context-vs-abortsignal"
+    ]
   },
   {
     "id": "go-pprof",
@@ -82,27 +83,17 @@
     "site": "Go Blog",
     "publishedAt": "2011-06-24",
     "language": "en",
+    "source": "go-official",
     "topic": "go",
     "level": "必读",
     "heat": "HN 125 分 · 15 评论",
     "summary": "文章从一个独立程序开始：导入 runtime/pprof，调用 StartCPUProfile，并用 defer 确保 StopCPUProfile 把数据刷出去；随后用 go tool pprof 的 topN、list、web、disasm 逐层定位热点。web 视图用方块大小和连线展示时间花在哪个函数、谁调用了谁；堆 profile 则暴露了 map 比 slice 更费内存、FindLoops 反复分配推高 GC 的问题。按这些证据改完，程序快了一个数量级，内存降到原来的约 1/3.7。",
     "takeaway": "性能优化从 profile 开始，不从猜测开始。",
-    "relateTo": ["go-memory-leak-pprof", "go-goroutine-leak-pprof", "go-benchmark-pitfalls"]
-  },
-  {
-    "id": "go-scheduler-gmp",
-    "title": "Scheduling In Go : Part II - Go Scheduler",
-    "url": "https://www.ardanlabs.com/blog/2018/08/scheduling-in-go-part2.html",
-    "author": "William Kennedy",
-    "site": "Ardan Labs",
-    "publishedAt": "2018-08",
-    "language": "en",
-    "topic": "go",
-    "level": "进阶",
-    "heat": "HN 108 分 · 44 评论",
-    "summary": "每个程序按虚拟核数拿到 P，每个 P 绑定一个 M，goroutine 排在 P 的本地队列（LRQ），未分配的进全局队列（GRQ）。Go 的调度是协作式的：在函数调用、go 语句、GC 和阻塞同步等安全点才做决定；P 没活时会从别的 P 偷一半，或从 GRQ 取。网络系统调用交给 netpoll，不会占住 M；文件 I/O 这类同步调用会阻塞 M，调度器就把 M 摘下，换一个 M 继续服务这个 P。",
-    "takeaway": "理解 G-M-P 的绑定与解绑，才能解释 goroutine 为什么不等于线程。",
-    "relateTo": ["go-scheduler-gmp-preemption", "go-netpoll-wakeup-scheduling"]
+    "relateTo": [
+      "go-memory-leak-pprof",
+      "go-goroutine-leak-pprof",
+      "go-benchmark-pitfalls"
+    ]
   },
   {
     "id": "go-pipelines",
@@ -112,12 +103,17 @@
     "site": "Go Blog",
     "publishedAt": "2014-03-13",
     "language": "en",
+    "source": "go-official",
     "topic": "go",
     "level": "进阶",
     "heat": "HN 247 分 · 32 评论",
     "summary": "pipeline 是由 channel 串起来的阶段链：每个阶段从上游收数据、处理后发给下游，通常靠关闭输入 channel 让 range 循环退出，fan-in 阶段则要等所有发送完成再关闭输出。真正的问题是提前退出：下游不收了，上游发送者会永久阻塞，而 goroutine 不会被 GC 回收；加固定缓冲只能掩盖问题，缓冲大小依赖数据规模。正确做法是显式 done channel：关闭它相当于向所有发送者广播停止信号，发送端用 select 放弃发送，每个阶段用 defer 关闭输出。",
     "takeaway": "pipeline 的取消要靠广播 done，而不是指望缓冲或 GC 兜底。",
-    "relateTo": ["go-channel-hchan-cost", "go-select-selectgo-cost", "go-goroutine-leak-pprof"]
+    "relateTo": [
+      "go-channel-hchan-cost",
+      "go-select-selectgo-cost",
+      "go-goroutine-leak-pprof"
+    ]
   },
   {
     "id": "go-race-detector",
@@ -127,12 +123,17 @@
     "site": "Go Blog",
     "publishedAt": "2013-06-26",
     "language": "en",
+    "source": "go-official",
     "topic": "go",
     "level": "进阶",
     "heat": "HN 137 分 · 40 评论",
     "summary": "Go 1.1 起自带 race detector：编译器用 -race 记录所有内存访问，运行时检查未同步的共享访问并打印报告。它基于 C/C++ 的 ThreadSanitizer，2012 年接入 Go 后先在标准库里找出 42 个竞争，之后进入持续构建。检测器只报告真正执行到的竞争，所以要用接近真实的负载去跑；开启后 CPU 和内存可能涨到约 10 倍，适合压测、集成测试或在一组服务器里挑一台常开。",
     "takeaway": "race detector 是动态证据，不是静态证明；测试跑不到的竞争它也没办法。",
-    "relateTo": ["go-atomic-vs-mutex", "go-happens-before", "go-lock-cost-futex-rwlock"]
+    "relateTo": [
+      "go-atomic-vs-mutex",
+      "go-happens-before",
+      "go-lock-cost-futex-rwlock"
+    ]
   },
   {
     "id": "go-slices",
@@ -142,12 +143,55 @@
     "site": "Go Blog",
     "publishedAt": "2011-01-05",
     "language": "en",
+    "source": "go-official",
     "topic": "go",
     "level": "进阶",
     "heat": "Go 官方博客 · slice 语义正典",
     "summary": "数组的长度是类型的一部分，赋值和传参都会复制整个数组；slice 写成 []T，背后是指向底层数组的指针、长度和容量，reslice 共享存储而不是复制。长度是当前可见的元素数，容量是从起点到底层数组末尾的空间；越过容量扩容会 panic，但在 cap 以内可以继续 reslice。从大缓冲区切出来的小 slice 会一直持有整个底层数组，文章建议把需要的字节复制出来，让其余内存可以被回收。",
     "takeaway": "slice 是底层数组的视图；截断不等于释放，append 也不保证原地。",
-    "relateTo": ["go-slice-subslice-hold", "go-append-slice-growth"]
+    "relateTo": [
+      "go-slice-subslice-hold",
+      "go-append-slice-growth"
+    ]
+  },
+  {
+    "id": "go-work-stealing-scheduler",
+    "title": "Go's work-stealing scheduler",
+    "url": "https://rakyll.org/scheduler/",
+    "author": "Jaana Dogan (rakyll)",
+    "site": "rakyll.org",
+    "publishedAt": "2017-07-16",
+    "language": "en",
+    "source": "hn-picks",
+    "topic": "go",
+    "level": "必读",
+    "heat": "HN 200 分 · 69 评论",
+    "summary": "Go 的运行时调度是 M:N：G（goroutine）跑在绑定 P 的 M（OS 线程）上，P 的数量由 GOMAXPROCS 决定。每个 P 有本地运行队列，另有全局队列；调度器大约每 61 次才看一眼全局队列，然后查本地队列、从其他 P 偷一半 goroutine，最后轮询网络。为了减少线程交接，运行时维持“自旋线程”：最多 GOMAXPROCS 个 M 在找活，创建 goroutine 或 M 阻塞时至少留一个线程自旋。",
+    "takeaway": "goroutine 的吞吐来自本地队列和偷取，而不是一个全局大锁。",
+    "relateTo": [
+      "go-scheduler-gmp-preemption",
+      "go-netpoll-wakeup-scheduling",
+      "understanding-context-switching-from-cpu-to-goroutines"
+    ]
+  },
+  {
+    "id": "go-scheduler-gmp",
+    "title": "Scheduling In Go : Part II - Go Scheduler",
+    "url": "https://www.ardanlabs.com/blog/2018/08/scheduling-in-go-part2.html",
+    "author": "William Kennedy",
+    "site": "Ardan Labs",
+    "publishedAt": "2018-08",
+    "language": "en",
+    "source": "hn-picks",
+    "topic": "go",
+    "level": "进阶",
+    "heat": "HN 108 分 · 44 评论",
+    "summary": "每个程序按虚拟核数拿到 P，每个 P 绑定一个 M，goroutine 排在 P 的本地队列（LRQ），未分配的进全局队列（GRQ）。Go 的调度是协作式的：在函数调用、go 语句、GC 和阻塞同步等安全点才做决定；P 没活时会从别的 P 偷一半，或从 GRQ 取。网络系统调用交给 netpoll，不会占住 M；文件 I/O 这类同步调用会阻塞 M，调度器就把 M 摘下，换一个 M 继续服务这个 P。",
+    "takeaway": "理解 G-M-P 的绑定与解绑，才能解释 goroutine 为什么不等于线程。",
+    "relateTo": [
+      "go-scheduler-gmp-preemption",
+      "go-netpoll-wakeup-scheduling"
+    ]
   },
   {
     "id": "go-interfaces",
@@ -157,12 +201,16 @@
     "site": "research!rsc",
     "publishedAt": "2009-12-01",
     "language": "en",
+    "source": "hn-picks",
     "topic": "go",
     "level": "进阶",
     "heat": "HN 99 分 · 72 评论（2022 转载）",
     "summary": "Go 的接口值是两个机器字：第一个指向 itable，第二个指向数据。itable 里存类型元数据和接口所需方法的函数指针，运行时由具体类型和接口类型的方法表算出并缓存；方法列表排序后，查找从 O(ni×nt) 降到 O(ni+nt)。类型断言和 type switch 被编译成比较 itable 里的类型指针，不需要逐个方法搜索；动态调用则是 s.tab->fun[0](s.data) 这样的间接调用。",
     "takeaway": "接口调用的成本主要在装箱和缓存，而不是“动态”两个字本身。",
-    "relateTo": ["go-interface-boxing", "go-generic-methods-interface-boundary"]
+    "relateTo": [
+      "go-interface-boxing",
+      "go-generic-methods-interface-boundary"
+    ]
   },
   {
     "id": "go-wild-ride",
@@ -172,10 +220,184 @@
     "site": "fasterthanli.me",
     "publishedAt": "2020-02-28",
     "language": "en",
+    "source": "hn-picks",
     "topic": "go",
     "level": "延伸",
     "heat": "HN 717 分 · 492 评论（2020 原文）",
     "summary": "这篇文章从“跨平台”这个宣传点开刀：Go 的文件 API 假设 Unix，Windows 上 os.Chmod 只会切只读位，FileMode 用一个 32 位值编码一位信息，filepath.Ext 遇到 C:\\foo.txt\\bar 这种混合分隔符会出错。路径只是普通字符串，非法 UTF-8 文件名会被打印成乱码；跨平台代码要靠 build tag 拆文件，标准库自己也用运行时 GOOS 判断。更尖锐的是依赖膨胀：一个很小的 idletiming 包能拉出 196 条依赖边，连 Kafka、gRPC、Prometheus 都进来了。",
     "takeaway": "读 Go 的“简单”要连同它的平台假设和依赖默认值一起读。"
+  },
+  {
+    "id": "cf-pingora",
+    "title": "How we built Pingora, the proxy that connects Cloudflare to the Internet",
+    "url": "https://blog.cloudflare.com/how-we-built-pingora-the-proxy-that-connects-cloudflare-to-the-internet/",
+    "author": "Yuchen Wu, Andrew Hauck",
+    "site": "Cloudflare Blog",
+    "publishedAt": "2022-09-14",
+    "language": "en",
+    "source": "engineering-blogs",
+    "topic": "infra",
+    "level": "必读",
+    "heat": "HN 456 分 · 123 评论",
+    "summary": "Cloudflare 用 Rust 重写了自己的 HTTP 代理 Pingora，替换掉 NGINX 加 Lua 的组合，每天承载超过 1 万亿次请求。它把多进程改成多线程，让连接池等资源跨线程共享；在同等流量下 CPU 和内存分别降低约 70% 和 67%，中位 TTFB 降低 5ms，P95 降低 80ms。性能提升主要来自连接复用：新连接数只有旧服务的三分之一，某个大客户的连接复用率从 87.1% 升到 99.92%。",
+    "takeaway": "代理性能的拐点常在连接复用，不在单次转发的微秒级优化。",
+    "relateTo": [
+      "cdn-01-anycast-bgp-routing",
+      "cdn-02-edge-cache-consistent-hashing"
+    ]
+  },
+  {
+    "id": "stripe-online-migrations",
+    "title": "Online migrations at scale",
+    "url": "https://stripe.com/blog/online-migrations",
+    "author": "Jacqueline Xu",
+    "site": "Stripe Blog",
+    "publishedAt": "2017-02-02",
+    "language": "en",
+    "source": "engineering-blogs",
+    "topic": "distributed",
+    "level": "进阶",
+    "heat": "HN 268 分 · 56 评论",
+    "summary": "Stripe 要把 Customer 里的 subscriptions 数组拆成独立表，涉及数亿个对象；仅 1 亿个对象按每秒一个顺序搬就要三年多，而线上不能停机。迁移分四步：双写、读切新表、写切新表、删除旧数据；存量对象先用数据库快照喂给 Hadoop/MapReduce 离线回填，再用 GitHub Scientist 做影子读，逐条比对两条读路径的结果。写路径最后才切，每次改动不超过几百行，任何触碰旧数组的代码都会硬报错。",
+    "takeaway": "在线迁移的难点不是搬数据，而是让新旧两条路径在每一步都可比对、可回退。",
+    "relateTo": [
+      "interview-15-payment-system-architecture",
+      "idempotency-engineering",
+      "consensus-03-distributed-transactions-2pc-saga-outbox"
+    ]
+  },
+  {
+    "id": "discord-trillions",
+    "title": "How Discord Stores Trillions of Messages",
+    "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages",
+    "author": "Bo Ingram",
+    "site": "Discord Blog",
+    "publishedAt": "2023-03-06",
+    "language": "en",
+    "source": "engineering-blogs",
+    "topic": "infra",
+    "level": "必读",
+    "heat": "HN 435 分 · 234 评论（2024 转载）",
+    "summary": "Discord 的消息从 MongoDB 迁到 Cassandra，再从 177 个 Cassandra 节点迁到 72 个 ScyllaDB 节点；消息按 channel 和时间桶分区，热门频道会形成热分区，Cassandra 的 JVM GC 停顿又让尾延迟不可预测。ScyllaDB 兼容 Cassandra 但用 C++ 编写、没有 GC，迁移全程没有停机。中间层是 Rust 数据服务，按 channel 做一致性哈希路由并合并并发重复读；迁移吞吐最高达到每秒 320 万条消息，历史消息读取 p99 从 40–125ms 降到 15ms。",
+    "takeaway": "存储迁移先算清热分区和尾延迟，再谈节点数和吞吐。",
+    "relateTo": [
+      "interview-13-chat-system-architecture",
+      "interview-19-distributed-key-value-store"
+    ]
+  },
+  {
+    "id": "lamport-time-clocks",
+    "title": "Time, Clocks, and the Ordering of Events in a Distributed System",
+    "url": "https://lamport.azurewebsites.net/pubs/time-clocks.pdf",
+    "author": "Leslie Lamport",
+    "site": "Communications of the ACM",
+    "publishedAt": "1978-07",
+    "language": "en",
+    "source": "awesome-distributed-systems",
+    "topic": "distributed",
+    "level": "必读",
+    "heat": "HN 54 分 · 7 评论（同文 PDF）",
+    "summary": "分布式系统里没有全局时钟，Lamport 把“a 发生在 b 之前”定义为可由消息传递推导的偏序，而不是比较墙上时间。逻辑时钟给每个事件一个单调递增的编号，跨进程消息携带发送方时间戳，接收方取 max(本地, 收到)+1；再用进程 ID 打破平局，就能把偏序扩展成全序。文章用全序解决分布式互斥（资源按时间戳排队），并把逻辑时钟特化到物理时钟，推导出时钟漂移的上界。",
+    "takeaway": "分布式系统里的“先后”首先是因果问题，不是时间戳大小问题。",
+    "relateTo": [
+      "consensus-04-logical-clocks-vector-spanner-truetime",
+      "distributed-clock-ordering-hlc-truetime",
+      "clock-skew-distributed-systems"
+    ]
+  },
+  {
+    "id": "byzantine-generals",
+    "title": "The Byzantine Generals Problem",
+    "url": "https://lamport.azurewebsites.net/pubs/byz.pdf",
+    "author": "Leslie Lamport, Robert Shostak, Marshall Pease",
+    "site": "ACM Transactions on Programming Languages and Systems",
+    "publishedAt": "1982-07",
+    "language": "en",
+    "source": "awesome-distributed-systems",
+    "topic": "distributed",
+    "level": "进阶",
+    "heat": "HN 163 分 · 56 评论（2020 转载）",
+    "summary": "拜占庭故障不是节点宕机，而是节点对不同部分发送互相矛盾的信息；Lamport 用“将军与叛徒”把这个问题抽象成口头消息与书面消息两种模型。结论很硬：只用口头消息时，叛徒数为 m，则至少需要 3m+1 个将军才能保证忠诚者达成一致；如果消息不可伪造（书面消息），则任意数量的叛徒都可以处理。文章给出递归的 Oral Messages 算法，并讨论如何把解用于可靠计算机系统。",
+    "takeaway": "容错不是“多副本”三个字；先问故障模型允许节点说什么谎。",
+    "relateTo": [
+      "consensus-02-quorum-read-write-cap-pacelc",
+      "consensus-05-chaos-engineering-jepsen-linearizability"
+    ]
+  },
+  {
+    "id": "raft-consensus",
+    "title": "In Search of an Understandable Consensus Algorithm",
+    "url": "https://raft.github.io/raft.pdf",
+    "author": "Diego Ongaro, John Ousterhout",
+    "site": "USENIX ATC",
+    "publishedAt": "2014-05",
+    "language": "en",
+    "source": "awesome-distributed-systems",
+    "topic": "distributed",
+    "level": "必读",
+    "heat": "HN 81 分 · 26 评论",
+    "summary": "Raft 把共识拆成三块：选主、日志复制和安全性，用强领导者把状态空间压到可解释的范围。选举靠随机化超时避免分裂投票，日志复制靠“日志匹配”性质保证领导者与跟随者的前缀一致，成员变更则用重叠多数保证切换期间不会出现两个互不相干的多数派。作者的用户实验显示 Raft 比 Paxos 更容易学习，文章也明确说它的结果与 (multi-)Paxos 等价、效率相当。",
+    "takeaway": "可理解性不是包装，而是把共识拆成能分别验证的几块。",
+    "relateTo": [
+      "consensus-01-raft-state-machine-replication",
+      "consensus-07-raft-membership-changes-joint-consensus",
+      "interview-19-distributed-key-value-store"
+    ]
+  },
+  {
+    "id": "zero-memory",
+    "title": "ZeRO: Memory Optimizations Toward Training Trillion Parameter Models",
+    "url": "https://arxiv.org/abs/1910.02054",
+    "author": "Samyam Rajbhandari, Jeff Rasley, Olatunji Ruwase, Yuxiong He",
+    "site": "arXiv",
+    "publishedAt": "2019-10-04",
+    "language": "en",
+    "source": "awesome-llm",
+    "topic": "ai",
+    "level": "必读",
+    "heat": "HN 218 分 · 20 评论（微软博客）",
+    "summary": "ZeRO 针对大模型训练里“每张卡都重复保存一份优化器状态、梯度和参数”的浪费，把这三类状态按设备切分，同时保持低通信量和较大的计算粒度。论文把优化分成三个阶段，逐步切分优化器状态、梯度和参数；在 400 张 GPU 上训练超过 1000 亿参数的模型，达到 15 Petaflops，并报告模型规模扩大 8 倍、可达性能提升 10 倍。它还能在没有模型并行的情况下训练 130 亿参数模型，并支撑了 170 亿参数的 Turing-NLG。",
+    "takeaway": "大模型训练的第一瓶颈往往不是算力，而是每张卡上重复保存的状态。",
+    "relateTo": [
+      "interview-07-gpu-cluster-training-system-design"
+    ]
+  },
+  {
+    "id": "mamba",
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+    "url": "https://arxiv.org/abs/2312.00752",
+    "author": "Albert Gu, Tri Dao",
+    "site": "arXiv",
+    "publishedAt": "2023-12-01",
+    "language": "en",
+    "source": "awesome-llm",
+    "topic": "ai",
+    "level": "进阶",
+    "heat": "HN 130 分 · 37 评论",
+    "summary": "Mamba 让状态空间模型的参数随输入变化，从而具备“按内容决定记住还是丢弃”的能力，补上此前线性注意力、门控卷积和 SSM 在内容推理上的短板。输入相关的参数让卷积不再高效，作者为此写了硬件感知的并行扫描算法；推理吞吐比同规模 Transformer 高 5 倍，序列长度线性扩展，并在百万长度上保持表现。作为通用骨干，Mamba-3B 在语言建模上超过同规模 Transformer，并追平两倍大小的模型。",
+    "takeaway": "线性复杂度不是免费午餐；关键在选择性是否足够表达，以及硬件是否愿意配合。",
+    "relateTo": [
+      "ai-backend-16-paged-attention-kv-cache-virtual-memory",
+      "gpu-04-flash-attention-tiling-online-softmax"
+    ]
+  },
+  {
+    "id": "deepseek-r1",
+    "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+    "url": "https://arxiv.org/abs/2501.12948",
+    "author": "DeepSeek-AI",
+    "site": "arXiv",
+    "publishedAt": "2025-01-22",
+    "language": "en",
+    "source": "awesome-llm",
+    "topic": "ai",
+    "level": "必读",
+    "heat": "HN 1351 分 · 1056 评论",
+    "summary": "DeepSeek-R1 用强化学习直接激励大模型的推理能力，不依赖大量人工标注的思维链示范；在数学、竞赛编程和 STEM 这类可自动判分的任务上，RL 训练出的行为包括自我反思、验证和动态调整策略。论文还展示了把大模型学到的推理模式蒸馏到小模型，让小模型也获得推理提升。该工作发表于 Nature 2025，作者列表以 DeepSeek-AI 集体署名。",
+    "takeaway": "推理能力可以通过可验证奖励被“逼”出来，但前提是任务能自动判分。",
+    "relateTo": [
+      "ai-backend-10-llm-as-a-judge-eval-engineering",
+      "ai-backend-14-agent-tool-use-self-healing-loop"
+    ]
   }
 ]

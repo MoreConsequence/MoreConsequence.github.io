@@ -4,8 +4,8 @@ import { getPostSources } from "@/lib/content/posts";
 import { parseReadings, type Reading } from "./schema";
 import {
   READING_LEVEL_RANK,
-  READING_TOPICS,
-  type ReadingTopicConfig,
+  READING_SOURCES,
+  type ReadingSourceConfig,
 } from "./types";
 
 const readingsFile = path.join(
@@ -16,7 +16,7 @@ const readingsFile = path.join(
 );
 
 export type ReadingGroup = {
-  topic: ReadingTopicConfig;
+  source: ReadingSourceConfig;
   items: Reading[];
 };
 
@@ -34,10 +34,20 @@ export function sortReadings(items: Reading[]): Reading[] {
 }
 
 export function groupReadings(items: Reading[]): ReadingGroup[] {
-  return READING_TOPICS.map((topic) => ({
-    topic,
-    items: sortReadings(items.filter((item) => item.topic === topic.id)),
+  return READING_SOURCES.map((source) => ({
+    source,
+    items: sortReadings(items.filter((item) => item.source === source.id)),
   }));
+}
+
+export function validateReadingSources(groups: ReadingGroup[]): void {
+  for (const group of groups) {
+    if (group.items.length < 3 || group.items.length > 8) {
+      throw new Error(
+        `外部精读来源 ${group.source.id} 的选目必须是 3-8 篇，当前 ${group.items.length} 篇`,
+      );
+    }
+  }
 }
 
 export function validateReadingLinks(
@@ -66,6 +76,8 @@ export function validateReadingLinks(
 export function getReadingGroups(): ReadingGroup[] {
   const readings = getReadings();
   const publishedSlugs = getPostSources("production").map((post) => post.slug);
+  const groups = groupReadings(readings);
   validateReadingLinks(readings, publishedSlugs);
-  return groupReadings(readings);
+  validateReadingSources(groups);
+  return groups;
 }

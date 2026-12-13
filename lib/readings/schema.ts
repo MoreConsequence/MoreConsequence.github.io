@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { READING_LEVELS, READING_TOPIC_IDS } from "./types";
+import {
+  READING_LEVELS,
+  READING_SOURCE_IDS,
+  READING_TOPIC_IDS,
+} from "./types";
 
 const monthOrDay = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/;
 
@@ -39,6 +43,7 @@ export const readingSchema = z.object({
     .string()
     .refine(isReadingDate, "publishedAt 必须是真实的 YYYY-MM 或 YYYY-MM-DD 日期"),
   language: z.enum(["en", "zh"]),
+  source: z.enum(READING_SOURCE_IDS),
   topic: z.enum(READING_TOPIC_IDS),
   level: z.enum(READING_LEVELS),
   heat: z.string().trim().min(1),
