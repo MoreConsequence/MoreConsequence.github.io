@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 460" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">重试链的等待计算与停止门禁</title>
+  <desc id="fig1-desc">调用失败后先判断是否可重试，再提取服务器提示；长等待、尝试次数与超时预算三个门禁分别决定是否停止，只有全部未触发时才按指数退避与提示的较大值等待并进入下一次尝试。</desc>
+  <defs>
+    <marker id="fig1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="fig1-arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="978" height="458" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="30" y="42" font-size="20" font-weight="700" fill="#0F172A" class="sans">重试链把等待计算与停止判定拆成两条独立路径</text>
+  <text x="30" y="66" font-size="12" fill="#475569" class="sans">提示只改变等待时长，是否继续等待由三个门禁分别决定</text>
+
+  <rect x="190" y="90" width="170" height="64" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="275" y="118" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">停止并原样抛出</text>
+  <text x="275" y="138" text-anchor="middle" font-size="12" fill="#475569" class="sans">非瞬时或配额耗尽</text>
+
+  <rect x="410" y="90" width="180" height="64" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="500" y="118" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">停止并拒绝长等待</text>
+  <text x="500" y="138" text-anchor="middle" font-size="12" fill="#475569" class="sans">提示大于 64 秒</text>
+
+  <rect x="625" y="90" width="170" height="64" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="710" y="118" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">停止并附加超时摘要</text>
+  <text x="710" y="138" text-anchor="middle" font-size="12" fill="#475569" class="sans">预算耗尽且完整超时</text>
+
+  <rect x="820" y="90" width="150" height="64" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="895" y="118" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">停止并返回失败</text>
+  <text x="895" y="138" text-anchor="middle" font-size="12" fill="#475569" class="sans">尝试次数耗尽</text>
+
+  <rect x="20" y="250" width="120" height="68" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="80" y="278" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">调用失败</text>
+  <text x="80" y="298" text-anchor="middle" font-size="12" fill="#475569" class="sans">异常对象</text>
+
+  <rect x="190" y="250" width="170" height="68" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="275" y="278" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">可重试分类</text>
+  <text x="275" y="298" text-anchor="middle" font-size="12" fill="#475569" class="sans">瞬时且非配额耗尽</text>
+
+  <rect x="410" y="250" width="180" height="68" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="500" y="278" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">提示提取</text>
+  <text x="500" y="298" text-anchor="middle" font-size="12" fill="#475569" class="sans">三载体 两种时间表达</text>
+
+  <rect x="640" y="250" width="150" height="68" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="715" y="278" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">等待装配</text>
+  <text x="715" y="298" text-anchor="middle" font-size="12" fill="#475569" class="sans">先过预算再取较大值</text>
+
+  <rect x="840" y="250" width="120" height="68" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="900" y="278" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">下一次尝试</text>
+  <text x="900" y="298" text-anchor="middle" font-size="12" fill="#475569" class="sans">计数加一</text>
+
+  <path d="M 140 284 L 190 284" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <text x="165" y="272" text-anchor="middle" font-size="11" fill="#475569" class="sans">捕获</text>
+
+  <path d="M 360 284 L 410 284" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <text x="385" y="272" text-anchor="middle" font-size="11" fill="#475569" class="sans">是</text>
+
+  <path d="M 590 284 L 640 284" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <text x="615" y="272" text-anchor="middle" font-size="11" fill="#475569" class="sans">可等待</text>
+
+  <path d="M 790 284 L 840 284" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <text x="815" y="272" text-anchor="middle" font-size="11" fill="#475569" class="sans">等待后</text>
+
+  <path d="M 275 250 L 275 154" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <text x="284" y="205" font-size="12" font-weight="600" fill="#475569" class="sans">否</text>
+
+  <path d="M 500 250 L 500 154" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#fig1-arrow-alert)"/>
+  <text x="509" y="205" font-size="12" font-weight="600" fill="#B45309" class="sans">超限</text>
+
+  <path d="M 710 250 L 710 154" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#fig1-arrow-alert)"/>
+  <text x="719" y="205" font-size="12" font-weight="600" fill="#B45309" class="sans">耗尽</text>
+
+  <path d="M 895 250 L 895 154" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#fig1-arrow-alert)"/>
+  <text x="904" y="205" font-size="12" font-weight="600" fill="#B45309" class="sans">计数满</text>
+
+  <path d="M 900 318 L 900 410 L 80 410 L 80 318" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <text x="490" y="432" text-anchor="middle" font-size="12" fill="#475569" class="sans">全部门禁未触发时进入下一次尝试</text>
+</svg>

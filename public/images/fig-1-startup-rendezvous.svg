@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 464" role="img" aria-labelledby="f1-title f1-desc">
+  <title id="f1-title">阻塞式启动与迟到启动加汇合的路径对比</title>
+  <desc id="f1-desc">上路径把全部 MCP 服务器启动耗时压在首次推理之前；下路径让会话创建立即返回，服务器在后台并发启动，首次推理前经过一次有界的就绪汇合，启动失败则按未就绪放行。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    </style>
+    <marker id="f1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="f1-arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="462" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="40" y="46" class="sans" font-size="22" font-weight="700" fill="#0F172A">迟到启动把一次长阻塞换成两个必须守住的汇合点</text>
+  <text x="40" y="74" class="sans" font-size="13" fill="#475569">会话创建不等 MCP；首次推理前的等待与清理时的关闭，是仅有的两处强制同步。</text>
+
+  <!-- 上路径：阻塞式启动 -->
+  <text x="40" y="190" class="sans" font-size="14" font-weight="600" fill="#B45309">阻塞式启动</text>
+  <rect x="150" y="166" width="140" height="44" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="220" y="193" class="sans" font-size="13" font-weight="600" fill="#0F172A" text-anchor="middle">创建会话</text>
+  <rect x="330" y="166" width="200" height="44" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="430" y="193" class="sans" font-size="13" font-weight="600" fill="#0F172A" text-anchor="middle">逐个启动 MCP 服务器</text>
+  <rect x="570" y="166" width="120" height="44" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="630" y="193" class="sans" font-size="13" font-weight="600" fill="#0F172A" text-anchor="middle">首次推理</text>
+  <path d="M 290 188 L 330 188" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#f1-arrow)"/>
+  <path d="M 530 188 L 570 188" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#f1-arrow)"/>
+
+  <path d="M 330 218 L 330 224 L 530 224 L 530 218" fill="none" stroke="#B45309" stroke-width="1.5"/>
+  <text x="430" y="246" class="sans" font-size="12" fill="#B45309" text-anchor="middle">首 Token 延迟等于全部服务器启动耗时之和</text>
+
+  <!-- 下路径：迟到启动并汇合 -->
+  <text x="40" y="300" class="sans" font-size="14" font-weight="600" fill="#1D4ED8">迟到启动并汇合</text>
+  <rect x="150" y="276" width="140" height="44" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="220" y="303" class="sans" font-size="13" font-weight="600" fill="#0F172A" text-anchor="middle">创建会话</text>
+  <rect x="520" y="276" width="210" height="44" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="625" y="303" class="sans" font-size="13" font-weight="600" fill="#0F172A" text-anchor="middle">汇合点 等待就绪</text>
+  <rect x="800" y="276" width="120" height="44" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="860" y="303" class="sans" font-size="13" font-weight="600" fill="#0F172A" text-anchor="middle">首次推理</text>
+
+  <path d="M 290 298 L 520 298" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#f1-arrow)"/>
+  <text x="405" y="289" class="sans" font-size="11" fill="#475569" text-anchor="middle">立即返回，不等待</text>
+  <path d="M 730 298 L 800 298" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#f1-arrow)"/>
+
+  <rect x="330" y="368" width="200" height="44" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="430" y="395" class="sans" font-size="13" font-weight="600" fill="#0F172A" text-anchor="middle">后台并发启动服务器</text>
+  <path d="M 220 320 L 220 390 L 330 390" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#f1-arrow)"/>
+  <path d="M 530 390 L 625 390 L 625 320" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#f1-arrow)"/>
+
+  <rect x="800" y="368" width="140" height="44" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="870" y="395" class="sans" font-size="12" font-weight="600" fill="#0F172A" text-anchor="middle">失败按未就绪放行</text>
+  <path d="M 730 320 L 730 390 L 800 390" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#f1-arrow-alert)"/>
+</svg>

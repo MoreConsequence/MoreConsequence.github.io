@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-labelledby="fig2-title fig2-desc" id="fig-2-path-normalization-root">
+  <title id="fig2-title">图 2 · 路径归一化先做词法相对化，resolve 只兜底词法失败</title>
+  <desc id="fig2-desc">从 action_id 回查 action.path，经 PurePath 判断原生绝对路径；相对路径直接 as_posix 返回；绝对路径先做词法 relative_to，失败后才用 resolve 兜底处理符号链接工作区根。归一化分支内只有词法失败且 resolve 后仍越界才返回 None；回查失败与类型不符会提前返回 None。词法成功的 .. 与工作区内符号链接不会被这一步拦住。</desc>
+  <defs>
+      <style>#fig-2-path-normalization-root figure { margin: 0; width: min(960px, 100%); }
+      #fig-2-path-normalization-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #fig-2-path-normalization-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }</style>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="fig-2-path-normalization-fig2-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="fig-2-path-normalization-fig2-arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="fig-2-path-normalization-fig2-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="fig-2-path-normalization-fig2-arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="598" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="36" y="44" class="sans" font-size="22" font-weight="700" fill="#0F172A">路径归一化先做词法相对化，resolve 只兜底词法失败</text>
+  <text x="36" y="72" class="sans" font-size="14" fill="#475569">先词法、后解析：常见路径只付字符串比较；逃逸边界不会被 resolve 兜底自动补上。</text>
+
+  <!-- 连线 -->
+  <path d="M 480 170 V 200" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig-2-path-normalization-fig2-arrow-muted)"/>
+  <path d="M 620 135 H 660" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#fig-2-path-normalization-fig2-arrow-muted)"/>
+  <path d="M 480 270 V 295" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig-2-path-normalization-fig2-arrow-muted)"/>
+  <path d="M 360 330 H 340 Q 332 330 332 338 V 412 Q 332 420 340 420 H 300" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig-2-path-normalization-fig2-arrow-muted)"/>
+  <path d="M 600 330 H 612 Q 620 330 620 338 V 412 Q 620 420 628 420 H 640" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig-2-path-normalization-fig2-arrow-blue)"/>
+  <path d="M 820 450 V 480" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#fig-2-path-normalization-fig2-arrow-amber)"/>
+  <path d="M 770 450 V 465 H 450 V 480" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#fig-2-path-normalization-fig2-arrow-teal)"/>
+  <path d="M 770 560 V 588 H 615 V 545 H 600" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#fig-2-path-normalization-fig2-arrow-teal)"/>
+
+  <!-- 回查 action.path -->
+  <rect x="340" y="100" width="280" height="70" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="480" y="128" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">读取 action.path</text>
+  <text x="480" y="152" class="mono" font-size="13" fill="#475569" text-anchor="middle">getattr(action, "path", None)</text>
+
+  <!-- 早退 -->
+  <rect x="660" y="100" width="270" height="70" rx="6" fill="#FFFFFF" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="795" y="128" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">早退：返回 None</text>
+  <text x="795" y="152" class="sans" font-size="13" fill="#475569" text-anchor="middle">无 ActionEvent / 非字符串或空</text>
+
+  <!-- PurePath -->
+  <rect x="360" y="200" width="240" height="70" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="480" y="228" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">PurePath(raw_path)</text>
+  <text x="480" y="252" class="sans" font-size="13" fill="#475569" text-anchor="middle">词法解析，不访问文件系统</text>
+
+  <!-- 绝对路径判定 -->
+  <path d="M 480 295 L 600 330 L 480 365 L 360 330 Z" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="480" y="326" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">原生绝对路径？</text>
+  <text x="480" y="346" class="mono" font-size="12" fill="#475569" text-anchor="middle">is_absolute()</text>
+
+  <!-- 相对路径出口 -->
+  <rect x="60" y="390" width="240" height="60" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="180" y="416" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">相对路径出口</text>
+  <text x="180" y="438" class="sans" font-size="13" fill="#475569" text-anchor="middle">as_posix() 直接返回</text>
+
+  <!-- 词法 relative_to -->
+  <rect x="640" y="390" width="260" height="60" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="770" y="416" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">词法 relative_to(workspace)</text>
+  <text x="770" y="438" class="sans" font-size="13" fill="#475569" text-anchor="middle">PurePath 前缀比较；不折叠 ..</text>
+
+  <!-- 成功出口 -->
+  <rect x="300" y="480" width="300" height="80" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.75"/>
+  <text x="450" y="508" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">工作区相对 POSIX</text>
+  <text x="450" y="530" class="sans" font-size="13" fill="#475569" text-anchor="middle">返回给规则查询</text>
+  <text x="450" y="550" class="sans" font-size="13" fill="#B45309" text-anchor="middle">词法成功：.. 与链接未被拦截</text>
+
+  <!-- resolve 兜底 -->
+  <rect x="640" y="480" width="260" height="80" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.75"/>
+  <text x="770" y="508" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">Path.resolve() 兜底</text>
+  <text x="770" y="530" class="sans" font-size="13" fill="#475569" text-anchor="middle">根与目标一起解析后 relative_to</text>
+  <text x="770" y="550" class="sans" font-size="13" fill="#B45309" text-anchor="middle">仍越界 → 返回 None</text>
+
+  <!-- 分支标签，放在线的旁边 -->
+  <text x="348" y="322" class="sans" font-size="13" fill="#475569" text-anchor="start">否</text>
+  <text x="590" y="322" class="sans" font-size="13" fill="#1D4ED8" text-anchor="start">是</text>
+  <text x="640" y="126" class="sans" font-size="13" fill="#475569" text-anchor="middle">失败</text>
+  <text x="828" y="470" class="mono" font-size="13" fill="#B45309" text-anchor="start">ValueError</text>
+  <rect x="552" y="441" width="68" height="18" rx="3" fill="#F8FAFC"/>
+  <text x="560" y="453" class="sans" font-size="13" fill="#0F766E" text-anchor="start">词法成功</text>
+  <rect x="622" y="566" width="94" height="16" rx="3" fill="#F8FAFC"/>
+  <text x="630" y="578" class="sans" font-size="13" fill="#0F766E" text-anchor="start">resolve 成功</text>
+</svg>

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 560" role="img" aria-labelledby="fig-1-title fig-1-desc">
+  <title id="fig-1-title">图 1 运行时配置刷新的提交路径与锁边界</title>
+  <desc id="fig-1-desc">展示用户、MCP 与 Guardian 三路配置刷新如何先装配候选配置，再在 state 锁内经过指针 CAS 与云配置绑定门禁，最后在锁外执行 quiesce、prewarm 与事件发射。</desc>
+  <defs>
+    <marker id="fig1-arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="fig1-arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1398" height="558" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="40" y="48" font-size="20" font-weight="700" fill="#0F172A" class="sans">运行时配置刷新的提交路径与锁边界</text>
+  <text x="40" y="72" font-size="13" fill="#475569" class="sans">候选装配在锁外完成，CAS 与绑定门禁在锁内提交，等待与事件在锁外收尾</text>
+
+  <rect x="40" y="100" width="240" height="80" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="160" y="130" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="sans">用户作用域刷新</text>
+  <text x="160" y="156" text-anchor="middle" font-size="11" fill="#475569" class="mono">RuntimeConfigRefresh::User</text>
+
+  <rect x="40" y="220" width="240" height="80" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="160" y="250" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="sans">MCP 作用域刷新</text>
+  <text x="160" y="276" text-anchor="middle" font-size="11" fill="#475569" class="mono">RuntimeConfigRefresh::Mcp</text>
+
+  <rect x="40" y="340" width="240" height="80" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="160" y="370" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="sans">Guardian 策略快照</text>
+  <text x="160" y="396" text-anchor="middle" font-size="11" fill="#475569" class="mono">GuardianPolicySnapshot</text>
+
+  <path d="M 280 140 L 320 140" fill="none" stroke="#1D4ED8" stroke-width="1.75"/>
+  <path d="M 280 260 L 320 260" fill="none" stroke="#1D4ED8" stroke-width="1.75"/>
+  <path d="M 280 380 L 320 380" fill="none" stroke="#1D4ED8" stroke-width="1.75"/>
+  <path d="M 320 140 L 320 380" fill="none" stroke="#1D4ED8" stroke-width="1.75"/>
+  <circle cx="320" cy="140" r="3.2" fill="#1D4ED8"/>
+  <circle cx="320" cy="260" r="3.2" fill="#1D4ED8"/>
+  <circle cx="320" cy="380" r="3.2" fill="#1D4ED8"/>
+  <circle cx="320" cy="240" r="3.2" fill="#1D4ED8"/>
+  <path d="M 320 240 L 350 240" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow-blue)"/>
+
+  <rect x="350" y="170" width="220" height="140" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="460" y="205" text-anchor="middle" font-size="16" font-weight="600" fill="#0F172A" class="sans">候选配置装配</text>
+  <text x="460" y="235" text-anchor="middle" font-size="11" fill="#475569" class="mono">resolve_runtime_refresh</text>
+  <text x="460" y="265" text-anchor="middle" font-size="12" fill="#475569" class="sans">失败时保留退休授权条目</text>
+
+  <rect x="590" y="140" width="560" height="200" rx="8" fill="none" stroke="#1D4ED8" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="610" y="132" font-size="12" font-weight="600" fill="#1D4ED8" class="sans">state 锁内 只做判定与提交</text>
+
+  <rect x="610" y="170" width="240" height="140" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="730" y="205" text-anchor="middle" font-size="16" font-weight="600" fill="#0F172A" class="sans">指针 CAS 与谱系校验</text>
+  <text x="730" y="232" text-anchor="middle" font-size="11" fill="#475569" class="mono">Arc::ptr_eq(</text>
+  <text x="730" y="248" text-anchor="middle" font-size="11" fill="#475569" class="mono">current, expected)</text>
+  <text x="730" y="278" text-anchor="middle" font-size="12" fill="#475569" class="sans">Weak&lt;Config&gt; 谱系证明</text>
+
+  <rect x="890" y="170" width="240" height="140" rx="8" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="1010" y="205" text-anchor="middle" font-size="16" font-weight="600" fill="#0F172A" class="sans">绑定状态门禁</text>
+  <text x="1010" y="232" text-anchor="middle" font-size="11" fill="#475569" class="mono">CloudConfigBundleBinding</text>
+  <text x="1010" y="248" text-anchor="middle" font-size="11" fill="#475569" class="mono">status == Current</text>
+  <text x="1010" y="274" text-anchor="middle" font-size="12" fill="#475569" class="sans">Stale 返回 Stale</text>
+  <text x="1010" y="294" text-anchor="middle" font-size="12" font-weight="600" fill="#B45309" class="sans">Suspended 撤销企业授权</text>
+
+  <path d="M 570 240 L 610 240" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 850 240 L 890 240" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 1130 240 L 1170 240" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow-blue)"/>
+
+  <rect x="1170" y="180" width="220" height="120" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="1280" y="212" text-anchor="middle" font-size="16" font-weight="600" fill="#0F172A" class="sans">提交或拒绝</text>
+  <text x="1280" y="238" text-anchor="middle" font-size="12" fill="#475569" class="sans">Stale 不覆盖当前配置</text>
+  <text x="1280" y="258" text-anchor="middle" font-size="12" font-weight="600" fill="#B45309" class="sans">Rejected 仍撤销企业授权</text>
+  <text x="1280" y="278" text-anchor="middle" font-size="12" fill="#475569" class="sans">普通变更继续发布</text>
+
+  <path d="M 870 340 L 870 430" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig1-arrow-slate)"/>
+  <text x="882" y="392" font-size="12" fill="#475569" class="sans">锁释放后</text>
+
+  <rect x="610" y="430" width="520" height="90" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="870" y="456" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="sans">锁外收尾</text>
+  <text x="870" y="480" text-anchor="middle" font-size="11" fill="#475569" class="mono">quiesce_ema().await · schedule_mcp_prewarm()</text>
+  <text x="870" y="500" text-anchor="middle" font-size="11" fill="#475569" class="mono">emit_config_changed_contributors</text>
+</svg>

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 580" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">fork 把失败副作用收敛为零，因为校验发生在资源分配之前</title>
+  <desc id="fig2-desc">fork 依次执行持锁、校验分支点、推导父目录、构造新会话、复制事件、设定 HEAD、重建视图与复制旁路状态。分支点校验失败时直接返回，不构造会话也不创建持久化目录；父目录由构造器追加 conversation_id.hex。HEAD 在整树分叉时继承源值，指定分支点时固定为 false。</desc>
+  <defs>
+    <marker id="fig2-arrow" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#334155"/>
+    </marker>
+    <marker id="fig2-arrow-amber" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1438" height="578" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="40" y="46" font-size="22" font-weight="700" fill="#0F172A" class="sans">fork 把失败副作用收敛为零，因为校验发生在分配之前</text>
+  <text x="40" y="74" font-size="12" fill="#475569" class="mono">local_conversation.py · fork 的八个阶段与两条次序契约</text>
+
+  <!-- 阶段 1 -->
+  <rect x="66" y="150" width="146" height="160" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="80" y="194" font-size="14" font-weight="700" fill="#0F172A" class="sans">持锁</text>
+  <text x="80" y="220" font-size="11" fill="#0F172A" class="mono">with self._state</text>
+  <text x="80" y="240" font-size="11" fill="#475569" class="sans">与并发 run 互斥</text>
+  <text x="80" y="290" font-size="11" fill="#1D4ED8" class="sans">不变量 1</text>
+
+  <!-- 阶段 2 -->
+  <rect x="232" y="150" width="146" height="160" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="246" y="194" font-size="14" font-weight="700" fill="#B45309" class="sans">校验分支点</text>
+  <text x="246" y="220" font-size="11" fill="#0F172A" class="mono">from_event_id</text>
+  <text x="246" y="240" font-size="11" fill="#0F172A" class="mono">∈ events</text>
+  <text x="246" y="264" font-size="11" fill="#475569" class="sans">失败即终止</text>
+  <text x="246" y="290" font-size="11" fill="#1D4ED8" class="sans">不变量 2</text>
+
+  <!-- 阶段 3 -->
+  <rect x="398" y="150" width="146" height="160" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="412" y="194" font-size="14" font-weight="700" fill="#0F172A" class="sans">推导父目录</text>
+  <text x="412" y="220" font-size="11" fill="#0F172A" class="mono">Path(src).parent</text>
+  <text x="412" y="240" font-size="11" fill="#475569" class="sans">命名权归构造器</text>
+  <text x="412" y="290" font-size="11" fill="#1D4ED8" class="sans">不变量 4</text>
+
+  <!-- 阶段 4 -->
+  <rect x="564" y="150" width="146" height="160" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="578" y="194" font-size="14" font-weight="700" fill="#0F172A" class="sans">构造会话</text>
+  <text x="578" y="220" font-size="11" fill="#0F172A" class="mono">__init__ 追加</text>
+  <text x="578" y="240" font-size="11" fill="#0F172A" class="mono">conversation_id</text>
+  <text x="578" y="258" font-size="11" fill="#0F172A" class="mono">.hex</text>
+  <text x="578" y="290" font-size="11" fill="#1D4ED8" class="sans">不变量 4</text>
+
+  <!-- 阶段 5 -->
+  <rect x="730" y="150" width="146" height="160" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="744" y="194" font-size="14" font-weight="700" fill="#0F172A" class="sans">复制事件</text>
+  <text x="744" y="220" font-size="11" fill="#0F172A" class="mono">_copy_event</text>
+  <text x="744" y="240" font-size="11" fill="#0F172A" class="mono">_for_fork</text>
+  <text x="744" y="264" font-size="11" fill="#475569" class="sans">原生结果投影</text>
+  <text x="744" y="290" font-size="11" fill="#1D4ED8" class="sans">不变量 5</text>
+
+  <!-- 阶段 6 -->
+  <rect x="896" y="150" width="146" height="160" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="910" y="194" font-size="14" font-weight="700" fill="#0F172A" class="sans">设定 HEAD</text>
+  <text x="910" y="220" font-size="11" fill="#0F172A" class="mono">leaf_event_id</text>
+  <text x="910" y="240" font-size="11" fill="#0F172A" class="mono">head_is_empty</text>
+  <text x="910" y="264" font-size="11" fill="#475569" class="sans">继承或 false</text>
+  <text x="910" y="290" font-size="11" fill="#1D4ED8" class="sans">不变量 6</text>
+
+  <!-- 阶段 7 -->
+  <rect x="1062" y="150" width="146" height="160" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="1076" y="194" font-size="14" font-weight="700" fill="#0F172A" class="sans">重建视图</text>
+  <text x="1076" y="220" font-size="11" fill="#0F172A" class="mono">rebuild_view()</text>
+  <text x="1076" y="240" font-size="11" fill="#475569" class="sans">path_to_root</text>
+  <text x="1076" y="264" font-size="11" fill="#475569" class="sans">下一次读取生效</text>
+  <text x="1076" y="290" font-size="11" fill="#1D4ED8" class="sans">不变量 7</text>
+
+  <!-- 阶段 8 -->
+  <rect x="1228" y="150" width="164" height="160" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="1242" y="194" font-size="14" font-weight="700" fill="#0F172A" class="sans">复制旁路</text>
+  <text x="1242" y="220" font-size="11" fill="#0F172A" class="mono">skills / rules</text>
+  <text x="1242" y="240" font-size="11" fill="#475569" class="sans">浅拷贝</text>
+  <text x="1242" y="262" font-size="11" fill="#475569" class="sans">agent_state 深拷贝</text>
+  <text x="1242" y="280" font-size="11" fill="#475569" class="sans">SecretRegistry 赋值</text>
+  <text x="1242" y="300" font-size="11" fill="#1D4ED8" class="sans">不变量 8 · 9</text>
+
+  <!-- 顺序箭头 -->
+  <line x1="212" y1="230" x2="232" y2="230" stroke="#334155" stroke-width="1.6" marker-end="url(#fig2-arrow)"/>
+  <line x1="378" y1="230" x2="398" y2="230" stroke="#334155" stroke-width="1.6" marker-end="url(#fig2-arrow)"/>
+  <line x1="544" y1="230" x2="564" y2="230" stroke="#334155" stroke-width="1.6" marker-end="url(#fig2-arrow)"/>
+  <line x1="710" y1="230" x2="730" y2="230" stroke="#334155" stroke-width="1.6" marker-end="url(#fig2-arrow)"/>
+  <line x1="876" y1="230" x2="896" y2="230" stroke="#334155" stroke-width="1.6" marker-end="url(#fig2-arrow)"/>
+  <line x1="1042" y1="230" x2="1062" y2="230" stroke="#334155" stroke-width="1.6" marker-end="url(#fig2-arrow)"/>
+  <line x1="1208" y1="230" x2="1228" y2="230" stroke="#334155" stroke-width="1.6" marker-end="url(#fig2-arrow)"/>
+
+  <!-- 校验失败分支 -->
+  <line x1="305" y1="310" x2="305" y2="356" stroke="#B45309" stroke-width="1.5" marker-end="url(#fig2-arrow-amber)"/>
+  <text x="315" y="338" font-size="11" fill="#B45309" class="sans">分支点不存在</text>
+  <rect x="140" y="356" width="280" height="96" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="156" y="382" font-size="13" font-weight="700" fill="#B45309" class="sans">校验失败直接返回</text>
+  <text x="156" y="406" font-size="11.5" fill="#0F172A" class="sans">不构造 fork_conv</text>
+  <text x="156" y="428" font-size="11.5" fill="#0F172A" class="sans">不创建持久化目录</text>
+
+  <!-- 目录命名注释 -->
+  <line x1="471" y1="310" x2="471" y2="356" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <rect x="450" y="356" width="340" height="96" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="466" y="382" font-size="13" font-weight="700" fill="#0F172A" class="sans">构造器拥有目录命名</text>
+  <text x="466" y="406" font-size="11.5" fill="#475569" class="sans">传入完整目录会再次追加 hex</text>
+  <text x="466" y="428" font-size="11.5" fill="#475569" class="sans">结果得到双层嵌套目录</text>
+
+  <!-- HEAD 继承注释 -->
+  <line x1="969" y1="310" x2="969" y2="356" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <rect x="860" y="356" width="340" height="96" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="876" y="382" font-size="13" font-weight="700" fill="#0F172A" class="sans">HEAD 的继承规则</text>
+  <text x="876" y="406" font-size="11.5" fill="#475569" class="sans">from_event_id 为空 → 继承源值</text>
+  <text x="876" y="428" font-size="11.5" fill="#475569" class="sans">指定分支点 → 固定为 false</text>
+
+  <text x="66" y="524" font-size="12" fill="#475569" class="sans">实线箭头表示同一次 fork 调用内的顺序；琥珀色卡片表示失败即终止的门禁。</text>
+</svg>

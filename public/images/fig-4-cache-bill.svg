@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 630" role="img" aria-labelledby="f4-title f4-desc">
+  <title id="f4-title">三种挂载策略的 50 轮缓存账单</title>
+  <desc id="f4-desc">折线图：横轴是会话中累计挂载的新工具数 k，只画 k 在 0 到 20 的局部段；纵轴是 50 轮累计成本，最高刻度 900K。96 个延迟工具加 8 个核心工具（共 104 个）。全量前置稳定在 320K；尾插 tools[] 从 202K 上升到 831K，在 k 约 3.8 处越过全量前置；冻结 tools[] 并把 Schema 追加到 messages[]（需一个常驻派发器）从 202K 缓慢上升到 217K。k≈3.8 的交叉点只在 200 Token/Schema 下成立；600 Token/Schema 时右移到 k≈10.8；1,200 Token/Schema 时 k≤20 内不再交叉，尾插反而比全量前置便宜约 0.7%。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .rise { animation: rise 560ms cubic-bezier(.22,.61,.36,1) both; }
+        .fade { animation: fade 520ms ease-out both; }
+        .series-ink { animation: draw-ink 820ms cubic-bezier(.33,0,.2,1) 300ms both; }
+        .series-blue { animation: draw-blue 820ms cubic-bezier(.33,0,.2,1) 420ms both; }
+        .series-orange { animation: draw-orange 900ms cubic-bezier(.33,0,.2,1) 540ms both; }
+        .pulse { animation: pulse 2600ms ease-out 1500ms infinite; }
+        .d1 { animation-delay: 80ms; }
+        .d2 { animation-delay: 160ms; }
+        .d3 { animation-delay: 240ms; }
+        .d9 { animation-delay: 900ms; }
+        .d10 { animation-delay: 1000ms; }
+        .d11 { animation-delay: 1100ms; }
+        .d12 { animation-delay: 1200ms; }
+        .d13 { animation-delay: 1300ms; }
+        .d14 { animation-delay: 1400ms; }
+      }
+
+      @keyframes rise {
+        from { opacity: 0; transform: translateY(6px); }
+        to   { opacity: 1; transform: none; }
+      }
+      @keyframes fade {
+        from { opacity: 0; }
+        to   { opacity: 1; }
+      }
+      @keyframes draw-ink {
+        from { stroke-dashoffset: 820; }
+        to   { stroke-dashoffset: 0; }
+      }
+      @keyframes draw-blue {
+        from { stroke-dashoffset: 820; }
+        to   { stroke-dashoffset: 0; }
+      }
+      @keyframes draw-orange {
+        from { stroke-dashoffset: 850; }
+        to   { stroke-dashoffset: 0; }
+      }
+      @keyframes pulse {
+        0%   { r: 4; opacity: .55; }
+        60%  { r: 17; opacity: 0; }
+        100% { r: 17; opacity: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pulse { opacity: 0; }
+      }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="998" height="628" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <g class="rise">
+    <text x="40" y="40" class="sans" font-size="22" font-weight="700" fill="#0f172a">三种挂载策略的 50 轮缓存账单</text>
+    <text x="40" y="66" class="sans" font-size="13" fill="#334155">50 轮会话；96 个延迟工具 + 8 个核心工具（共 104 个），k 是累计挂载的新工具数；读 0.1×、写 1.25×。</text>
+  </g>
+  <line x1="40" y1="84" x2="960" y2="84" stroke="#e2e8f0" stroke-width="1"/>
+
+  <g class="fade d1">
+    <text x="80" y="112" class="sans" font-size="12" fill="#64748b">50 轮累计成本（K Token 等价）</text>
+  </g>
+
+  <!-- 网格线 -->
+  <g class="fade d2" stroke="#e2e8f0" stroke-width="1">
+    <line x1="80" y1="128" x2="850" y2="128"/>
+    <line x1="80" y1="163.6" x2="230" y2="163.6"/>
+    <line x1="560" y1="163.6" x2="850" y2="163.6"/>
+    <line x1="80" y1="199.1" x2="850" y2="199.1"/>
+    <line x1="80" y1="234.7" x2="850" y2="234.7"/>
+    <line x1="80" y1="270.2" x2="850" y2="270.2"/>
+    <line x1="80" y1="305.8" x2="850" y2="305.8"/>
+    <line x1="80" y1="341.3" x2="850" y2="341.3"/>
+    <line x1="80" y1="376.9" x2="850" y2="376.9"/>
+    <line x1="80" y1="412.4" x2="850" y2="412.4"/>
+  </g>
+
+  <!-- 纵轴刻度 -->
+  <g class="fade d2" font-size="12" fill="#64748b" text-anchor="end">
+    <text x="70" y="132" class="mono">900</text>
+    <text x="70" y="167.6" class="mono">800</text>
+    <text x="70" y="203.1" class="mono">700</text>
+    <text x="70" y="238.7" class="mono">600</text>
+    <text x="70" y="274.2" class="mono">500</text>
+    <text x="70" y="309.8" class="mono">400</text>
+    <text x="70" y="345.3" class="mono">300</text>
+    <text x="70" y="380.9" class="mono">200</text>
+    <text x="70" y="416.4" class="mono">100</text>
+    <text x="70" y="452" class="mono">0</text>
+  </g>
+
+  <!-- 横轴 -->
+  <g class="fade d2">
+    <line x1="80" y1="448" x2="850" y2="448" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="80" y1="448" x2="80" y2="454" stroke="#cbd5e1" stroke-width="1"/>
+    <line x1="234" y1="448" x2="234" y2="454" stroke="#cbd5e1" stroke-width="1"/>
+    <line x1="388" y1="448" x2="388" y2="454" stroke="#cbd5e1" stroke-width="1"/>
+    <line x1="542" y1="448" x2="542" y2="454" stroke="#cbd5e1" stroke-width="1"/>
+    <line x1="696" y1="448" x2="696" y2="454" stroke="#cbd5e1" stroke-width="1"/>
+    <line x1="850" y1="448" x2="850" y2="454" stroke="#cbd5e1" stroke-width="1"/>
+  </g>
+  <g class="fade d2" font-size="12" fill="#64748b" text-anchor="middle">
+    <text x="80" y="468" class="mono">0</text>
+    <text x="234" y="468" class="mono">4</text>
+    <text x="388" y="468" class="mono">8</text>
+    <text x="542" y="468" class="mono">12</text>
+    <text x="696" y="468" class="mono">16</text>
+    <text x="850" y="468" class="mono">20</text>
+  </g>
+  <text x="465" y="496" class="sans fade d2" font-size="12" fill="#64748b" text-anchor="middle">会话中累计挂载的新工具数 k（局部视图：只画 k≤20）</text>
+
+  <!-- 交叉点标注 -->
+  <line class="fade d9" x1="225" y1="128" x2="225" y2="334.2" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 4"/>
+  <g class="rise d10">
+    <text x="244" y="148" class="sans" font-size="12" font-weight="600" fill="#334155">k≈3.8 起，尾插贵过全量前置</text>
+    <text x="244" y="166" class="sans" font-size="12" fill="#64748b">仅 200 Token/Schema 成立；600 时右移到 k≈10.8</text>
+    <text x="244" y="184" class="sans" font-size="12" fill="#64748b">1.2K 时 k≤20 内不再交叉，尾插 0.99×</text>
+  </g>
+
+  <!-- 冻结 tools[]，消息追加 -->
+  <polyline class="series-blue" fill="none" stroke="#0284c7" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="820"
+    points="80,376.2 157,375.7 234,375.1 311,374.6 388,374 465,373.5 542,373 619,372.5 696,372 773,371.5 850,370.9"/>
+
+  <!-- 全量前置 -->
+  <polyline class="series-ink" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="820"
+    points="80,334.2 157,334.2 234,334.2 311,334.2 388,334.2 465,334.2 542,334.2 619,334.2 696,334.2 773,334.2 850,334.2"/>
+
+  <!-- 尾插 tools[] -->
+  <polyline class="series-orange" fill="none" stroke="#d9531e" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="850"
+    points="80,376.2 157,353.8 234,331.4 311,309 388,286.7 465,264.3 542,242 619,219.6 696,197.3 773,174.9 850,152.5"/>
+
+  <!-- 交叉点 -->
+  <circle class="fade d9" cx="225" cy="334.2" r="4" fill="#d9531e" stroke="#ffffff" stroke-width="1.5"/>
+  <circle class="pulse" cx="225" cy="334.2" r="4" fill="none" stroke="#d9531e" stroke-width="1.5" opacity="0"/>
+
+  <!-- 直接标注 -->
+  <g class="rise d12">
+    <text x="862" y="146" class="sans" font-size="12" font-weight="700" fill="#d9531e">尾插 tools[]</text>
+    <text x="862" y="166" class="mono" font-size="12" fill="#64748b">831K</text>
+  </g>
+
+  <g class="rise d13">
+    <text x="862" y="328" class="sans" font-size="12" font-weight="700" fill="#0f172a">全量前置（基线）</text>
+    <text x="862" y="348" class="mono" font-size="12" fill="#64748b">320K</text>
+  </g>
+
+  <g class="rise d14">
+    <text x="862" y="370" class="sans" font-size="12" font-weight="700" fill="#0284c7">冻结 tools[]</text>
+    <text x="862" y="386" class="sans" font-size="12" font-weight="700" fill="#0284c7">+ 消息追加</text>
+    <text x="862" y="406" class="mono" font-size="12" fill="#64748b">217K</text>
+  </g>
+
+  <text x="84" y="394" class="sans fade d12" font-size="11" fill="#64748b">202K 起点</text>
+
+  <line x1="40" y1="540" x2="960" y2="540" stroke="#e2e8f0" stroke-width="1"/>
+  <g class="fade d14" font-size="12" fill="#64748b">
+    <text x="40" y="566" class="sans">确定性仿真，非生产 trace；脚本见 experiments/cache_bill_sim.py。</text>
+    <text x="40" y="588" class="sans">冻结 + 消息追加在客户端需常驻派发器；API 侧 tool_addition / defer_loading 账单同形近似。</text>
+    <text x="40" y="610" class="sans">冻结线从 k&gt;0 起不高于尾插（k=0 同起点）；Schema 密度只改交叉点位置，不改这条排序。</text>
+  </g>
+</svg>

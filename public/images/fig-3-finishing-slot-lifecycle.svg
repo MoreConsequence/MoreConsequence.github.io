@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 500" role="img" aria-labelledby="ci3-title ci3-desc">
+  <title id="ci3-title">finishing 槽位的生命周期</title>
+  <desc id="ci3-desc">活跃 turn 在身份匹配、turn 内待处理输入与 mailbox 均为空且 reply 未关闭时受理中断；受理后槽位保留但 task 与 sampling_interrupt 清空，finishing 令牌留下；注入邮件在占位区间只能排队，finish_turn_abort 发出 TurnAborted 之后槽位才释放并允许唤醒。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="ci3-arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="ci3-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1158" height="498" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="40" y="42" font-size="20" font-weight="700" fill="#0F172A">finishing 槽位的生命周期</text>
+  <text class="sans" x="40" y="68" font-size="12.5" fill="#475569">受理后槽位不释放，task 与 sampling_interrupt 清空，只留 finishing 令牌等待 TurnAborted。</text>
+
+  <!-- 状态节点 -->
+  <rect x="28" y="130" width="200" height="88" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="128" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">活跃 turn</text>
+  <text class="sans" x="128" y="184" text-anchor="middle" font-size="11.5" fill="#475569">task 持有</text>
+  <text class="sans" x="128" y="202" text-anchor="middle" font-size="11" fill="#475569">槽位被占用</text>
+
+  <line x1="228" y1="174" x2="300" y2="174" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#ci3-arrow-blue)"/>
+  <text class="sans" x="264" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">①</text>
+
+  <rect x="300" y="130" width="250" height="88" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="425" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">受理中断</text>
+  <text class="mono" x="425" y="184" text-anchor="middle" font-size="11" fill="#0F172A">mark_interrupted()</text>
+  <text class="mono" x="425" y="202" text-anchor="middle" font-size="11" fill="#0F172A">finishing = Some(token)</text>
+
+  <line x1="550" y1="174" x2="622" y2="174" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#ci3-arrow-blue)"/>
+  <text class="sans" x="586" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">②</text>
+
+  <rect x="622" y="130" width="220" height="88" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="732" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">拆除中</text>
+  <text class="sans" x="732" y="184" text-anchor="middle" font-size="11" fill="#475569">finish_turn_abort 已调用</text>
+  <text class="sans" x="732" y="202" text-anchor="middle" font-size="11" fill="#475569">TurnAborted 未发出</text>
+
+  <line x1="842" y1="174" x2="914" y2="174" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#ci3-arrow-blue)"/>
+  <text class="sans" x="878" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">③</text>
+
+  <rect x="914" y="130" width="218" height="88" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="1023" y="162" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">槽位释放</text>
+  <text class="sans" x="1023" y="184" text-anchor="middle" font-size="11" fill="#475569">TurnAborted 已发</text>
+  <text class="sans" x="1023" y="202" text-anchor="middle" font-size="11" fill="#475569">补发 idle 生命周期</text>
+
+  <!-- 拒绝分支 -->
+  <line x1="128" y1="218" x2="128" y2="286" stroke="#B45309" stroke-width="1.75" marker-end="url(#ci3-arrow-amber)"/>
+  <text class="sans" x="140" y="256" font-size="11.5" fill="#B45309">任一不满足</text>
+  <rect x="28" y="286" width="248" height="64" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="152" y="312" text-anchor="middle" font-size="12" font-weight="700" fill="#B45309">拒绝并回复 false</text>
+  <text class="sans" x="152" y="332" text-anchor="middle" font-size="11" fill="#475569">turn 保持活跃</text>
+
+  <!-- 注入邮件暂存区 -->
+  <line x1="425" y1="218" x2="425" y2="286" stroke="#B45309" stroke-width="1.75" stroke-dasharray="5 4" marker-end="url(#ci3-arrow-amber)"/>
+  <text class="sans" x="437" y="256" font-size="11.5" fill="#B45309">邮件暂存</text>
+
+  <rect x="300" y="286" width="542" height="64" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text class="sans" x="316" y="312" font-size="12" font-weight="700" fill="#B45309">finishing 占位期间的注入邮件</text>
+  <text class="sans" x="316" y="332" font-size="11.5" fill="#475569">只能排队，不得落入正在拆除的 turn</text>
+
+  <path d="M 842 318 L 960 318 L 960 218" fill="none" stroke="#B45309" stroke-width="1.75" stroke-dasharray="5 4" marker-end="url(#ci3-arrow-amber)"/>
+  <text class="sans" x="852" y="344" font-size="11.5" fill="#B45309">TurnAborted 后唤醒</text>
+
+  <!-- 转移条件 -->
+  <rect x="28" y="386" width="1104" height="90" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="44" y="408" font-size="12" font-weight="700" fill="#0F172A">转移条件</text>
+  <text class="sans" x="44" y="430" font-size="11.5" fill="#475569">① 身份匹配，pending_input 与 mailbox</text>
+  <text class="sans" x="44" y="448" font-size="11.5" fill="#475569">均为空，且 reply 接收端仍存活</text>
+  <text class="sans" x="400" y="430" font-size="11.5" fill="#475569">② reply.send(true) 先发布</text>
+  <text class="sans" x="400" y="448" font-size="11.5" fill="#475569">finish_turn_abort 后执行</text>
+  <text class="sans" x="760" y="430" font-size="11.5" fill="#475569">③ finish_turn_abort 收尾并发出</text>
+  <text class="sans" x="760" y="448" font-size="11.5" fill="#475569">TurnAborted，随后补齐 idle 生命周期</text>
+</svg>

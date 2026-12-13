@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">终态发布策略的分区选型</title>
+  <desc id="fig3-desc">按关闭期处理方式（同步等待、异步跟踪等待、不等待）与取消路径覆盖度（漏报、全覆盖）划分策略分区，对比手工收尾、阻塞析构、无令牌后台发布与守卫加令牌四种策略；只有异步跟踪等待加全覆盖落入目标区。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="998" height="638" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="433" y="72" text-anchor="middle" font-size="15" font-weight="600" fill="#B45309" class="sans">覆盖漏报</text>
+  <text x="433" y="94" text-anchor="middle" font-size="12" fill="#64748B" class="sans">取消路径存在缺口</text>
+  <text x="797" y="72" text-anchor="middle" font-size="15" font-weight="600" fill="#1D4ED8" class="sans">全覆盖</text>
+  <text x="797" y="94" text-anchor="middle" font-size="12" fill="#64748B" class="sans">所有取消路径都有收尾</text>
+
+  <text x="18" y="338" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" transform="rotate(-90 18 338)" class="sans">关闭期处理方式</text>
+
+  <text x="32" y="176" font-size="16" font-weight="600" fill="#0F172A" class="sans">同步等待</text>
+  <text x="32" y="202" font-size="12" fill="#64748B" class="sans">关闭期阻塞</text>
+
+  <text x="32" y="332" font-size="16" font-weight="600" fill="#0F172A" class="sans">异步跟踪等待</text>
+  <text x="32" y="358" font-size="12" fill="#64748B" class="sans">关闭期有序</text>
+
+  <text x="32" y="488" font-size="16" font-weight="600" fill="#0F172A" class="sans">不等待</text>
+  <text x="32" y="514" font-size="12" fill="#64748B" class="sans">关闭期无感知</text>
+
+  <rect x="252" y="112" width="362" height="140" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <text x="433" y="188" text-anchor="middle" font-size="12.5" fill="#94A3B8" class="sans">四种策略中无对应该组合</text>
+
+  <rect x="626" y="112" width="342" height="140" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="797" y="138" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="sans">同步等待 + 全覆盖</text>
+  <text x="797" y="176" text-anchor="middle" font-size="16" font-weight="600" fill="#0F172A" class="sans">阻塞式 Drop</text>
+  <text x="797" y="202" text-anchor="middle" font-size="12.5" fill="#475569" class="sans">析构中同步等待发布任务</text>
+  <text x="797" y="226" text-anchor="middle" font-size="12.5" fill="#B45309" class="sans">覆盖完整，却可能锁死关闭</text>
+
+  <rect x="252" y="268" width="362" height="140" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <text x="433" y="344" text-anchor="middle" font-size="12.5" fill="#94A3B8" class="sans">四种策略中无对应该组合</text>
+
+  <rect x="626" y="268" width="342" height="140" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="2"/>
+  <text x="797" y="294" text-anchor="middle" font-size="13" font-weight="600" fill="#1D4ED8" class="sans">异步跟踪等待 + 全覆盖</text>
+  <text x="797" y="332" text-anchor="middle" font-size="14.5" font-weight="600" fill="#0F172A" class="mono">Option + Drop + TaskTrackerToken</text>
+  <text x="797" y="358" text-anchor="middle" font-size="12.5" fill="#475569" class="sans">取消路径全覆盖，终态恰好一次</text>
+  <text x="797" y="382" text-anchor="middle" font-size="12.5" fill="#1D4ED8" class="sans">关闭方按令牌等待，不阻塞析构</text>
+
+  <rect x="252" y="424" width="362" height="140" rx="8" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.5"/>
+  <text x="433" y="450" text-anchor="middle" font-size="13" font-weight="600" fill="#B91C1C" class="sans">不等待 + 漏报</text>
+  <text x="433" y="488" text-anchor="middle" font-size="16" font-weight="600" fill="#0F172A" class="sans">手工 finish 调用</text>
+  <text x="433" y="514" text-anchor="middle" font-size="12.5" fill="#475569" class="sans">await 点取消后收尾不执行</text>
+  <text x="433" y="538" text-anchor="middle" font-size="12.5" fill="#B91C1C" class="sans">覆盖与排序同时缺失</text>
+
+  <rect x="626" y="424" width="342" height="140" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="797" y="450" text-anchor="middle" font-size="13" font-weight="600" fill="#B45309" class="sans">不等待 + 全覆盖</text>
+  <text x="797" y="488" text-anchor="middle" font-size="15" font-weight="600" fill="#0F172A" class="sans">裸 tokio::spawn（无 Token）</text>
+  <text x="797" y="514" text-anchor="middle" font-size="12.5" fill="#475569" class="sans">事件会发出，关闭方却不知情</text>
+  <text x="797" y="538" text-anchor="middle" font-size="12.5" fill="#B45309" class="sans">会话先关闭，收尾可能丢失</text>
+
+  <text x="500" y="598" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A" class="sans">取消路径覆盖度（漏报 ← → 全覆盖）</text>
+  <text x="968" y="624" text-anchor="end" font-size="11.5" fill="#64748B" class="sans">机制定性分区，无实测刻度</text>
+</svg>

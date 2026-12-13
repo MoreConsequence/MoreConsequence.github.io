@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 560" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">恢复只在四道证据闸门同时放行时才返回参数</title>
+  <desc id="fig1-desc">守护进程重启后，回合恢复依次检查 active_turn 中是否存在 task、任务是否为 Regular 且取消令牌未触发、RecordedTurnInput 是否已进入 rollout writer、环境快照是否恰好为一个可解析的本地 FromThread 环境，最后才返回 sub_id、TurnStartOptions 与环境选择。任一条件不成立都会进入同一条 fail-closed 出口并返回 None。</desc>
+  <defs>
+    <marker id="fig1-arrow" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#1D4ED8"/>
+    </marker>
+    <marker id="fig1-arrow-amber" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1438" height="558" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="40" y="48" font-size="22" font-weight="700" fill="#0F172A" class="sans">恢复只在四道证据闸门同时放行时才返回参数</text>
+  <text x="40" y="76" font-size="12" fill="#475569" class="mono">daemon_recovery.rs · interrupted_turn 的拒绝链</text>
+
+  <!-- 起点 -->
+  <rect x="40" y="175" width="140" height="140" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="110" y="212" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">守护进程重启</text>
+  <text x="110" y="238" text-anchor="middle" font-size="12" fill="#475569" class="sans">内存任务</text>
+  <text x="110" y="260" text-anchor="middle" font-size="11.5" fill="#475569" class="sans">在途调用</text>
+  <text x="110" y="281" text-anchor="middle" font-size="11.5" fill="#475569" class="sans">均已消失</text>
+
+  <!-- 证据 1 -->
+  <rect x="210" y="175" width="170" height="140" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="295" y="212" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">取到 task</text>
+  <text x="295" y="238" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">active.as_ref()?.task</text>
+  <text x="295" y="260" text-anchor="middle" font-size="11.5" fill="#475569" class="sans">缺失即返回 None</text>
+  <text x="295" y="303" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">不变量 1</text>
+
+  <!-- 证据 2 -->
+  <rect x="410" y="175" width="200" height="140" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="510" y="212" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">常规且未取消</text>
+  <text x="510" y="238" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">TaskKind::Regular</text>
+  <text x="510" y="260" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">cancellation_token</text>
+  <text x="510" y="281" text-anchor="middle" font-size="11.5" fill="#475569" class="sans">取消令牌未触发</text>
+  <text x="510" y="303" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">不变量 2</text>
+
+  <!-- 证据 3 -->
+  <rect x="640" y="175" width="230" height="140" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="755" y="212" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">输入已进入 writer</text>
+  <text x="755" y="238" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">RecordedTurnInput 存在</text>
+  <text x="755" y="260" text-anchor="middle" font-size="11.5" fill="#475569" class="sans">调用方随后 flush rollout</text>
+  <text x="755" y="303" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">不变量 3 · 4</text>
+
+  <!-- 证据 4 -->
+  <rect x="900" y="175" width="260" height="140" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="1030" y="212" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="sans">环境可重建</text>
+  <text x="1030" y="238" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">snapshot_now() 恰好一个环境</text>
+  <text x="1030" y="260" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">single_local_environment()</text>
+  <text x="1030" y="281" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">config == FromThread</text>
+  <text x="1030" y="303" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">不变量 5 · 6 · 7</text>
+
+  <!-- 结果 -->
+  <rect x="1190" y="175" width="210" height="140" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="1295" y="212" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E" class="sans">恢复参数</text>
+  <text x="1295" y="238" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">sub_id</text>
+  <text x="1295" y="260" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">TurnStartOptions</text>
+  <text x="1295" y="281" text-anchor="middle" font-size="11.5" fill="#0F172A" class="sans">环境选择</text>
+  <text x="1295" y="303" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">不变量 8</text>
+
+  <!-- 主链箭头 -->
+  <line x1="180" y1="245" x2="210" y2="245" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <line x1="380" y1="245" x2="410" y2="245" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <line x1="610" y1="245" x2="640" y2="245" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <line x1="870" y1="245" x2="900" y2="245" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+  <line x1="1160" y1="245" x2="1190" y2="245" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig1-arrow)"/>
+
+  <!-- fail-closed 出口 -->
+  <line x1="295" y1="315" x2="295" y2="380" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#fig1-arrow-amber)"/>
+  <line x1="510" y1="315" x2="510" y2="380" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#fig1-arrow-amber)"/>
+  <line x1="755" y1="315" x2="755" y2="380" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#fig1-arrow-amber)"/>
+  <line x1="1030" y1="315" x2="1030" y2="380" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#fig1-arrow-amber)"/>
+
+  <rect x="210" y="380" width="950" height="80" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="685" y="410" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309" class="sans">任一条件不成立 → 返回 None，不复活该回合</text>
+  <text x="685" y="436" text-anchor="middle" font-size="12" fill="#0F172A" class="sans">fail-closed 把“证据不足”与“可以恢复”分开，而不是用默认值猜</text>
+
+  <text x="40" y="520" font-size="12" fill="#475569" class="sans">实线箭头表示同一次恢复判定的顺序；琥珀色虚线表示任一证据缺口都会终止恢复。</text>
+</svg>

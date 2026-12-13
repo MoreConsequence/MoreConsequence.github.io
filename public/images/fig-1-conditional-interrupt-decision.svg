@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" role="img" aria-labelledby="ci1-title ci1-desc">
+  <title id="ci1-title">条件式中断的两段式决策</title>
+  <desc id="ci1-desc">扩展侧请求进入 active_turn 锁内的原子裁决节点，身份匹配、turn 内待处理输入、mailbox 待取邮件与 reply 接收端四条同时成立才受理；受理后先回复 true，再执行 finish_turn_abort，任一条件不成立则回复 false 并让 turn 保持活跃。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="ci1-arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="ci1-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1278" height="558" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="40" y="42" font-size="20" font-weight="700" fill="#0F172A">条件式中断的两段式决策</text>
+  <text class="sans" x="40" y="68" font-size="12.5" fill="#475569">身份与双源 pending 检查在同一临界区完成，回复 true 必须先于 finish_turn_abort。</text>
+
+  <!-- 请求方 -->
+  <rect x="28" y="178" width="190" height="84" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="123" y="210" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">扩展侧请求</text>
+  <text class="sans" x="123" y="232" text-anchor="middle" font-size="11.5" fill="#475569">工具回调持有 turn_id</text>
+
+  <line x1="218" y1="220" x2="248" y2="220" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#ci1-arrow-blue)"/>
+  <text class="sans" x="233" y="208" text-anchor="middle" font-size="11" fill="#1D4ED8">请求</text>
+
+  <!-- 原子裁决节点 -->
+  <rect x="248" y="120" width="360" height="200" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="264" y="146" font-size="13.5" font-weight="700" fill="#1D4ED8">active_turn 锁内原子裁决</text>
+  <text class="mono" x="264" y="176" font-size="12" fill="#0F172A">① sub_id == turn_id</text>
+  <text class="sans" x="264" y="202" font-size="12.5" fill="#0F172A">② turn_state.pending_input 为空</text>
+  <text class="sans" x="264" y="228" font-size="12.5" fill="#0F172A">③ input_queue 无待取邮件</text>
+  <text class="sans" x="264" y="254" font-size="12.5" fill="#0F172A">④ reply 接收端仍存活</text>
+  <text class="sans" x="264" y="292" font-size="11.5" fill="#475569">四条在同一把锁内成立才受理，否则回复 false</text>
+
+  <!-- 受理路径 -->
+  <line x1="608" y1="200" x2="648" y2="200" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#ci1-arrow-blue)"/>
+  <text class="sans" x="628" y="188" text-anchor="middle" font-size="11" fill="#1D4ED8">通过</text>
+
+  <rect x="648" y="168" width="190" height="64" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="mono" x="743" y="196" text-anchor="middle" font-size="12.5" fill="#1D4ED8">reply.send(true)</text>
+  <text class="sans" x="743" y="216" text-anchor="middle" font-size="11.5" fill="#475569">决策先发布</text>
+
+  <line x1="838" y1="200" x2="872" y2="200" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#ci1-arrow-blue)"/>
+
+  <rect x="872" y="168" width="180" height="64" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="mono" x="962" y="196" text-anchor="middle" font-size="11.5" fill="#0F172A">finish_turn_abort</text>
+  <text class="sans" x="962" y="216" text-anchor="middle" font-size="11" fill="#475569">拆除最后一步</text>
+
+  <line x1="962" y1="232" x2="962" y2="300" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#ci1-arrow-blue)"/>
+  <text class="sans" x="974" y="268" font-size="11.5" fill="#1D4ED8">完成后</text>
+
+  <rect x="880" y="300" width="252" height="68" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text class="sans" x="1006" y="328" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1D4ED8">TurnAborted 之后槽位释放</text>
+  <text class="sans" x="1006" y="350" text-anchor="middle" font-size="11.5" fill="#475569">注入邮件此时才允许唤醒</text>
+
+  <!-- 拒绝路径 -->
+  <line x1="428" y1="320" x2="428" y2="400" stroke="#B45309" stroke-width="1.75" marker-end="url(#ci1-arrow-amber)"/>
+  <text class="sans" x="440" y="364" font-size="11.5" fill="#B45309">任一不成立</text>
+
+  <rect x="328" y="400" width="200" height="60" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text class="mono" x="428" y="426" text-anchor="middle" font-size="12.5" fill="#B45309">reply.send(false)</text>
+  <text class="sans" x="428" y="446" text-anchor="middle" font-size="11" fill="#475569">turn 保持活跃</text>
+
+  <line x1="528" y1="430" x2="580" y2="430" stroke="#B45309" stroke-width="1.75" stroke-dasharray="5 4" marker-end="url(#ci1-arrow-amber)"/>
+  <text class="sans" x="554" y="418" text-anchor="middle" font-size="11" fill="#B45309">继续运行</text>
+
+  <rect x="580" y="400" width="230" height="60" rx="8" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5"/>
+  <text class="sans" x="695" y="426" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0F172A">turn 继续运行</text>
+  <text class="sans" x="695" y="446" text-anchor="middle" font-size="11.5" fill="#475569">邮件与输入不丢失</text>
+
+  <!-- 顺序注释 -->
+  <rect x="28" y="480" width="700" height="56" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="sans" x="44" y="504" font-size="12" font-weight="700" fill="#0F172A">顺序即协议</text>
+  <text class="sans" x="44" y="524" font-size="11.5" fill="#475569">先裁决、再回复、最后拆除；任何一步提前都会把另一个调用方变成等待者。</text>
+</svg>

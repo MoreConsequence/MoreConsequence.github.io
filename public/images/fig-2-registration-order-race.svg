@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">令牌登记顺序如何决定关闭竞态的结果</title>
+  <desc id="fig2-desc">对比先登记发布令牌再检查关闭与先检查关闭再登记令牌两条执行顺序，说明后者会在关闭排空完成后才登记，导致终态事件落在关闭之后。</desc>
+  <defs>
+    <marker id="fig2-arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="fig2-arrow-alert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="998" height="418" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="30" y="42" font-size="14" font-weight="600" fill="#1D4ED8" class="sans">正确顺序 · 先登记令牌再检查关闭</text>
+  <text x="30" y="222" font-size="14" font-weight="600" fill="#B45309" class="sans">错误顺序 · 先检查关闭再登记令牌</text>
+
+  <rect x="30" y="58" width="230" height="86" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="145" y="92" text-anchor="middle" font-size="14.5" font-weight="600" fill="#0F172A" class="sans">① 取 TaskTrackerToken</text>
+  <text x="145" y="116" text-anchor="middle" font-size="12" fill="#475569" class="sans">发布令牌先入账</text>
+
+  <rect x="300" y="58" width="240" height="86" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="420" y="92" text-anchor="middle" font-size="14.5" font-weight="600" fill="#0F172A" class="sans">② 查询 is_closed()</text>
+  <text x="420" y="116" text-anchor="middle" font-size="12" fill="#475569" class="sans">关闭方此时能看见令牌</text>
+
+  <rect x="580" y="58" width="360" height="86" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="760" y="92" text-anchor="middle" font-size="14.5" font-weight="600" fill="#0F172A" class="sans">③ 先发布后释放令牌</text>
+  <text x="760" y="116" text-anchor="middle" font-size="12" fill="#475569" class="sans">close() 必须等待这笔发布</text>
+
+  <line x1="260" y1="101" x2="300" y2="101" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig2-arrow-primary)"/>
+  <line x1="540" y1="101" x2="580" y2="101" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig2-arrow-primary)"/>
+
+  <rect x="30" y="238" width="270" height="86" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="165" y="272" text-anchor="middle" font-size="14.5" font-weight="600" fill="#0F172A" class="sans">① is_closed() 为 false</text>
+  <text x="165" y="296" text-anchor="middle" font-size="12" fill="#475569" class="sans">检查通过，但尚未登记</text>
+
+  <rect x="340" y="238" width="240" height="86" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="460" y="272" text-anchor="middle" font-size="14.5" font-weight="600" fill="#0F172A" class="sans">② 关闭完成排空</text>
+  <text x="460" y="296" text-anchor="middle" font-size="12" fill="#475569" class="sans">关闭方看到的令牌数为零</text>
+
+  <rect x="620" y="238" width="330" height="86" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="785" y="272" text-anchor="middle" font-size="14.5" font-weight="600" fill="#0F172A" class="sans">③ 后取令牌已太晚</text>
+  <text x="785" y="296" text-anchor="middle" font-size="12" fill="#475569" class="sans">终态事件落在关闭之后</text>
+
+  <line x1="300" y1="281" x2="340" y2="281" stroke="#B45309" stroke-width="1.75" marker-end="url(#fig2-arrow-alert)"/>
+  <line x1="580" y1="281" x2="620" y2="281" stroke="#B45309" stroke-width="1.75" marker-end="url(#fig2-arrow-alert)"/>
+
+  <text x="500" y="380" text-anchor="middle" font-size="12.5" fill="#B45309" class="sans">危险窗口位于检查与登记之间：关闭流程可以在这段时间完整走完</text>
+</svg>

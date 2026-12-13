@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">图 3 · 异步交接与写时复制：返回原对象或新副本</title>
+  <desc id="fig3-desc">vision 与 inline_required 同时成立时，异步入口用 asyncio.to_thread 把整段同步逻辑交给工作线程；工作线程逐条扫描消息与图片项，URL 未改变则零复制返回原对象，URL 改变则先复制内容项列表并替换 item，再复制消息列表并替换 message，最后返回新副本。异步结果交回事件循环，可能是原对象，也可能是新副本。</desc>
+  <defs>
+    <marker id="fig3-arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="fig3-arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="fig3-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="598" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="36" y="44" font-size="22" font-weight="700" fill="#0F172A" class="sans">异步交接与写时复制：返回原对象或新副本</text>
+  <text x="36" y="72" font-size="14" fill="#475569" class="sans">仅在 vision 与 inline_required 同时成立时，整段同步逻辑交给工作线程；是否复制由 URL 是否改变决定。</text>
+
+  <!-- 事件循环与工作线程的交接 -->
+  <rect x="30" y="105" width="900" height="107" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="46" y="128" font-size="14" font-weight="700" fill="#0F172A" class="sans">异步入口：整段同步逻辑交给工作线程</text>
+
+  <rect x="40" y="145" width="240" height="56" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="2"/>
+  <text x="160" y="170" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="mono">amaybe_inline_image_urls</text>
+  <text x="160" y="192" text-anchor="middle" font-size="13" fill="#475569" class="sans">async 入口</text>
+
+  <rect x="430" y="145" width="260" height="56" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="1.5"/>
+  <text x="560" y="170" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="mono">maybe_inline_image_urls</text>
+  <text x="560" y="192" text-anchor="middle" font-size="13" fill="#475569" class="sans">工作线程：抓取 / 编码 / 缓存写入</text>
+
+  <rect x="730" y="145" width="190" height="56" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="2"/>
+  <text x="825" y="170" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">返回事件循环</text>
+  <text x="825" y="192" text-anchor="middle" font-size="13" fill="#1D4ED8" class="sans">原对象或新副本</text>
+
+  <path d="M 280 173 H 430" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig3-arrow-blue)"/>
+  <text x="290" y="164" font-size="13" fill="#1D4ED8" class="mono">asyncio.to_thread</text>
+  <path d="M 690 173 H 730" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig3-arrow-blue)"/>
+
+  <!-- 展开工作线程内部 -->
+  <path d="M 560 201 V 250" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#fig3-arrow-muted)"/>
+  <text x="572" y="228" font-size="13" fill="#475569" class="sans">展开</text>
+
+  <!-- 写时复制判定 -->
+  <rect x="30" y="250" width="900" height="325" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="46" y="274" font-size="14" font-weight="700" fill="#0F172A" class="sans">写时复制：只有真正替换时才复制</text>
+
+  <rect x="60" y="310" width="240" height="80" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="180" y="340" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">逐条扫描消息与图片项</text>
+  <text x="180" y="362" text-anchor="middle" font-size="13" fill="#475569" class="sans">缓存命中 → 不抓取</text>
+  <text x="180" y="382" text-anchor="middle" font-size="13" fill="#475569" class="sans">未命中 → 抓取并编码</text>
+
+  <path d="M 300 350 H 350" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#fig3-arrow-muted)"/>
+
+  <path d="M 440 305 L 530 350 L 440 395 L 350 350 Z" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="440" y="355" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">URL 改变？</text>
+
+  <!-- 否：零复制返回原对象 -->
+  <path d="M 530 350 H 570 V 325 H 590" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#fig3-arrow-teal)"/>
+  <text x="540" y="342" font-size="13" fill="#0F766E" class="sans">否</text>
+
+  <rect x="590" y="290" width="240" height="70" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="2"/>
+  <text x="710" y="320" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">返回原对象</text>
+  <text x="710" y="342" text-anchor="middle" font-size="13" fill="#475569" class="sans">零复制，返回同一对象</text>
+
+  <!-- 是：两级写时复制 -->
+  <path d="M 440 395 V 420" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig3-arrow-blue)"/>
+  <text x="448" y="414" font-size="13" fill="#1D4ED8" class="sans">是</text>
+
+  <rect x="350" y="420" width="300" height="60" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="500" y="446" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">① 复制内容项列表</text>
+  <text x="500" y="468" text-anchor="middle" font-size="13" fill="#475569" class="mono">list(message.content) → 替换 item</text>
+
+  <path d="M 440 480 V 500" fill="none" stroke="#1D4ED8" stroke-width="1.5" marker-end="url(#fig3-arrow-blue)"/>
+
+  <rect x="350" y="500" width="300" height="60" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="500" y="526" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">② 复制消息列表</text>
+  <text x="500" y="548" text-anchor="middle" font-size="13" fill="#475569" class="mono">copy.copy(messages) → 替换 message</text>
+
+  <path d="M 650 530 H 690" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig3-arrow-blue)"/>
+
+  <rect x="690" y="495" width="220" height="70" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="2"/>
+  <text x="800" y="525" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">返回新副本</text>
+  <text x="800" y="547" text-anchor="middle" font-size="13" fill="#475569" class="sans">外层新列表，变化项已复制</text>
+</svg>

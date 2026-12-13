@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 620" role="img" aria-labelledby="fig3-title fig3-desc">
+  <title id="fig3-title">恢复与分叉都从持久记录重新取证，运行时不提供事实</title>
+  <desc id="fig3-desc">左侧进程内运行时在重启后只剩 active_turn 与取消令牌，环境快照需要在恢复时重新取得，旧任务对象不在记录内。中间 rollout 记录持久保存 RecordedTurnInput 标记与 Compacted 检查点。右侧两条消费者路径分别读取这两类记录：恢复闸门结合新的环境快照决定是否返回 TurnStartOptions，评审分叉闸门在私有评审者处返回 None，否则输出包含窗口链与可选证据的 RolloutItem 向量。</desc>
+  <defs>
+    <marker id="fig3-arrow-blue" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#1D4ED8"/>
+    </marker>
+    <marker id="fig3-arrow-amber" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#B45309"/>
+    </marker>
+    <marker id="fig3-arrow-muted" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#475569"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1438" height="618" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="40" y="48" font-size="22" font-weight="700" fill="#0F172A" class="sans">恢复与分叉都从持久记录重新取证，运行时不提供事实</text>
+  <text x="40" y="76" font-size="12" fill="#475569" class="mono">daemon_recovery.rs · guardian_checkpoint.rs · 同一道证据边界</text>
+
+  <!-- 左侧运行时容器 -->
+  <rect x="40" y="150" width="300" height="340" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="190" y="184" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">进程内运行时（重启即丢失）</text>
+
+  <rect x="65" y="210" width="250" height="80" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="190" y="240" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A" class="sans">active_turn 与取消令牌</text>
+  <text x="190" y="266" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">TaskKind / cancellation_token</text>
+
+  <rect x="65" y="315" width="250" height="80" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="190" y="345" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A" class="sans">恢复时重新取证的环境</text>
+  <text x="190" y="371" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">snapshot_now()</text>
+
+  <rect x="65" y="415" width="250" height="55" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="190" y="438" text-anchor="middle" font-size="12" font-weight="700" fill="#B45309" class="sans">旧任务对象不在记录内</text>
+  <text x="190" y="458" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">恢复只重建参数</text>
+
+  <!-- 中间记录容器 -->
+  <rect x="400" y="150" width="350" height="340" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="575" y="184" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">rollout 记录（重启后仍在）</text>
+
+  <rect x="425" y="205" width="300" height="80" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="575" y="235" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A" class="sans">RecordedTurnInput 标记</text>
+  <text x="575" y="261" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">输入与启动注入已进入 writer</text>
+  <text x="575" y="280" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">不变量 3</text>
+
+  <rect x="425" y="310" width="300" height="125" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="575" y="340" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A" class="sans">Compacted 检查点</text>
+  <text x="575" y="366" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">replacement / guardian_history</text>
+  <text x="575" y="388" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">window_number → window_id</text>
+  <text x="575" y="410" text-anchor="middle" font-size="11" fill="#0F172A" class="mono">mcp_resource_origins</text>
+  <text x="575" y="427" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">不变量 12</text>
+
+  <!-- 右侧恢复消费者 -->
+  <rect x="810" y="180" width="280" height="130" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="950" y="210" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8" class="sans">恢复闸门</text>
+  <text x="950" y="236" text-anchor="middle" font-size="11.5" fill="#0F172A" class="sans">任务 Regular 且未取消</text>
+  <text x="950" y="258" text-anchor="middle" font-size="11.5" fill="#0F172A" class="sans">环境快照可重建</text>
+  <text x="950" y="280" text-anchor="middle" font-size="11.5" fill="#B45309" class="sans">证据缺口返回 None</text>
+  <text x="950" y="300" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">不变量 1 · 2 · 5 · 6 · 7</text>
+
+  <rect x="1140" y="180" width="260" height="130" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="1270" y="210" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E" class="mono">TurnStartOptions</text>
+  <text x="1270" y="236" text-anchor="middle" font-size="11.5" fill="#0F172A" class="sans">sub_id 与回合归属</text>
+  <text x="1270" y="258" text-anchor="middle" font-size="11.5" fill="#0F172A" class="sans">环境选择</text>
+  <text x="1270" y="288" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">不变量 8</text>
+
+  <!-- 右侧分叉消费者 -->
+  <rect x="810" y="360" width="280" height="130" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="950" y="390" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8" class="sans">评审分叉闸门</text>
+  <text x="950" y="416" text-anchor="middle" font-size="11.5" fill="#0F172A" class="sans">私有评审者返回 None</text>
+  <text x="950" y="438" text-anchor="middle" font-size="11.5" fill="#0F172A" class="sans">否则打包 Compacted</text>
+  <text x="950" y="460" text-anchor="middle" font-size="11.5" fill="#B45309" class="sans">可选证据不补默认值</text>
+  <text x="950" y="480" text-anchor="middle" font-size="11" fill="#1D4ED8" class="sans">不变量 9 · 10 · 14</text>
+
+  <rect x="1140" y="360" width="260" height="130" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="1270" y="390" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0F766E" class="mono">Vec&lt;RolloutItem&gt;</text>
+  <text x="1270" y="416" text-anchor="middle" font-size="11.5" fill="#0F172A" class="sans">窗口链完整</text>
+  <text x="1270" y="438" text-anchor="middle" font-size="11" fill="#0F172A" class="sans">可选证据按存在性追加</text>
+  <text x="1270" y="468" text-anchor="middle" font-size="11" fill="#0F766E" class="sans">不变量 12 · 13 · 14</text>
+
+  <!-- 捕获与 flush -->
+  <line x1="315" y1="250" x2="425" y2="250" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#fig3-arrow-amber)"/>
+  <text x="370" y="234" text-anchor="middle" font-size="11" fill="#B45309" class="sans">捕获后</text>
+  <text x="370" y="270" text-anchor="middle" font-size="11" fill="#B45309" class="sans">flush</text>
+
+  <!-- 恢复时重新取证 -->
+  <path d="M 65 355 L 20 355 L 20 120 L 950 120 L 950 180" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#fig3-arrow-muted)"/>
+  <text x="650" y="110" text-anchor="middle" font-size="11" fill="#475569" class="sans">恢复时重新取证</text>
+
+  <!-- 记录到消费者 -->
+  <line x1="725" y1="250" x2="810" y2="250" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig3-arrow-blue)"/>
+  <path d="M 725 372 L 770 372 L 770 425 L 810 425" fill="none" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig3-arrow-blue)"/>
+  <line x1="1090" y1="245" x2="1140" y2="245" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig3-arrow-blue)"/>
+  <line x1="1090" y1="425" x2="1140" y2="425" stroke="#1D4ED8" stroke-width="1.75" marker-end="url(#fig3-arrow-blue)"/>
+
+  <text x="40" y="560" font-size="12" fill="#475569" class="sans">两条消费者路径都只读取持久记录；运行时快照只用于校验环境能否重建，不替代记录。</text>
+</svg>

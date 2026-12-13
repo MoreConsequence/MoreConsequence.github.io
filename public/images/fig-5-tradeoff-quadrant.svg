@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" role="img" aria-labelledby="f5-title f5-desc">
+  <title id="f5-title">按能力总量与单轮延迟敏感度划分的披露策略</title>
+  <desc id="f5-desc">能力少时全量前置最直接；能力多且延迟不敏感时，还要看第三变量：工具集频繁变化或长尾远大于实际使用，才引入渐进式披露；工具集稳定、长尾很短时，全量注入加 compaction 仍是可接受基线。能力多且单轮 SLA 极严时应在入口用确定性规则裁出子集。支付、权限、数据出境等不可遗漏的约束不在这张图上，必须常驻不可变前缀。</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+      .halo { opacity: 0; transform-box: fill-box; transform-origin: center; }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .halo { animation: halo 3200ms ease-out 1400ms infinite; }
+        .rise { animation: rise 520ms cubic-bezier(.22,.61,.36,1) both; }
+        .fade { animation: fade 460ms ease-out both; }
+        .d1 { animation-delay: 60ms; }
+        .d3 { animation-delay: 280ms; }
+        .d5 { animation-delay: 460ms; }
+        .d7 { animation-delay: 640ms; }
+        .d9 { animation-delay: 880ms; }
+      }
+      @keyframes rise {
+        from { opacity: 0; transform: translateY(6px); }
+        to   { opacity: 1; transform: none; }
+      }
+      @keyframes fade {
+        from { opacity: 0; }
+        to   { opacity: 1; }
+      }
+      @keyframes halo {
+        0%   { opacity: .30; transform: scale(1); }
+        60%  { opacity: 0;   transform: scale(1.035); }
+        100% { opacity: 0;   transform: scale(1.035); }
+      }
+    </style>
+    <marker id="f5-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="898" height="538" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <g class="rise">
+  <text x="40" y="44" class="sans" font-size="22" font-weight="700" fill="#0f172a">渐进式披露的选型边界</text>
+  <text x="40" y="72" class="sans" font-size="13" fill="#334155">横轴是能力总量，纵轴是单轮延迟敏感度；越靠右上，越先被硬边界推向入口硬路由，左上仍是全量前置。</text>
+  <text x="40" y="94" class="sans" font-size="12" fill="#64748b">右下象限不是无条件推荐：还要看工具集变化频率与长尾比例。</text>
+  </g>
+
+  <!-- 坐标轴 -->
+  <g class="fade d1">
+  <line x1="100" y1="436" x2="100" y2="128" stroke="#334155" stroke-width="1.5" marker-end="url(#f5-arrow-muted)"/>
+  <line x1="100" y1="436" x2="806" y2="436" stroke="#334155" stroke-width="1.5" marker-end="url(#f5-arrow-muted)"/>
+  <text x="116" y="116" class="sans" font-size="12" font-weight="600" fill="#334155">单轮延迟敏感度</text>
+  <text x="450" y="476" class="sans" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">能力总量（工具 / 技能数）</text>
+  <text x="92" y="140" class="sans" font-size="12" font-weight="600" fill="#64748b" text-anchor="end">高</text>
+  <text x="92" y="432" class="sans" font-size="12" font-weight="600" fill="#64748b" text-anchor="end">低</text>
+  <text x="112" y="456" class="sans" font-size="12" font-weight="600" fill="#64748b">少</text>
+  <text x="788" y="456" class="sans" font-size="12" font-weight="600" fill="#64748b" text-anchor="end">多</text>
+  </g>
+
+  <!-- 象限分界 -->
+  <g class="fade d1">
+  <line x1="450" y1="136" x2="450" y2="430" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <line x1="106" y1="280" x2="794" y2="280" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+  </g>
+
+  <!-- 左上：能力少、延迟紧 -->
+  <g class="rise d3">
+  <text x="124" y="162" class="sans" font-size="12" font-weight="600" fill="#64748b">能力少 · 延迟紧</text>
+  <text x="124" y="190" class="sans" font-size="15" font-weight="700" fill="#0f172a">全量前置</text>
+  <text x="124" y="214" class="sans" font-size="12" fill="#334155">核心工具 ≤ 8 时，仅工具 Schema 约 1.2K~2K Token。</text>
+  <text x="124" y="234" class="sans" font-size="12" fill="#334155">首轮直达，不用多跳检索。</text>
+  </g>
+
+  <!-- 右上：能力多、延迟紧 -->
+  <g class="rise d3">
+  <text x="474" y="162" class="sans" font-size="12" font-weight="600" fill="#64748b">能力多 · 延迟紧</text>
+  <text x="474" y="190" class="sans" font-size="15" font-weight="700" fill="#0f172a">入口硬路由</text>
+  <text x="474" y="214" class="sans" font-size="12" fill="#334155">确定性规则先裁静态子集，再全量前置。</text>
+  <text x="474" y="234" class="sans" font-size="12" fill="#334155">不要让模型在单轮里自搜。</text>
+  </g>
+
+  <!-- 左下：能力少、延迟宽 -->
+  <g class="rise d5">
+  <text x="124" y="312" class="sans" font-size="12" font-weight="600" fill="#64748b">能力少 · 延迟宽</text>
+  <text x="124" y="340" class="sans" font-size="15" font-weight="700" fill="#0f172a">暂不建索引</text>
+  <text x="124" y="364" class="sans" font-size="12" fill="#334155">规模不到，L0 只是多一层维护。</text>
+  <text x="124" y="384" class="sans" font-size="12" fill="#334155">全量前置，等能力长尾出现再拆。</text>
+  </g>
+
+  <!-- 右下：能力多、延迟宽，按第三变量分两支 -->
+  <g class="rise d7">
+  <text x="474" y="298" class="sans" font-size="12" font-weight="600" fill="#64748b">能力多 · 延迟宽（二选一，取决于第三变量）</text>
+
+  <rect class="halo" x="462" y="306" width="330" height="52" rx="8" fill="none" stroke="#0284c7" stroke-width="2"/>
+  <rect x="462" y="306" width="330" height="52" rx="8" fill="#0284c7" fill-opacity="0.07" stroke="#0284c7" stroke-width="2"/>
+  <text x="476" y="326" class="sans" font-size="15" font-weight="700" fill="#0284c7">动态 / 长尾 → 渐进式披露</text>
+  <text x="476" y="346" class="sans" font-size="12" fill="#334155">前提：L0 命中率有数据，挂载不破坏缓存。</text>
+
+  <rect x="462" y="368" width="330" height="52" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="476" y="388" class="sans" font-size="15" font-weight="700" fill="#0f172a">稳定 / 短尾 → 全量注入 + compaction</text>
+  <text x="476" y="408" class="sans" font-size="12" fill="#334155">默认全量注入；L0 有数据再引入检索。</text>
+  </g>
+
+  <!-- 脚注 -->
+  <g class="fade d9">
+  <line x1="100" y1="492" x2="800" y2="492" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="100" y="508" class="sans" font-size="12" fill="#64748b">安全与合规红线不在这张图上：支付、权限、数据出境等约束必须常驻不可变前缀。</text>
+  <text x="100" y="528" class="sans" font-size="11" fill="#64748b">第三变量的阈值由表 7 的三问判定：核心工具能否全量常驻 → 单轮 SLA → 变化频率与长尾。</text>
+  </g>
+</svg>

@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="fig2-title fig2-desc">
+  <title id="fig2-title">图 2 · 64 MiB 字节预算缓存：位置与字节分开计量</title>
+  <desc id="fig2-desc">put 先判断单条 data URL 是否超过总预算：超过则直接跳过缓存，不驱逐任何已有条目；未超过则插入 LRU 列表的 MRU 端。LRU 列表只表示条目位置，下面的字节预算条单独表示已用与剩余字节；超预算时从 LRU 端 popitem 释放，直到回到预算内。</desc>
+  <defs>
+    <marker id="fig2-arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="fig2-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="fig2-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="598" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="36" y="44" font-size="22" font-weight="700" fill="#0F172A" class="sans">64 MiB 字节预算缓存：位置与字节分开计量</text>
+  <text x="36" y="72" font-size="14" fill="#475569" class="sans">条目位置回答“谁先被淘汰”，字节预算回答“还能装多少”；两者不是同一个计量。</text>
+
+  <!-- 顶部：put 与单条预算判定 -->
+  <rect x="30" y="110" width="190" height="80" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="1.5"/>
+  <text x="125" y="140" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="mono">put(url, data_url)</text>
+  <text x="125" y="165" text-anchor="middle" font-size="13" fill="#475569" class="sans">写入已准入的 data URL</text>
+
+  <rect x="250" y="110" width="220" height="80" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="360" y="140" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">单条 &gt; 总预算？</text>
+  <text x="360" y="165" text-anchor="middle" font-size="13" fill="#475569" class="mono">len(data_url) &gt; max_bytes</text>
+
+  <rect x="510" y="110" width="200" height="80" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="610" y="140" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">直接跳过缓存</text>
+  <text x="610" y="165" text-anchor="middle" font-size="13" fill="#475569" class="sans">不驱逐任何已有条目</text>
+
+  <line x1="740" y1="115" x2="740" y2="185" stroke="#94A3B8" stroke-width="2"/>
+  <text x="756" y="132" font-size="14" font-weight="700" fill="#0F172A" class="sans">字节预算 ≠ 条目数</text>
+  <text x="756" y="156" font-size="13" fill="#475569" class="sans">大图只占一条</text>
+  <text x="756" y="178" font-size="13" fill="#475569" class="sans">却能吃掉大量预算</text>
+
+  <path d="M 220 150 H 250" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#fig2-arrow-muted)"/>
+  <path d="M 470 150 H 510" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#fig2-arrow-amber)"/>
+  <text x="480" y="142" font-size="13" fill="#B45309" class="sans">是</text>
+
+  <!-- 插入路径：落到 MRU 插入槽，而不是剩余预算块 -->
+  <path d="M 360 190 V 200 H 545 V 270" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig2-arrow-blue)"/>
+  <text x="370" y="216" font-size="13" fill="#1D4ED8" class="sans">否</text>
+
+  <!-- 锁保护容器 -->
+  <rect x="30" y="230" width="900" height="325" rx="8" fill="none" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="42" y="222" font-size="13" fill="#475569" class="mono">threading.Lock 保护 _entries / _size_bytes</text>
+
+  <!-- LRU 位置列表 -->
+  <text x="60" y="258" font-size="14" font-weight="700" fill="#0F172A" class="sans">条目位置（LRU → MRU）</text>
+
+  <rect x="60" y="270" width="130" height="70" rx="4" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="125" y="300" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">条目 A</text>
+  <text x="125" y="323" text-anchor="middle" font-size="13" fill="#B45309" class="sans">LRU 端</text>
+
+  <rect x="200" y="270" width="130" height="70" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="265" y="300" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">条目 B</text>
+  <text x="265" y="323" text-anchor="middle" font-size="13" fill="#475569" class="sans">中间位置</text>
+
+  <rect x="340" y="270" width="130" height="70" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="405" y="300" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">条目 C</text>
+  <text x="405" y="323" text-anchor="middle" font-size="13" fill="#475569" class="sans">最近插入</text>
+
+  <rect x="480" y="270" width="130" height="70" rx="4" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="545" y="300" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">新条目</text>
+  <text x="545" y="323" text-anchor="middle" font-size="13" fill="#1D4ED8" class="sans">MRU 端</text>
+
+  <text x="632" y="292" font-size="13" font-weight="700" fill="#0F172A" class="sans">位置与字节分开计量</text>
+  <text x="632" y="315" font-size="13" fill="#475569" class="sans">插入只改 MRU 端</text>
+  <text x="632" y="337" font-size="13" fill="#475569" class="sans">驱逐只从 LRU 端</text>
+
+  <!-- 字节预算条 -->
+  <text x="60" y="368" font-size="14" font-weight="700" fill="#0F172A" class="sans">字节预算（按 data URL 长度）</text>
+
+  <rect x="60" y="380" width="540" height="50" rx="4" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="330" y="410" text-anchor="middle" font-size="13" fill="#0F172A" class="sans">已用 _size_bytes</text>
+  <rect x="600" y="380" width="300" height="50" rx="4" fill="#E2E8F0" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="750" y="410" text-anchor="middle" font-size="13" fill="#475569" class="sans">剩余预算</text>
+
+  <text x="60" y="450" font-size="13" fill="#475569" class="sans">0</text>
+  <text x="900" y="450" text-anchor="end" font-size="13" fill="#475569" class="sans">64 MiB</text>
+
+  <!-- 超预算驱逐 -->
+  <path d="M 300 430 V 460" fill="none" stroke="#B45309" stroke-width="1.5" marker-end="url(#fig2-arrow-amber)"/>
+  <text x="308" y="448" font-size="13" fill="#B45309" class="sans">超预算</text>
+
+  <rect x="60" y="460" width="270" height="75" rx="8" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5"/>
+  <text x="195" y="488" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A" class="mono">while _size_bytes &gt; _max_bytes</text>
+  <text x="195" y="512" text-anchor="middle" font-size="13" fill="#475569" class="sans">popitem(last=False) 从 LRU 端释放</text>
+
+  <path d="M 60 497 H 40 V 305 H 60" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#fig2-arrow-amber)"/>
+</svg>

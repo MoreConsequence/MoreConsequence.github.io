@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 660" role="img" aria-labelledby="rwlock-barrier-flow-title rwlock-barrier-flow-desc">
+  <title id="rwlock-barrier-flow-title">工具调用的读写锁屏障把准入与执行压进同一临界区</title>
+  <desc id="rwlock-barrier-flow-desc">调用先在前置记录后进入 tokio::spawn，检查 work_budget 并等待工具就绪；supports_parallel 为真时取 lock.read()，否则取 lock.write()，两者都包在 or_cancel_tool 内。持锁后复查 tool_start_denial，dispatch 在 guard 内 await；工具返回后释放 timing 与 guard，再写结果账本。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#334155"/>
+    </marker>
+    <marker id="arrow-link" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#0284c7"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#B45309"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="1478" height="658" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="40" y="44" fill="#0f172a" font-size="22" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">工具调用的读写锁屏障把准入与执行压进同一临界区</text>
+  <text x="40" y="72" fill="#64748b" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">codex-rs/core/src/tools/parallel.rs · ToolCallRuntime</text>
+  <rect x="40" y="150" width="200" height="180" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="56" y="178" fill="#0f172a" font-size="15" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">调用进入</text>
+  <text x="56" y="204" fill="#0f172a" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">handle_tool_call</text>
+  <text x="56" y="227" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">prepare_direct_call</text>
+  <text x="56" y="250" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">record_tool_call(...)</text>
+  <text x="56" y="273" fill="#64748b" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">先记账，再竞争</text>
+  <rect x="280" y="150" width="270" height="180" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="296" y="178" fill="#0f172a" font-size="15" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">spawn 内的准入前置</text>
+  <text x="296" y="204" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">AbortOnDropHandle::new(</text>
+  <text x="296" y="227" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">  tokio::spawn(async { … }))</text>
+  <text x="296" y="250" fill="#0f172a" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">work_budget().is_exhausted()</text>
+  <text x="296" y="273" fill="#0f172a" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">wait_until_ready(&amp;session)</text>
+  <rect x="590" y="185" width="180" height="110" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="680" y="215" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">supports_parallel?</text>
+  <text x="680" y="240" fill="#64748b" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">router 判定</text>
+  <text x="680" y="262" fill="#64748b" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">只看工具语义</text>
+  <rect x="820" y="110" width="260" height="110" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="836" y="138" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">共享读锁</text>
+  <text x="836" y="164" fill="#0f172a" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">lock.read().await</text>
+  <text x="836" y="187" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">.or_cancel_tool(token)</text>
+  <text x="836" y="210" fill="#64748b" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">多个只读调用可重叠执行</text>
+  <rect x="820" y="350" width="260" height="110" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+  <text x="836" y="378" fill="#B45309" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">独占写锁</text>
+  <text x="836" y="404" fill="#0f172a" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">lock.write().await</text>
+  <text x="836" y="427" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">.or_cancel_tool(token)</text>
+  <text x="836" y="450" fill="#64748b" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">非并行工具独占执行</text>
+  <rect x="1130" y="150" width="300" height="180" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+  <text x="1146" y="178" fill="#B45309" font-size="15" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">持锁后的二次准入</text>
+  <text x="1146" y="204" fill="#0f172a" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">① tool_start_denial() 复查</text>
+  <text x="1146" y="227" fill="#0f172a" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">② dispatch…await（持锁执行）</text>
+  <text x="1146" y="250" fill="#0f172a" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">③ 工具返回</text>
+  <text x="1146" y="273" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">④ drop(timing / guard)</text>
+  <text x="1146" y="296" fill="#334155" font-size="12" font-weight="500" font-family="ui-monospace, 'Cascadia Code', 'Segoe UI Mono', Menlo, Consolas, monospace">⑤ record_result_ready(...)</text>
+  <line x1="240" y1="240" x2="280" y2="240" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="550" y1="240" x2="590" y2="240" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 770,232 H 795 V 165 H 820" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 770,248 H 795 V 405 H 820" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 1080,165 H 1105 V 240 H 1130" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 1080,405 H 1105 V 300 H 1130" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="781.11" y="201.98" width="27.781" height="17.44" rx="4" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+  <text x="795" y="214" fill="#334155" font-size="11" font-weight="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">是</text>
+  <rect x="781.11" y="287.98" width="27.781" height="17.44" rx="4" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+  <text x="795" y="300" fill="#334155" font-size="11" font-weight="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">否</text>
+  <rect x="40" y="500" width="1400" height="100" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="60" y="532" fill="#0f172a" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">不变量：RwLock 保护的是工具执行窗口，不是数据本身。</text>
+  <text x="60" y="560" fill="#334155" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">读锁让只读工具共享执行窗口；写锁让非并行工具独占执行。guard 必须覆盖工具执行的全程。</text>
+  <text x="60" y="582" fill="#64748b" font-size="12" font-weight="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif">工具返回后立即释放 guard，再写结果账本；账本写入不得延长执行屏障。</text>
+</svg>

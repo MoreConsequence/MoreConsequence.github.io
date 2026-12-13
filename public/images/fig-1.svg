@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">图 1 · 逐跳 SSRF 复核：地址门禁跟着每一次重定向</title>
+  <desc id="fig1-desc">消息图片 URL 先经过 scheme 门禁：data: 与未知 scheme 走跳过轨，原样返回且不生成 data URL；http(s) 进入逐跳复核循环，每一跳先校验地址段再发起请求，重定向时换 current_url 回到地址门禁，最多 5 跳。循环结束后 MIME 白名单决定是否生成 data URL；地址拒绝、超限与 MIME 失败走拒绝轨，回退原始 URL。</desc>
+  <defs>
+    <marker id="fig1-arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="fig1-arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="fig1-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="598" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="36" y="44" font-size="22" font-weight="700" fill="#0F172A" class="sans">逐跳 SSRF 复核：地址门禁跟着每一次重定向</text>
+  <text x="36" y="72" font-size="14" fill="#475569" class="sans">跳过的 URL 不生成 data URL；被拒绝的 URL 回退原始值；两者不是同一种结果。</text>
+
+  <!-- 图例 -->
+  <path d="M 36 88 H 76" fill="none" stroke="#0F766E" stroke-width="2"/>
+  <text x="84" y="93" font-size="13" fill="#475569" class="sans">跳过 / 透传</text>
+  <path d="M 210 88 H 250" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="258" y="93" font-size="13" fill="#475569" class="sans">拒绝 / 回退</text>
+  <path d="M 390 88 H 430" fill="none" stroke="#1D4ED8" stroke-width="2"/>
+  <text x="438" y="93" font-size="13" fill="#475569" class="sans">通过 / 继续</text>
+
+  <!-- 逐跳复核容器背景：必须先于连线绘制，否则不透明填充会遮住循环连线 -->
+  <rect x="410" y="150" width="360" height="290" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+
+  <!-- 连线 -->
+  <path d="M 180 265 H 220" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 295 225 V 205 H 105 V 180" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#fig1-arrow-teal)"/>
+  <path d="M 370 265 H 430" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 570 265 H 600" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 675 305 V 335" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 600 375 H 500 V 305" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 750 375 H 800" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 865 415 V 470" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#fig1-arrow-blue)"/>
+  <path d="M 430 285 H 400 V 510 H 180" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#fig1-arrow-amber)"/>
+  <path d="M 800 395 H 780 V 530 H 180" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#fig1-arrow-amber)"/>
+
+  <!-- 输入 -->
+  <rect x="30" y="225" width="150" height="80" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="1.5"/>
+  <text x="105" y="256" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">消息图片 URL</text>
+  <text x="105" y="280" text-anchor="middle" font-size="13" fill="#475569" class="sans">逐条扫描图片项</text>
+
+  <!-- 门禁 1 -->
+  <rect x="220" y="225" width="150" height="80" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="295" y="250" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">门禁 1 · scheme</text>
+  <text x="295" y="273" text-anchor="middle" font-size="13" fill="#475569" class="mono">http / https</text>
+  <text x="295" y="293" text-anchor="middle" font-size="13" fill="#0F766E" class="sans">data:/未知 → 跳过</text>
+
+  <!-- 逐跳复核容器标题 -->
+  <text x="426" y="178" font-size="15" font-weight="700" fill="#0F172A" class="sans">逐跳复核循环（≤ 5 跳）</text>
+  <text x="426" y="200" font-size="13" fill="#475569" class="sans">每一跳先校验地址，再发起请求</text>
+
+  <!-- 门禁 2 -->
+  <rect x="430" y="225" width="140" height="80" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="500" y="250" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">门禁 2 · 地址段</text>
+  <text x="500" y="273" text-anchor="middle" font-size="13" fill="#475569" class="sans">每一跳重新校验</text>
+  <text x="500" y="293" text-anchor="middle" font-size="13" fill="#475569" class="sans">私网 / 回环 / 保留</text>
+
+  <!-- 请求 -->
+  <rect x="600" y="225" width="150" height="80" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="675" y="250" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">发起请求</text>
+  <text x="675" y="273" text-anchor="middle" font-size="13" fill="#475569" class="sans">不自动跟随</text>
+  <text x="675" y="293" text-anchor="middle" font-size="13" fill="#475569" class="sans">手动跟随 Location</text>
+
+  <!-- 重定向判定 -->
+  <path d="M 675 335 L 750 375 L 675 415 L 600 375 Z" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="675" y="371" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">还有重定向？</text>
+  <text x="675" y="431" text-anchor="middle" font-size="13" fill="#475569" class="sans">≤5 跳继续；超限回退</text>
+
+  <!-- MIME -->
+  <rect x="800" y="335" width="130" height="80" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="865" y="360" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">门禁 3 · MIME</text>
+  <text x="865" y="383" text-anchor="middle" font-size="13" fill="#475569" class="sans">白名单外回退</text>
+  <text x="865" y="403" text-anchor="middle" font-size="13" fill="#B45309" class="sans">text/html 拒绝</text>
+
+  <!-- 跳过出口 -->
+  <rect x="30" y="100" width="150" height="80" rx="8" fill="#F0FDFA" stroke="#0F766E" stroke-width="2"/>
+  <text x="105" y="131" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">原样返回</text>
+  <text x="105" y="155" text-anchor="middle" font-size="13" fill="#475569" class="sans">不抓取、不生成</text>
+  <text x="105" y="173" text-anchor="middle" font-size="13" fill="#475569" class="sans">data URL</text>
+
+  <!-- 成功出口 -->
+  <rect x="800" y="470" width="130" height="80" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="2"/>
+  <text x="865" y="501" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="mono">data: URL</text>
+  <text x="865" y="524" text-anchor="middle" font-size="13" fill="#475569" class="sans">base64 编码</text>
+  <text x="865" y="542" text-anchor="middle" font-size="13" fill="#475569" class="sans">进入消息</text>
+
+  <!-- 拒绝出口 -->
+  <rect x="30" y="470" width="150" height="80" rx="8" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+  <text x="105" y="501" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A" class="sans">回退原始 URL</text>
+  <text x="105" y="524" text-anchor="middle" font-size="13" fill="#475569" class="sans">不写入缓存</text>
+  <text x="105" y="542" text-anchor="middle" font-size="13" fill="#475569" class="sans">不进入消息</text>
+
+  <!-- 分支标签 -->
+  <text x="190" y="197" font-size="13" fill="#0F766E" class="sans">跳过</text>
+  <text x="606" y="360" font-size="13" fill="#1D4ED8" class="sans">是</text>
+  <text x="756" y="367" font-size="13" fill="#1D4ED8" class="sans">否</text>
+  <text x="506" y="325" font-size="13" fill="#1D4ED8" class="sans">换 current_url 后重校验</text>
+  <text x="250" y="500" font-size="13" fill="#B45309" class="sans">地址拒绝</text>
+  <text x="500" y="546" font-size="13" fill="#B45309" class="sans">MIME 拒绝</text>
+  <text x="872" y="445" font-size="13" fill="#1D4ED8" class="sans">通过</text>
+</svg>

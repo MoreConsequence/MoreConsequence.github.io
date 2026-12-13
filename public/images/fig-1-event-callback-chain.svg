@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-labelledby="fig1-title fig1-desc" id="fig-1-event-callback-chain-root">
+  <title id="fig1-title">图 1 · 规则注入发生在观测回调链内，父链首次 stamp 在包装层</title>
+  <desc id="fig1-desc">观测事件先进入外层 _tree_stamping 首次写入 parent_id，已有父链则原样返回；再进入内层 _rules_injecting 在状态锁内注入规则并用 model_copy 保留父链。append_event 只给未 stamp 的事件兜底，随后追加 EventLog 并推进 HEAD；ConversationStateUpdateEvent 不推进 HEAD。action 已执行后 observation 才到达，规则只能影响下一次决策。</desc>
+  <defs>
+      <style>#fig-1-event-callback-chain-root figure { margin: 0; width: min(960px, 100%); }
+      #fig-1-event-callback-chain-root .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #fig-1-event-callback-chain-root .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }</style>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace; }
+    </style>
+    <marker id="fig-1-event-callback-chain-fig1-arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="fig-1-event-callback-chain-fig1-arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="fig-1-event-callback-chain-fig1-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="598" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="36" y="44" class="sans" font-size="22" font-weight="700" fill="#0F172A">规则注入发生在观测回调链内，父链首次 stamp 在包装层</text>
+  <text x="36" y="72" class="sans" font-size="14" fill="#475569">外层先写父链，内层在锁内注入；append_event 只兜底，不覆盖已有 parent_id。</text>
+
+  <!-- 外层包装容器 -->
+  <rect x="190" y="104" width="460" height="370" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+  <text x="208" y="136" class="sans" font-size="16" font-weight="700" fill="#0F172A">_tree_stamping（外层）</text>
+  <text x="208" y="160" class="sans" font-size="13" fill="#475569">先给在途事件写父链；已有 parent_id 则不改写</text>
+
+  <!-- 内层包装容器 -->
+  <rect x="410" y="184" width="220" height="266" rx="8" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="424" y="212" class="sans" font-size="15" font-weight="700" fill="#0F172A">_rules_injecting（内层）</text>
+  <text x="424" y="236" class="sans" font-size="13" fill="#475569">状态锁内执行</text>
+
+  <!-- 连线 -->
+  <path d="M 170 300 H 210" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig-1-event-callback-chain-fig1-arrow-muted)"/>
+  <path d="M 380 300 H 435" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig-1-event-callback-chain-fig1-arrow-muted)"/>
+  <path d="M 525 340 V 360" fill="none" stroke="#475569" stroke-width="1.75" marker-end="url(#fig-1-event-callback-chain-fig1-arrow-muted)"/>
+  <path d="M 615 387 H 655 Q 663 387 663 379 V 313 Q 663 305 671 305 H 690" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#fig-1-event-callback-chain-fig1-arrow-teal)"/>
+  <path d="M 810 375 V 405" fill="none" stroke="#0F766E" stroke-width="1.75" marker-end="url(#fig-1-event-callback-chain-fig1-arrow-teal)"/>
+  <path d="M 300 545 H 340" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#fig-1-event-callback-chain-fig1-arrow-amber)"/>
+  <path d="M 600 545 H 640" fill="none" stroke="#B45309" stroke-width="1.75" marker-end="url(#fig-1-event-callback-chain-fig1-arrow-amber)"/>
+
+  <!-- 观测事件入口 -->
+  <rect x="30" y="260" width="140" height="80" rx="6" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="100" y="292" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">观测事件</text>
+  <text x="100" y="318" class="mono" font-size="13" fill="#475569" text-anchor="middle">ObservationEvent</text>
+
+  <!-- 首次 stamp -->
+  <rect x="210" y="260" width="170" height="80" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.5"/>
+  <text x="295" y="290" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">首次 stamp 父链</text>
+  <text x="295" y="312" class="sans" font-size="13" fill="#475569" text-anchor="middle">写入 parent_id</text>
+  <text x="295" y="332" class="sans" font-size="13" fill="#475569" text-anchor="middle">已有则原样返回</text>
+
+  <!-- 规则注入 -->
+  <rect x="435" y="260" width="180" height="80" rx="6" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.5"/>
+  <text x="525" y="290" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">锁内注入路径规则</text>
+  <text x="525" y="312" class="sans" font-size="13" fill="#475569" text-anchor="middle">skip_skill_names = 账本</text>
+  <text x="525" y="332" class="sans" font-size="13" fill="#475569" text-anchor="middle">model_copy 生成副本</text>
+
+  <!-- 基础回调 -->
+  <rect x="435" y="360" width="180" height="55" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="525" y="385" class="mono" font-size="14" font-weight="700" fill="#0F172A" text-anchor="middle">base_callback</text>
+  <text x="525" y="404" class="sans" font-size="13" fill="#475569" text-anchor="middle">后续回调链</text>
+
+  <!-- 存储 chokepoint -->
+  <rect x="690" y="225" width="240" height="150" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.75"/>
+  <text x="810" y="255" class="mono" font-size="16" font-weight="700" fill="#0F172A" text-anchor="middle">append_event</text>
+  <text x="810" y="283" class="sans" font-size="13" fill="#475569" text-anchor="middle">只补未 stamp 的事件</text>
+  <text x="810" y="305" class="mono" font-size="13" fill="#475569" text-anchor="middle">EventLog.append(event)</text>
+  <text x="810" y="327" class="mono" font-size="13" fill="#475569" text-anchor="middle">leaf_event_id = event.id</text>
+  <text x="810" y="349" class="sans" font-size="13" fill="#475569" text-anchor="middle">不覆盖已有 parent_id</text>
+
+  <!-- 事件日志 -->
+  <rect x="690" y="405" width="240" height="60" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="810" y="432" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">EventLog（追加式）</text>
+  <text x="810" y="454" class="sans" font-size="13" fill="#475569" text-anchor="middle">HEAD = leaf_event_id</text>
+
+  <!-- 时间窗 -->
+  <text x="36" y="502" class="sans" font-size="14" font-weight="700" fill="#0F172A">时间窗：注入发生在 action 之后</text>
+
+  <rect x="36" y="515" width="264" height="60" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="168" y="543" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">action 已执行</text>
+  <text x="168" y="565" class="sans" font-size="13" fill="#475569" text-anchor="middle">路径已经改变</text>
+
+  <rect x="340" y="515" width="260" height="60" rx="6" fill="#FFFBEB" stroke="#B45309" stroke-width="1.5"/>
+  <text x="470" y="543" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">observation 到达</text>
+  <text x="470" y="565" class="sans" font-size="13" fill="#475569" text-anchor="middle">规则此时才可见</text>
+
+  <rect x="640" y="515" width="290" height="60" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="785" y="543" class="sans" font-size="15" font-weight="700" fill="#0F172A" text-anchor="middle">只影响下一次决策</text>
+  <text x="785" y="565" class="sans" font-size="13" fill="#475569" text-anchor="middle">不能撤销本次 action</text>
+</svg>
