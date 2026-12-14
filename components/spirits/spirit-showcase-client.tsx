@@ -445,7 +445,7 @@ export function SpiritShowcaseClient({
       <header className="spirit-hero">
         <div className="spirit-hero-kicker">
           <span className="spirit-hero-dot" aria-hidden="true" />
-          <span>程序化仿生造物 · 五大技术版图契约伴读</span>
+          <span>程序化仿生造物 · 全站技术版图契约伴读</span>
         </div>
         <h1>灵宠展示柜</h1>
         <p>
@@ -687,9 +687,9 @@ export function SpiritShowcaseClient({
       </section>
 
       {/* Section 3: Curated Display Cabinet of All 5 Domain Guardians */}
-      <section className="spirit-cabinet-section" aria-label="五大领域守护灵宠图鉴柜">
+      <section className="spirit-cabinet-section" aria-label="领域守护灵宠图鉴柜">
         <div className="spirit-cabinet-heading">
-          <h2>五大技术版图 · 契约灵宠典藏柜</h2>
+          <h2>技术版图 · 契约灵宠典藏柜</h2>
           <p>
             开启「随篇自动共鸣」后，进入任意一篇技术文章，博客会自动感知该文的领域脉络并唤出对应的守护灵宠；你也可以在页面右下角的契约匣里随时一键切换。
           </p>

@@ -5,7 +5,7 @@ publishedAt: "2026-12-06"
 tags: ["Multi-Agent", "Subagent", "上下文隔离", "Codex", "OpenHands", "Pi"]
 draft: false
 featured: false
-series: "多智能体协同协议与 A2A 分布式编排"
+series: "Agent 内核解剖"
 ---
 
 # 多 Agent 协同运行时原理解析

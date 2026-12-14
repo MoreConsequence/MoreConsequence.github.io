@@ -6,7 +6,7 @@ updatedAt: "2026-12-06"
 tags: ["大模型推理", "KV Cache", "PD 分离", "多租户隔离", "SGLang", "故障复盘"]
 draft: false
 featured: false
-series: "大模型后端架构与推理加速"
+series: "Agent 内核解剖"
 ---
 
 # Workers AI GLM-5.3 跨租户 KV Cache 泄露复盘与 SGLang 三层防线

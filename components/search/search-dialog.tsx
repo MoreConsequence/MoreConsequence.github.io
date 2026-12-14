@@ -62,7 +62,7 @@ export function SearchDialog() {
       id: "action-pets",
       icon: "🦊",
       title: "伴读灵宠展示柜 (Spirit Sanctuary)",
-      desc: "切换五大领域程序化仿生灵宠，开启全站巡游与篇目自动共鸣",
+      desc: "切换全站技术版图程序化仿生灵宠，开启巡游与篇目自动共鸣",
       run: () => router.push("/pets"),
     },
     {

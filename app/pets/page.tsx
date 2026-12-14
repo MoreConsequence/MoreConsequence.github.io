@@ -9,7 +9,7 @@ import { getPostPillarId, type PillarId } from "@/lib/content/taxonomy";
 export const metadata: Metadata = {
   title: "灵宠展示柜",
   description:
-    "由实时反向运动学与 Verlet 柔体物理引擎驱动的五大技术版图伴读灵宠：可在博客留白间自由巡游，并随每篇文章的主题自动共鸣幻化。",
+    "由实时反向运动学与 Verlet 柔体物理引擎驱动的全站技术版图伴读灵宠：可在博客留白间自由巡游，并随每篇文章的主题自动共鸣幻化。",
 };
 
 export default function SpiritShowcasePage() {
@@ -21,6 +21,7 @@ export default function SpiritShowcasePage() {
     "kernel-performance": { count: 0, samples: [] },
     "network-iot": { count: 0, samples: [] },
     "architecture-practice": { count: 0, samples: [] },
+    "template-library": { count: 0, samples: [] },
   };
 
   for (const post of posts) {

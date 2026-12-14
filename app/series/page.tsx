@@ -6,7 +6,7 @@ import { seriesHref } from "@/lib/site-links";
 
 export const metadata: Metadata = {
   title: "文章系列",
-  description: "按五大核心技术支柱浏览循序渐进的系统化系列专栏。",
+  description: "按六大核心技术支柱浏览循序渐进的系统化系列专栏。",
 };
 
 export default async function SeriesPage() {
@@ -18,7 +18,7 @@ export default async function SeriesPage() {
       <header className="page-intro">
         <h1>体系化系列专栏</h1>
         <p>
-          一篇文章解决一个具体问题，一个系列穿透一个工程领域。全站专栏按五大核心技术支柱结构化归集。
+          一篇文章解决一个具体问题，一个系列穿透一个工程领域。全站专栏按六大核心技术支柱结构化归集。
         </p>
 
         {/* 顶部板块锚点导航 */}
@@ -33,7 +33,7 @@ export default async function SeriesPage() {
         </nav>
       </header>
 
-      {/* 按五大支柱分栏排版 */}
+      {/* 按技术支柱分栏排版 */}
       <div className="pillar-series-sections">
         {pillarGroups.map((group) => (
           <section key={group.pillar.id} id={group.pillar.id} className="pillar-series-section">

@@ -6,7 +6,7 @@ updatedAt: "2026-12-06"
 tags: ["jepsen", "particledb", "ai-coding", "differential-testing", "distributed-systems"]
 draft: false
 featured: false
-series: "AI 工程"
+series: "Agent 内核解剖"
 ---
 
 # AI 数据库连 WHERE 4=5 都判错背后的研发可靠性边界

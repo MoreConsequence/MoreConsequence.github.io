@@ -246,6 +246,7 @@ export const PILLAR_TO_SPIRIT: Record<PillarId, SpiritId> = {
   "distributed-systems": "owl",
   "kernel-performance": "axolotl",
   "network-iot": "koi",
+  "template-library": "aurelia",
 };
 
 export function getSpiritByPillar(pillarId: PillarId): SpiritProfile {

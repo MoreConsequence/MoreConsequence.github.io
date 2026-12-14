@@ -15,7 +15,7 @@ export default async function WritingPage() {
       <header className="page-intro">
         <h1>全部文章</h1>
         <p>
-          关于软件系统、架构设计与底层工程的深度记录。支持按五大核心技术支柱即时筛选。
+          关于软件系统、架构设计与底层工程的深度记录。支持按六大核心技术支柱即时筛选。
         </p>
       </header>
       <WritingArchive posts={posts} />

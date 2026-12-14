@@ -10,6 +10,7 @@ import { ArticleSpiritBridge } from "@/components/spirits/article-spirit-bridge"
 import { getSeriesIcon } from "@/lib/content/series";
 import { getPostBySlug, getPostSources } from "@/lib/content/posts";
 import { getPostsForSeries } from "@/lib/content/series";
+import { getPostPillar } from "@/lib/content/taxonomy";
 import { seriesHref } from "@/lib/site-links";
 import {
   getArticleNeighbors,
@@ -56,6 +57,7 @@ export default async function ArticlePage({ params }: PageProps) {
   if (!post) notFound();
 
   const allPosts = getPostSources();
+  const pillar = getPostPillar(post);
   const seriesPosts = post.meta.series
     ? getPostsForSeries(allPosts, post.meta.series)
     : [];
@@ -93,17 +95,23 @@ export default async function ArticlePage({ params }: PageProps) {
             <span className="fn-head-issue">工程手记 · NO.{allPosts.length}</span>
           </div>
           <div className="fn-head-kicker">
+            <Link href={`/writing?pillar=${pillar.id}`} className="fn-kicker-pillar">
+              {pillar.icon} {pillar.name}
+            </Link>
+            <span className="fn-kicker-sep">/</span>
             {post.meta.series ? (
-              <Link href={seriesHref(post.meta.series)} className="fn-kicker-series">
-                {getSeriesIcon(post.meta.series)} {post.meta.series}
-                {isSeries ? (
-                  <span className="fn-kicker-chapter">
-                    （{String(currentSeriesIndex + 1).padStart(2, "0")}/{seriesPosts.length}）
-                  </span>
-                ) : null}
-              </Link>
+              <>
+                <Link href={seriesHref(post.meta.series)} className="fn-kicker-series">
+                  {getSeriesIcon(post.meta.series)} {post.meta.series}
+                  {isSeries ? (
+                    <span className="fn-kicker-chapter">
+                      （{String(currentSeriesIndex + 1).padStart(2, "0")}/{seriesPosts.length}）
+                    </span>
+                  ) : null}
+                </Link>
+                <span className="fn-kicker-sep">/</span>
+              </>
             ) : null}
-            {post.meta.series ? <span className="fn-kicker-sep">/</span> : null}
             <span className="fn-kicker-tag">{post.meta.tags[0]}</span>
           </div>
           <h1 className="fn-article-title">{post.meta.title}</h1>

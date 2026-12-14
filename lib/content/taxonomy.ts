@@ -5,7 +5,8 @@ export type PillarId =
   | "distributed-systems"
   | "kernel-performance"
   | "network-iot"
-  | "architecture-practice";
+  | "architecture-practice"
+  | "template-library";
 
 export interface PillarInfo {
   id: PillarId;
@@ -123,6 +124,17 @@ export const PILLARS: Record<PillarId, PillarInfo> = {
       "Go 的设计哲学",
       "造轮子手记",
     ],
+  },
+  "template-library": {
+    id: "template-library",
+    name: "精品范式文库",
+    nameEn: "Curated Benchmarks",
+    icon: "💎",
+    color: "#0891b2",
+    description:
+      "经双盲评审 95 分以上放行的工程范式模板，以及由同一范式衍生的深剖长文：把 Agent 内核、MCP 协议、工具执行与上下文工程拆解为可复用的接口契约、状态机与故障边界。",
+    keyTopics: ["Agent 内核", "MCP", "工具执行", "上下文工程", "沙箱隔离", "状态机", "范式模板"],
+    seriesList: ["Agent 内核解剖"],
   },
 };
 

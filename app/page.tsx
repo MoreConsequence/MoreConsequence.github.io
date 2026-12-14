@@ -11,6 +11,7 @@ const pillarSummaries = {
   "kernel-performance": "走进调度、内存与 I/O，沿着真实调用路径理解性能。",
   "network-iot": "从协议到设备控制，连接数据平面与云端系统。",
   "architecture-practice": "把机制变成设计判断，把边界落到接口与代码。",
+  "template-library": "双盲评审 95+ 放行的范式模板，以及同一范式衍生的深剖长文。",
 };
 
 const featuredTags = ["系统设计", "分布式系统", "LLM", "Agent", "Go", "Linux内核", "eBPF", "网络协议", "IoT Platform", "高并发", "数据库", "TypeScript"];
@@ -165,7 +166,7 @@ export default async function Home() {
       <section className="fn-atlas" aria-labelledby="fn-atlas-title">
         <div className="fn-contents-head">
           <h2 id="fn-atlas-title">技术版图</h2>
-          <span>五个方向 · {posts.length} 篇</span>
+          <span>{pillars.length} 个方向 · {posts.length} 篇</span>
         </div>
         <div className="fn-atlas-list">
           {pillars.map((pillar, index) => (

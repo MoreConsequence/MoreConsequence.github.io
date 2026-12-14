@@ -13,6 +13,7 @@ import {
   Globe,
   Compass,
   Layers,
+  Gem,
 } from "lucide-react";
 import type { CompiledPost, PostSource, PostSummary } from "@/lib/content/types";
 import { PILLARS, type PillarId, getPostPillarId } from "@/lib/content/taxonomy";
@@ -35,6 +36,7 @@ const PILLAR_ORDER: {
   { id: "kernel-performance", label: "内核与底层", icon: Terminal },
   { id: "network-iot", label: "网络协议与云网", icon: Globe },
   { id: "architecture-practice", label: "系统设计与架构", icon: Compass },
+  { id: "template-library", label: "精品范式文库", icon: Gem },
 ];
 
 export function WritingArchive({ posts }: { posts: ListPost[] }) {

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description: "沿着技术主题与核心领域浏览全部长文，支持即时搜索与频次过滤。",
 };
 
-// 预定义五大支柱核心标签分组
+// 预定义六大支柱核心标签分组
 const CURATED_PILLAR_TAGS = [
   {
     pillar: "大模型与智能体",
@@ -37,6 +37,11 @@ const CURATED_PILLAR_TAGS = [
     icon: "🏗️",
     tags: ["系统设计", "面试题", "Go", "TypeScript", "Node.js", "工程实践", "架构演进"],
   },
+  {
+    pillar: "精品范式文库",
+    icon: "💎",
+    tags: ["AI Agent", "Coding Agent", "MCP", "上下文工程", "沙箱隔离", "状态机", "Codex", "并发控制"],
+  },
 ];
 
 export default async function TagsPage() {
@@ -51,7 +56,7 @@ export default async function TagsPage() {
       <header className="page-intro">
         <h1>主题标签索引</h1>
         <p>
-          从技术主题切入跨越单一时间线的知识网络。上方展示五大领域核心高频主题，下方提供全量标签即时检索与频次筛选。
+          从技术主题切入跨越单一时间线的知识网络。上方展示六大领域核心高频主题，下方提供全量标签即时检索与频次筛选。
         </p>
       </header>
 
