@@ -74,7 +74,7 @@ export const READING_SOURCES: readonly ReadingSourceConfig[] = [
     tabLabel: "HN 精选",
     kind: "社区高分讨论",
     blurb:
-      "从 Hacker News 高分长文里筛出的 Go 文章。热度只是入口，能不能把调度、接口或平台假设讲透，才是留下的理由。",
+      "从 Hacker News 与 Lobsters 高分讨论里筛出的长文，Go 运行时之外也收分布式存储、LLM 推理这类把系统假设讲透的文章。热度只是入口，能不能把机制说清楚，才是留下的理由。",
     url: "https://news.ycombinator.com/",
   },
   {
@@ -84,7 +84,7 @@ export const READING_SOURCES: readonly ReadingSourceConfig[] = [
     tabLabel: "工程博客",
     kind: "GitHub 精选仓库",
     blurb:
-      "从 kilimchoi/engineering-blogs 索引里挑出的公司工程博客：代理替换、在线数据迁移、消息存储，都是生产系统里真实发生过的取舍。",
+      "从 kilimchoi/engineering-blogs 索引里挑出的公司工程博客：代理替换、在线数据迁移、消息与代码存储，都是生产系统里真实发生过的取舍。",
     url: "https://github.com/kilimchoi/engineering-blogs",
   },
   {

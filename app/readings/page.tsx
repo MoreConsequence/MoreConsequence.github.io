@@ -55,8 +55,7 @@ export default function ReadingsPage() {
       <p className={styles.note}>
         选目说明：来源栏表示这批文章从哪里被筛出；同一篇文章可能同时有 HN
         热度，但只归入一个来源，避免重复。所有条目均实际抓取原文核对标题、作者与发布时间；heat
-        为公开可查的 Hacker News
-        分数与评论数，查不到强信号的条目标注来源本身的分量。候选聚合脚本只写入
+        为公开可查的 Hacker News / Lobsters 分数与评论数，查不到强信号的条目标注来源本身的分量。候选聚合脚本只写入
         content/readings/_inbox.json，不自动发布。中文提炼由本站完成，不代表原文作者观点。
       </p>
     </div>

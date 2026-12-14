@@ -399,5 +399,77 @@
       "ai-backend-10-llm-as-a-judge-eval-engineering",
       "ai-backend-14-agent-tool-use-self-healing-loop"
     ]
+  },
+  {
+    "id": "deepseek-3fs-intro",
+    "title": "An Intro to DeepSeek's Distributed File System",
+    "url": "https://maknee.github.io/blog/2025/3FS-Performance-Journal-1/",
+    "author": "Henry Zhu",
+    "site": "maknee.github.io",
+    "publishedAt": "2025-04-15",
+    "language": "en",
+    "source": "hn-picks",
+    "topic": "distributed",
+    "level": "进阶",
+    "heat": "HN 623 分 · 108 评论",
+    "summary": "DeepSeek 开源的 3FS 把 SSD 和 RDMA 网络拼成一个对外像本地路径的分布式文件系统，文章按 Meta、Mgmtd、Storage、Client 四类节点拆开讲清楚各自的职责。元数据放进 FoundationDB 事务里，数据切成 chunk 由 Rust 写的 ChunkEngine 管理，副本用 chain replication（CRAQ）串成链，写从链头发起、读可以走本地或向链尾确认最新值。代价是写延迟受整条链的端到端延迟约束，Zipf 型热点访问还会把大量 dirty read 压到链尾，所以它用可扩展的低延迟读换来了较高的写延迟。",
+    "takeaway": "想同时要低延迟读和简单一致性，就得先算清链式复制在写路径上要付多少延迟。",
+    "relateTo": [
+      "storage-04-nvme-over-fabrics-rdma-roce"
+    ]
+  },
+  {
+    "id": "llm-inference-nondeterminism",
+    "title": "Defeating Nondeterminism in LLM Inference",
+    "url": "https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/",
+    "author": "Horace He",
+    "site": "thinkingmachines.ai",
+    "publishedAt": "2025-09-10",
+    "language": "en",
+    "source": "hn-picks",
+    "topic": "ai",
+    "level": "必读",
+    "heat": "HN 345 分 · 130 评论",
+    "summary": "同样的 prompt、temperature 设为 0，LLM 推理结果仍然每次不同，文章指出根因不是并发或 atomic add，而是浮点加法不满足结合律：batch size 一变，reduction 的顺序就变。作者把 kernel 改成 batch-invariant——RMSNorm、matmul 固定单核内 reduction，attention 预先排好 KV cache 并用固定 split size——让不同 batch 下同一行输入拿到逐位相同的结果。Qwen3-235B 在 temperature 0 下原本 1000 次采样出现 80 种不同补全，改造后 1000 次完全一致，代价是吞吐下降，优化 attention kernel 后从 55 秒回到 42 秒。",
+    "takeaway": "要可复现的推理，先固定 reduction 拓扑，别指望调 temperature 或换硬件。",
+    "relateTo": [
+      "llm-continuous-batching-throughput"
+    ]
+  },
+  {
+    "id": "go-probabilistic-data-structures",
+    "title": "Probabilistic data structures in Go",
+    "url": "https://antonz.org/probabilistic-data-structures/",
+    "author": "Anton Zhiyanov",
+    "site": "antonz.org",
+    "publishedAt": "2026-11-13",
+    "language": "en",
+    "source": "hn-picks",
+    "topic": "go",
+    "level": "进阶",
+    "heat": "Lobsters 70 分 · 12 评论",
+    "summary": "文章用一套只依赖标准库的 Go 包，把 Bloom filter、count-min sketch、HyperLogLog、t-digest 和 top-k 五种概率数据结构逐个实现了一遍，每种核心逻辑只有一两百行。它给出的是可感知的量级：100 万条字符串的集合精确存要 64MB，1% 误判率的 Bloom filter 只要 1.24MB，16KB 的 HyperLogLog 就能以约 0.81% 误差估算基数。每个结构都标明了代价——不能删除、只能回答「可能存在」、稀有项估计不准——并附上与主流库的基准对比。",
+    "takeaway": "允许近似，就能用几十到几千分之一的内存换掉精确集合。",
+    "relateTo": [
+      "redis-intset-encoding-memory"
+    ]
+  },
+  {
+    "id": "github-git-storage-architecture",
+    "title": "Inside GitHub's new Git storage architecture",
+    "url": "https://github.blog/engineering/architecture-optimization/inside-githubs-new-git-storage-architecture/",
+    "author": "Karthik Raman, Brian Celenza",
+    "site": "github.blog",
+    "publishedAt": "2026-11-05",
+    "language": "en",
+    "source": "engineering-blogs",
+    "topic": "infra",
+    "level": "必读",
+    "heat": "Lobsters 30 分 · 7 评论",
+    "summary": "GitHub 预判写代码的 agent 会把单个仓库的写入量推高几个数量级，而现在最忙的仓库每秒也只有几十次写，于是一路重做了 Git 存储的数据面。新架构保留 Spokes 做路由和负载均衡，下面换成可丢弃的虚拟副本、只存一次 pack/index 的 Azure Blob、以及独立的 Ref-CAS 日志服务：引用更新走多数派 quorum 的 compare-and-swap，compaction 移到单独节点后台做。内部测试做到单仓库 5000 个并发 agent、每秒 7200 次 push，且写压力上升时延迟曲线保持平坦。",
+    "takeaway": "把存储从计算里拆出来、把引用更新收敛成一次 CAS，是让单仓库扛住 agent 级写入的关键。",
+    "relateTo": [
+      "consensus-02-quorum-read-write-cap-pacelc"
+    ]
   }
 ]
