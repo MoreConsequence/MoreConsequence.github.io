@@ -33,7 +33,7 @@ export function SearchDialog() {
       id: "action-random",
       icon: "🎲",
       title: "随机漫游一篇架构长文",
-      desc: "从全站 1740+ 篇深度技术博文中随机抽取阅读",
+      desc: "从全站深度技术博文中随机抽取阅读",
       run: () => {
         if (documents && documents.length > 0) {
           const randomIndex = Math.floor(Math.random() * documents.length);
@@ -57,13 +57,6 @@ export function SearchDialog() {
       title: "交互式工程沙盒 (Playgrounds)",
       desc: "在线体验 PagedAttention、TC Pacing、Raft 等系统模拟器",
       run: () => router.push("/playground"),
-    },
-    {
-      id: "action-pets",
-      icon: "🦊",
-      title: "伴读灵宠展示柜 (Spirit Sanctuary)",
-      desc: "切换全站技术版图程序化仿生灵宠，开启巡游与篇目自动共鸣",
-      run: () => router.push("/pets"),
     },
     {
       id: "action-tags",

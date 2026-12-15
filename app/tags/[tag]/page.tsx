@@ -33,8 +33,8 @@ export default async function TagPage({ params }: PageProps) {
 
   return (
     <div className="archive-page">
-      <header className="tag-page-header">
-        <Link href="/tags/">← 所有标签</Link>
+      <header className="page-intro">
+        <Link href="/tags/" className="back-link">← 所有标签</Link>
         <p className="eyebrow">主题 · {posts.length} 篇</p>
         <h1>{tag}</h1>
         <p>围绕这个主题的全部记录，按发布时间由新到旧排列。</p>

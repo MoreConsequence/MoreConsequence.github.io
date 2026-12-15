@@ -4,10 +4,6 @@ import { notFound } from "next/navigation";
 import { ArticleBody } from "@/components/post/article-body";
 import { ReadingProgress } from "@/components/post/reading-progress";
 import { KeyboardNavigation } from "@/components/post/keyboard-navigation";
-import { ArticleSidebar } from "@/components/post/article-sidebar";
-import { ArticleMargin, ArticleMarginInline } from "@/components/post/article-margin";
-import { ArticleSpiritBridge } from "@/components/spirits/article-spirit-bridge";
-import { getSeriesIcon } from "@/lib/content/series";
 import { getPostBySlug, getPostSources } from "@/lib/content/posts";
 import { getPostsForSeries } from "@/lib/content/series";
 import { getPostPillar } from "@/lib/content/taxonomy";
@@ -80,91 +76,55 @@ export default async function ArticlePage({ params }: PageProps) {
     <>
       <ReadingProgress />
       <KeyboardNavigation />
-      <ArticleSpiritBridge
-        slug={post.slug}
-        title={post.meta.title}
-        series={post.meta.series}
-        tags={post.meta.tags}
-      />
-      <article className="article-page fn-article">
-        <header className="fn-article-head">
-          <div className="fn-head-bar">
-            <Link href="/writing" className="fn-back">
-              ← 文章列表
-            </Link>
-            <span className="fn-head-issue">工程手记 · NO.{allPosts.length}</span>
-          </div>
-          <div className="fn-head-kicker">
-            <Link href={`/writing?pillar=${pillar.id}`} className="fn-kicker-pillar">
-              {pillar.icon} {pillar.name}
-            </Link>
-            <span className="fn-kicker-sep">/</span>
+      <article className="article-page">
+        <header className="article-head">
+          <Link href="/writing" className="back-link">
+            ← 文章列表
+          </Link>
+          <div className="article-kicker">
+            <Link href={`/writing?pillar=${pillar.id}`}>{pillar.name}</Link>
             {post.meta.series ? (
               <>
-                <Link href={seriesHref(post.meta.series)} className="fn-kicker-series">
-                  {getSeriesIcon(post.meta.series)} {post.meta.series}
-                  {isSeries ? (
-                    <span className="fn-kicker-chapter">
-                      （{String(currentSeriesIndex + 1).padStart(2, "0")}/{seriesPosts.length}）
-                    </span>
-                  ) : null}
+                <span aria-hidden="true">/</span>
+                <Link href={seriesHref(post.meta.series)}>
+                  {post.meta.series}
+                  {isSeries ? ` · ${currentSeriesIndex + 1}/${seriesPosts.length}` : ""}
                 </Link>
-                <span className="fn-kicker-sep">/</span>
               </>
             ) : null}
-            <span className="fn-kicker-tag">{post.meta.tags[0]}</span>
           </div>
-          <h1 className="fn-article-title">{post.meta.title}</h1>
-          <p className="fn-article-deck">{post.meta.description}</p>
-          <div className="fn-article-meta">
-            <span>
-              <b>作者</b>边界笔记
-            </span>
-            <span>
-              <b>发布</b>
+          <h1 className="article-title">{post.meta.title}</h1>
+          <p className="article-deck">{post.meta.description}</p>
+          <div className="article-meta">
+            <time dateTime={post.meta.publishedAt}>
               {post.meta.publishedAt.replaceAll("-", ".")}
-            </span>
-            <span>
-              <b>阅读</b>
-              {post.readingTimeMinutes} 分钟
-            </span>
+            </time>
+            <span aria-hidden="true">·</span>
+            <span>{post.readingTimeMinutes} 分钟阅读</span>
             {post.meta.updatedAt ? (
-              <span>
-                <b>更新</b>
-                {post.meta.updatedAt.replaceAll("-", ".")}
-              </span>
+              <>
+                <span aria-hidden="true">·</span>
+                <span>更新于 {post.meta.updatedAt.replaceAll("-", ".")}</span>
+              </>
             ) : null}
           </div>
         </header>
 
-        <div className="fn-article-layout body-grid">
-          <ArticleSidebar
-            items={post.toc}
-            series={post.meta.series}
-            seriesPosts={seriesPosts}
-            currentSlug={post.slug}
-            currentSeriesIndex={currentSeriesIndex}
-            seriesIcon={post.meta.series ? getSeriesIcon(post.meta.series) : "📚"}
-            seriesHrefUrl={post.meta.series ? seriesHref(post.meta.series) : ""}
-            articleTitle={post.meta.title}
-            markdownBody={post.body}
-            tags={post.meta.tags}
-          />
-          <div className="prose-column">
-            <ArticleBody html={post.html} />
-            <ArticleMarginInline
-              html={post.html}
-              toc={post.toc}
-              series={post.meta.series}
-              seriesHrefUrl={post.meta.series ? seriesHref(post.meta.series) : ""}
-            />
-          </div>
-          <ArticleMargin
-            html={post.html}
-            toc={post.toc}
-            series={post.meta.series}
-            seriesHrefUrl={post.meta.series ? seriesHref(post.meta.series) : ""}
-          />
+        {post.toc.length > 0 ? (
+          <details className="article-toc">
+            <summary>本文目录</summary>
+            <ol>
+              {post.toc.map((item) => (
+                <li key={item.id} data-depth={item.depth}>
+                  <a href={`#${item.id}`}>{item.title}</a>
+                </li>
+              ))}
+            </ol>
+          </details>
+        ) : null}
+
+        <div className="article-content">
+          <ArticleBody html={post.html} />
         </div>
 
         <nav className="article-neighbors" aria-label="相邻文章">
@@ -206,21 +166,15 @@ export default async function ArticlePage({ params }: PageProps) {
 
         {related.length ? (
           <section className="related-posts">
-            <p className="eyebrow">继续阅读</p>
-            <h2>沿着这个问题继续</h2>
-            <div>
+            <h2>继续阅读</h2>
+            <ul>
               {related.map((item) => (
-                <Link key={item.slug} href={`/writing/${item.slug}`}>
-                  <span className="related-tags" aria-label="文章标签">
-                    {item.meta.tags.map((tag) => (
-                      <span className="related-tag" key={tag}>{tag}</span>
-                    ))}
-                  </span>
-                  <strong>{item.meta.title}</strong>
+                <li key={item.slug}>
+                  <Link href={`/writing/${item.slug}`}>{item.meta.title}</Link>
                   <time>{item.meta.publishedAt.replaceAll("-", ".")}</time>
-                </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
         ) : null}
       </article>

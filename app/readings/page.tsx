@@ -18,31 +18,12 @@ export default function ReadingsPage() {
   );
 
   return (
-    <div className={`fn-home ${styles.page}`}>
-      <header className="fn-masthead">
-        <div className="fn-masthead-brand">
-          <p className="fn-masthead-kicker">
-            外部精读 · Outside Reading
-          </p>
-          <h1 className="fn-masthead-wordmark">外部精读</h1>
-          <p className="fn-masthead-tagline">
-            不闭门造车：把技术圈公认的好文章读薄，再带回本站。
-          </p>
-        </div>
-        <dl className="fn-masthead-meta">
-          <div>
-            <dt>选目</dt>
-            <dd>{readings.length} 篇</dd>
-          </div>
-          <div>
-            <dt>来源</dt>
-            <dd>{groups.length} 个</dd>
-          </div>
-          <div>
-            <dt>编选</dt>
-            <dd>2026.12</dd>
-          </div>
-        </dl>
+    <div className={`readings-page ${styles.page}`}>
+      <header className="page-intro">
+        <h1>外部精读</h1>
+        <p>
+          把技术圈公认的好文章读薄，再带回本站。共 {readings.length} 篇，来自 {groups.length} 个来源。
+        </p>
       </header>
 
       <p className={styles.standfirst}>

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SeriesCurriculum } from "@/components/post/series-curriculum";
 import { getPostSources } from "@/lib/content/posts";
@@ -33,11 +32,10 @@ export default async function SeriesDetailPage({ params }: PageProps) {
 
   return (
     <div className="archive-page series-detail-page">
-      <header className="tag-page-header">
-        <Link href="/series/">← 所有专栏系列</Link>
+      <header className="page-intro">
         <p className="eyebrow">系列 · {posts.length} 篇</p>
         <h1>{name}</h1>
-        <p>专栏路线完整目录，按章节阅读顺序由前至后排列（共 {posts.length} 篇）。</p>
+        <p>按阅读顺序排列的完整目录。</p>
       </header>
       <SeriesCurriculum seriesName={name} posts={posts} />
     </div>

@@ -5,7 +5,13 @@ import Link from "next/link";
 import { Search, X } from "lucide-react";
 import type { TagSummary } from "@/lib/content/tags";
 import { tagHref } from "@/lib/site-links";
-import { Input, Badge, Button } from "@/components/ui";
+
+const COUNT_FILTERS = [
+  { label: "全部", val: 0 },
+  { label: "≥ 3 篇", val: 3 },
+  { label: "≥ 5 篇", val: 5 },
+  { label: "≥ 10 篇", val: 10 },
+];
 
 export function TagsExplorer({ allTags }: { allTags: TagSummary[] }) {
   const [query, setQuery] = useState("");
@@ -27,37 +33,32 @@ export function TagsExplorer({ allTags }: { allTags: TagSummary[] }) {
   }, [allTags, query, minCountFilter]);
 
   return (
-    <div className="tags-explorer-container">
-      <div className="tags-search-bar">
-        <Input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="输入技术关键词搜索标签（如 eBPF, Raft, K8s, Redis...）"
-          aria-label="搜索标签"
-          leftIcon={<Search size={16} />}
-          rightSlot={
-            query ? (
-              <Button
-                variant="icon"
-                size="sm"
-                onClick={() => setQuery("")}
-                aria-label="清除搜索"
-              >
-                <X size={14} />
-              </Button>
-            ) : null
-          }
-        />
-
-        <div className="tags-filter-radios">
-          <span className="filter-label">文章数筛选：</span>
-          {[
-            { label: `全部 (${allTags.length})`, val: 0 },
-            { label: "≥ 3 篇", val: 3 },
-            { label: "≥ 5 篇", val: 5 },
-            { label: "≥ 10 篇", val: 10 },
-          ].map((item) => (
+    <div className="tags-explorer">
+      <div className="tags-toolbar">
+        <div className="listing-search">
+          <span className="listing-search-icon" aria-hidden="true">
+            <Search size={15} />
+          </span>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索标签…"
+            aria-label="搜索标签"
+          />
+          {query ? (
+            <button
+              type="button"
+              className="listing-search-clear"
+              onClick={() => setQuery("")}
+              aria-label="清除搜索"
+            >
+              <X size={14} />
+            </button>
+          ) : null}
+        </div>
+        <div className="tags-filter">
+          {COUNT_FILTERS.map((item) => (
             <button
               key={item.val}
               type="button"
@@ -65,36 +66,29 @@ export function TagsExplorer({ allTags }: { allTags: TagSummary[] }) {
               onClick={() => setMinCountFilter(item.val)}
             >
               {item.label}
+              {item.val === 0 ? ` (${allTags.length})` : ""}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="tags-results-header">
-        <span>
-          共找到 <strong>{filteredTags.length}</strong> 个匹配主题
-        </span>
-      </div>
+      <p className="tags-count">共 {filteredTags.length} 个标签</p>
 
       {filteredTags.length === 0 ? (
         <div className="empty-state">
-          <span aria-hidden="true">∅</span>
-          <p>未找到匹配的主题标签，换个关键词试试。</p>
+          <p>未找到匹配的标签。</p>
         </div>
       ) : (
-        <div className="tag-index tags-grid-flow">
-          {filteredTags.map((tag, index) => (
-            <Link key={tag.name} href={tagHref(tag.name)} className="tag-pill-card">
-              <span className="tag-index-number">
-                {String(index + 1).padStart(2, "0")}
-              </span>
-              <strong className="tag-name">{tag.name}</strong>
-              <Badge variant="default" size="sm">
-                {tag.count} 篇
-              </Badge>
-            </Link>
+        <ul className="tag-grid">
+          {filteredTags.map((tag) => (
+            <li key={tag.name}>
+              <Link href={tagHref(tag.name)}>
+                <span>{tag.name}</span>
+                <small>{tag.count}</small>
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   );

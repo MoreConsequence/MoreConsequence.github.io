@@ -4,23 +4,19 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="site-footer-inner">
-        <div>
-          <p className="eyebrow">保持联系 / 订阅更新</p>
-          <p className="footer-statement">
-            写关于软件、系统，以及长期有效的工程判断。
-          </p>
+        <div className="footer-row">
+          <span>© {new Date().getFullYear()} 边界笔记</span>
+          <nav className="footer-links" aria-label="页脚导航">
+            <Link href="/writing">文章</Link>
+            <Link href="/series">系列</Link>
+            <Link href="/readings">精读</Link>
+            <Link href="/rss.xml">RSS</Link>
+            <Link href="/about">关于</Link>
+            <a href="#top">顶部 ↑</a>
+          </nav>
         </div>
-        <div className="footer-links">
-          <Link href="/rss.xml">RSS 订阅</Link>
-          <Link href="/about">关于作者</Link>
-          <a href="#top">回到顶部 ↑</a>
-        </div>
-        <div className="footer-meta">
-          <span>© {new Date().getFullYear()} 边界笔记 · Boundary Notes</span>
-          <span>内容由 Markdown 驱动 · 静态导出</span>
-        </div>
+        <p className="footer-meta">内容由 Markdown 驱动 · 静态导出</p>
       </div>
     </footer>
   );
 }
-

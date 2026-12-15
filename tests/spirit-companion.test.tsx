@@ -1,9 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import SpiritShowcasePage from "@/app/pets/page";
 import { SiteHeader } from "@/components/site/site-header";
 import { ArticleSpiritPerch } from "@/components/spirits/article-spirit-bridge";
-import { SpiritCompanionRoot } from "@/components/spirits/spirit-companion-root";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import {
   matchSpiritForArticle,
@@ -175,24 +173,13 @@ describe("spirit familiar matching & kinematics", () => {
     selectSpiritCompanion("kitsune");
   });
 
-  it("renders the top navigation tab, global dock, and /pets showcase cleanly in SSR", () => {
+  it("removes the spirit entry from site navigation", () => {
     const headerHtml = renderToStaticMarkup(
       <ThemeProvider>
         <SiteHeader />
       </ThemeProvider>,
     );
-    expect(headerHtml).toContain('href="/pets"');
-    expect(headerHtml).toContain("灵宠");
-
-    const rootHtml = renderToStaticMarkup(<SpiritCompanionRoot />);
-    expect(rootHtml).toContain("伴读灵宠契约匣");
-
-    const pageHtml = renderToStaticMarkup(<SpiritShowcasePage />);
-    expect(pageHtml).toContain("灵宠展示柜");
-    expect(pageHtml).toContain("玄墨三尾狐");
-    expect(pageHtml).toContain("浮光星核水母");
-    expect(pageHtml).toContain("星冕共识灵鸮");
-    expect(pageHtml).toContain("星渊六羽龙螈");
-    expect(pageHtml).toContain("幻海流纱锦鲤");
+    expect(headerHtml).not.toContain('href="/pets"');
+    expect(headerHtml).not.toContain("灵宠");
   });
 });

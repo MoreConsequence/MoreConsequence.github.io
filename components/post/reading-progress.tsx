@@ -12,8 +12,7 @@ export function ReadingProgress() {
 
     const updateProgress = () => {
       const articleEl =
-        document.querySelector(".prose-column") ||
-        document.querySelector(".article-layout") ||
+        document.querySelector(".article-content") ||
         document.querySelector("article");
 
       let calculatedProgress = 0;

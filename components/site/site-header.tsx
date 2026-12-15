@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ThemeSwitcher } from "@/components/theme/theme-switcher";
@@ -12,29 +11,17 @@ const navigation = [
   { href: "/series", label: "系列" },
   { href: "/readings", label: "精读" },
   { href: "/tags", label: "标签" },
-  { href: "/playground", label: "实验室" },
-  { href: "/pets", label: "灵宠" },
   { href: "/about", label: "关于" },
 ];
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      setScrolled(window.scrollY > 15);
-    };
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
 
   const isActive = (href: string) =>
     pathname === href || (pathname ?? "").startsWith(href + "/");
 
   return (
-    <header className={`site-header ${scrolled ? "is-scrolled" : ""}`}>
+    <header className="site-header">
       <div className="site-header-inner">
         <SiteLogo />
         <nav className="primary-nav" aria-label="主导航">
@@ -45,8 +32,7 @@ export function SiteHeader() {
               className={`nav-link ${isActive(item.href) ? "active" : ""}`}
               aria-current={isActive(item.href) ? "page" : undefined}
             >
-              <span className="nav-link-text">{item.label}</span>
-              {isActive(item.href) && <span className="nav-link-dot" aria-hidden="true" />}
+              {item.label}
             </Link>
           ))}
         </nav>
@@ -58,4 +44,3 @@ export function SiteHeader() {
     </header>
   );
 }
-
