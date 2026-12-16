@@ -297,7 +297,7 @@ async fn store_tool_audio(store, thread_id, ephemeral, audio_url) -> <上传结�
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `openai/codex` @ `702e20e7`, `codex-rs/core/src/session/file_audio.rs:L31-L38`（`FileAudioDurations(BTreeMap<String, Duration>)`；`tokens(&self, file_id)` 调用 `estimate_file_audio_tokens(self.0.get(file_id).copied())`；该映射为线程本地元数据，不序列化进 rollout 或 provider 请求）。
 - **[E-02]** `openai/codex` @ `702e20e7`, `codex-rs/core/src/session/file_audio.rs:L51-L116`（`prepare_new_items`；只处理携带 `output.contains_audio()` 的新鲜 `FunctionCallOutput` 或 `CustomToolCallOutput`；准入上限取 `history_truncation_token_limit.unwrap_or(default_token_limit)`；`admit_tool_audio` 在 `tokio::task::spawn_blocking` 中执行；失败时替换为 `"audio content omitted because it could not be processed"`；对幸存 `AudioReference::Inline` 调用 `store_tool_audio`；`replaced_with_text` 为真时用 `repair_limit` 再截断；最后置 `tool_audio_budget_applied = true`）。

@@ -262,7 +262,7 @@ def get_condensation(self, view: View, agent_llm: LLM | None = None) -> Condensa
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `badlogic/pi-mono` @ `1402973`, `packages/coding-agent/src/core/compaction/compaction.ts:L226-320`（`estimateProjectedContextTokens` 失效重算、`shouldCompact` 阈值判定与 `ESTIMATED_IMAGE_CHARS = 4800` / `estimateTokens`）。
 - **[E-02]** `badlogic/pi-mono` @ `1402973`, `packages/coding-agent/src/core/compaction/compaction.ts:L351-500`（`isCutPointMessage`、`findValidCutPoints`、`CutPointResult` 与 `findCutPoint`）。

@@ -202,3 +202,7 @@ if registered_route_can_run_web_search(prepared.tool_info()) {
 | Web 路由在 prepare 后复查已解析 tool_info | 谓词覆盖所有 Web 能力路由 | §4 | 图 3 / 同文件 L87-89 |
 
 > **表 3**：全文核心判据、成立前提与证据锚点的反向索引，供从结论回溯正文与图表。
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/hook_mcp_executor.rs:L1-L95`（全文 136 行）——`CoreHookMcpExecutor` 的线程注入、Web 路由校验与 Bundled App 准入循环。

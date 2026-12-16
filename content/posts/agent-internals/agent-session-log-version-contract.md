@@ -631,7 +631,7 @@ OpenHands 这条目标有版本下限：6 位以上序号的容忍是 #3927 之�
 
 > 证据编号 E-01…E-18 对应 `evidence-manifest.md` 的条目；出处 commit 与检索日期见该文件。
 
-## 参考文献
+## 参考资料
 
 - [E-01] badlogic/pi-mono @ `1402973a9dbe8c627341e04c9744c54953e285ca`，`packages/durable/src/documents.ts:L179-L190`——`checkRecordVersion` 双向拒绝读取；两条错误消息不对称：`has newer version ${version} than ${definition.version}` 带双方版本，`requires migration from version ${version}` 只带落盘版本。
 - [E-02] badlogic/pi-mono @ `1402973…`，`packages/durable/src/session/transaction.ts:L88-L96,L595-L599,L1016-L1024` 与 `packages/durable/docs/spec.md:L1587-L1621`——`storedVersion`/`valueVersion` 语义、§3.6 判定表、版本变化落 base。

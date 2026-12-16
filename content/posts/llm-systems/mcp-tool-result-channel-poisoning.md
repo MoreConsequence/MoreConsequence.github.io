@@ -339,7 +339,7 @@ egress 与平台内防线叠加，覆盖住本链的两类外泄形态：egress 
 
 > 证据编号 E-01…E-13 对应 `evidence-manifest.md` 的条目；出处 URL、Wayback 快照时间戳与检索日期见该文件。
 
-## 参考文献
+## 参考资料
 
 - [E-01] Invariant Labs，"GitHub MCP Exploited: Accessing private repositories via MCP"，`https://invariantlabs.ai/blog/mcp-github-vulnerability`（2025-05-26；经 Wayback 快照 `20250526232117` 取原文，Retrieved: 2026-11-29）——事件链、toxic agent flow 命名、复现结论、server 代码缺陷排除句。
 - [E-02] 同 [E-01] 出处修复建议节——最小权限与单会话单仓库策略、监控建议；二手总结见 [E-10]，本文不作为一手证据。

@@ -214,3 +214,9 @@ match message_phase(&self.buffered_text, channel_prefixes) {
 | detach 先停写再排空后 flush | 已接收入站事件可排空；pending writes 不重放 | §4 | 图 2 / caller_sideband.rs |
 | BEM header 完整后才定相 | buffered_text 持续累积；finish 冲刷尾部 | §5 | 图 3 / 表 4 |
 | 状态归属先于重试次数 | 连接只是状态的消费者；状态放错则重试放大错误 | §6 | 表 5 |
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/realtime_conversation/sideband.rs`（全文 227 行）——重连退避常量与 `spawn_webrtc_sideband_input_task` 的重连状态保持。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/realtime_conversation/caller_sideband.rs`（全文 125 行）——读写解耦、detach 排空与不重放 pending writes。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/realtime_conversation/bem.rs`（全文 71 行）——`message_phase` 通道映射与 `ChannelParser` 流式分相。

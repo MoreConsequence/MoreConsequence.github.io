@@ -246,7 +246,7 @@ def default_launch_url(parent_conversation_id: UUID) -> str:
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `openai/codex` @ `42248f5`, `codex-rs/agent-graph-store/src/store.rs:L17-62`（`AgentGraphStore` 单父约束、边先于历史落盘与 `list_thread_spawn_descendants` 逐边 BFS 过滤）。
 - **[E-02]** `openai/codex` @ `42248f5`, `codex-rs/agent-graph-store/src/types.rs:L4-12`（`ThreadSpawnEdgeStatus` 的 `Open` / `Closed` 两态定义）。

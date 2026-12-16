@@ -264,7 +264,7 @@ function resolvePair(group: PairGroup): { pair?: Pair; blocked?: BlockedPair } {
 | **`resolvePair` 对称门禁防幸存者偏差** | 对照/实验双侧均须 `outcome === "scored"` 才入 `eligiblePairs`，否则整对入 `blockedPairs` | §3 | 图 3 / `E-02`, `E-03` |
 | **饱和度与震荡旗标校准** | 通过 `control-saturated` 与 `flaky` 识别失效基准集，而非盲信单一均值 | §3.2 | 图 3 / `E-02` |
 
-## 参考文献
+## 参考资料
 
 - **E-01**：`badlogic/pi-mono` @ `1402973`，`packages/evals/src/harness.ts:L82-120, L257-335, L419-446`（另参考 `docker.ts`，含环境隔离、`verifySystemPrompt`、`sandboxIdentity` 抹除与 `finally` 快照）。
 - **E-02**：`badlogic/pi-mono` @ `1402973`，`packages/evals/src/report.ts:L11-58, L336-357`（`EvalObservation` 终态建模、`EvalSetComparison` 与 `comparisonFlags` 五类诊断旗标）。

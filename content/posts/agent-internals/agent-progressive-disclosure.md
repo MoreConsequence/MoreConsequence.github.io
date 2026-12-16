@@ -11,6 +11,8 @@ series: "Agent 内核解剖"
 
 # 从 Skill 到 MCP：Agent 渐进式披露的机制与边界
 
+**TL;DR：** 渐进式披露不是简单少放工具，而是把能力拆成 L0 路由索引、L1 合同加载、L2 隔离执行三层延迟绑定。真正决定成败的是两个命中率：L0 的检索键决定检索命中率且自己占用前缀预算，能力发现后的挂载位置决定缓存命中率；仿真显示 200 Token/Schema 时尾插 `tools[]` 要累计约 3.8 个工具才贵过全量前置，而 Schema 重到 1.2K Token 时 20 个工具内尾插反而更便宜。
+
 ## 前言
 
 渐进式披露最直接的好处是省 Token：用不到的工具不注入，需要时再加载。这个直觉是对的，但它只回答了“为什么要披露”，没有回答“披露到哪里”。
@@ -544,3 +546,28 @@ compaction 的输入侧账单便宜，但它的失效面不在账单里。压缩
 > **表 9**：核心判据、成立前提与正文、图表、证据编号的索引。
 
 > 证据编号 E-01…E-22 对应 `evidence-manifest.md` 的条目；出处 commit 与检索日期见该文件。
+
+## 参考资料
+
+- **[E-01]** `badlogic/pi-mono` @ `1f6f319bb28992a40b99c147fffb23b65a23129d`，`packages/coding-agent/src/core/skills.ts:L358-L388`——`formatSkillsForPrompt` 仅把未禁用自动调用的 Skill 的 `name`、`description` 与 `filePath` 格式化进 `<available_skills>`，指令主体留在磁盘按需读取。
+- **[E-02]** `openai/codex` @ `42248f5ef988883cebce298c2279ce22cb536726`，`codex-rs/ext/skills/src/catalog_prompt.rs:L7-L23,L76-L98,L100-L112` 与 `codex-rs/ext/skills/src/config.rs:L3-L13`——`omit_descriptions` 来自宿主配置，开启时整份目录去掉描述、保留名称与定位符。
+- **[E-03]** `badlogic/pi-mono` @ `1f6f319bb28992a40b99c147fffb23b65a23129d`，`packages/coding-agent/src/extensions/tool-search/tool.ts:L300-L320`——`TOOL_SEARCH_DESCRIPTION` 不列举待检索工具或命名空间；BM25 命中工具名追加到激活列表尾部。
+- **[E-04]** `openai/codex` @ `42248f5ef988883cebce298c2279ce22cb536726`，`codex-rs/core/src/tools/handlers/tool_search_spec.rs:L8,L34-L91,L97-L105` 与 `codex-rs/core/src/tools/handlers/tool_search.rs:L219-L277` 与 `codex-rs/core/src/tools/context.rs:L267-L305,L413-L420`——源描述内联策略、512 KiB 预算与按源名预留、`execution: "client"` 与 `ToolSearchOutput` 回写。
+- **[E-05]** `badlogic/pi-mono` @ `1f6f319bb28992a40b99c147fffb23b65a23129d`，`packages/coding-agent/src/extensions/codemode/tool.ts:L7-L11,L63,L141-L144,L200-L274,L315` 与 `packages/coding-agent/src/extensions/mcp/tools.ts:L4-L11,L46-L48,L222-L234` 与 `packages/mcp/src/output-limit.ts:L9`——20 KiB 文本截断、`structuredContent` 进沙箱与 `selectCatalog` 按组预算选目录。
+- **[E-06]** `https://www.anthropic.com/research/effective-context-engineering-for-ai-agents`（Retrieved: 2026-11-17）——注意力预算、Transformer 的 $n^2$ 两两注意力与 Just-in-time 按需取回原则。
+- **[E-07]** `https://www.anthropic.com/research/equipping-agents-for-the-real-world-with-agent-skills` 与 `https://agentskills.io/specification` 与 `https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview`（Retrieved: 2026-11-18）——Agent Skills 三层渐进式披露与 `description` 规范。
+- **[E-08]** `https://www.anthropic.com/research/code-execution-with-mcp`（Retrieved: 2026-11-17）——把 MCP Server 视为代码 API，在沙箱内削减进出上下文的中间 Token。
+- **[E-09]** `openai/codex` @ `42248f5ef988883cebce298c2279ce22cb536726`，`codex-rs/ext/skills/src/render.rs:L23-L31,L76-L89,L140-L156,L169-L195,L380-L421` 与 `codex-rs/ext/skills/src/extension.rs:L129-L135,L245-L247,L424-L426`——`skill_metadata_budget`、`allocate_skill_lines` 与省略/截断警告。
+- **[E-10]** `https://www.anthropic.com/news/advanced-tool-use` 与 `https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool` 与 `https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching`（Retrieved: 2026-11-18 / 2026-11-28 / 2026-11-29）——`defer_loading`、Tool Search 的完整定义传输与初始加载口径、内置 regex/BM25 检索边界，以及 `tool_reference` 的落点。
+- **[E-11]** `https://docs.claude.com/en/docs/build-with-claude/prompt-caching`（302 → `https://platform.claude.com/docs/en/build-with-claude/prompt-caching`）与 `https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages`（Retrieved: 2026-11-18 / 2026-11-23 / 2026-11-29）——缓存前缀 `tools → system → messages` 与 `inline-tools-2026-09-15` / `mid-conversation-tool-changes-2026-07-01` 的中途工具定义契约。
+- **[E-12]** `https://research.trychroma.com/context-rot`（Retrieved: 2026-11-18）——18 个模型的受控实验：输入越长，性能退化越不均匀。
+- **[E-13]** `https://arxiv.org/abs/2307.03172`（Liu et al., 2023; Retrieved: 2026-11-18）——相关信息位于开头或结尾时表现最好，位于长上下文中部时显著下降。
+- **[E-14]** `https://www.anthropic.com/engineering/multi-agent-research-system`（Retrieved: 2026-11-18）——子 Agent 在各自上下文窗口并行探索，多 Agent 系统约消耗聊天场景 15 倍的 Token。
+- **[E-15]** `https://modelcontextprotocol.io/specification/2025-06-18/server/tools` 与 `https://modelcontextprotocol.io/specification/2025-06-18/server/resources`（Retrieved: 2026-11-18）——MCP `tools/list`、`tools/call` 与 `resources` 原语，以及列表变更通知。
+- **[E-16]** `blog-template/articles/agent-progressive-disclosure/experiments/cache_bill_sim.py` 与 `results.json` / `results-batch5.json` / `results-ttl1h.json` / `results-density.json` / `results-uniform.json` / `results-late.json`（2026-11-23 / 2026-11-28 / 2026-11-29）——50 轮三策略确定性缓存账单模型及其密度、TTL 与晚发现敏感性读数。
+- **[E-17]** `https://docs.claude.com/en/docs/build-with-claude/prompt-caching`（Retrieved: 2026-11-22）——缓存读价约 0.1×、5 分钟写价约 1.25×、1 小时写价约 2×。
+- **[E-18]** `https://arxiv.org/abs/1706.03762`（Vaswani et al., 2017; Retrieved: 2026-11-22）——因果自注意力掩码与前缀变更影响后缀表示。
+- **[E-19]** `https://modelcontextprotocol.io/specification/2026-07-28/changelog.md` 与 `https://modelcontextprotocol.io/extensions/skills/overview.md`（Retrieved: 2026-11-29）——2026-07-28 无状态协议修订与 Skills 扩展（SEP-2640 Final）。
+- **[E-20]** `https://www.babush.me/how-agents-search-mcp-tools.html`（Paolo Montesel, 2026-10-30; Retrieved: 2026-11-29）——180 条查询的公开检索审计。
+- **[E-21]** `https://www.warp.dev/blog/mcp-search-subagent`（Warp, 2026-01-02; Retrieved: 2026-11-29）——把 MCP 搜索放进独立上下文子代理的工程方案与厂商自报数据。
+- **[E-22]** `badlogic/pi-mono` @ `1f6f319bb28992a40b99c147fffb23b65a23129d`，`packages/ai/src/utils/transcript.ts:L57-L66,L204-L263` 与 `packages/ai/src/api/openai-responses-shared.ts:L159-L176,L227-L305,L450-L470`——`TranscriptToolSupport` 三态与工具追加在请求中的位置。

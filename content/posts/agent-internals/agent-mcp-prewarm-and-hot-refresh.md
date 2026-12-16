@@ -210,3 +210,9 @@ MCP 热刷新的难点不在“连不上”，而在“连接还在、资源已�
 | 失效与重投影分开执行 | 连接可复用，但技能资源缓存必须失效 | §1 / §3 | 表 1；图 2；`mcp_prewarm.rs` L24-28 |
 | runtime 更新经同一道 `Semaphore` 发布 | 单闸约束发布，但不缩短失效本身 | §3 / §6 | 图 2；`mcp_refresh.rs` L16 |
 | 调用前先收敛脏状态 | Apps 工具额外等待锁外刷新 | §4 | 图 3；`mcp_runtime.rs` L61-76 |
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/mcp_prewarm.rs`（全文 103 行）——best-effort 预热请求合并、worker 优先级与关闭取消。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/mcp_refresh.rs`（全文 170 行）——刷新原因集合、`claim` / `claim_forced` 与单闸 `Semaphore` 发布。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/mcp_runtime.rs`（全文 438 行）——`wait_for_mcp_server`、`prepare_mcp_call` 与调用前刷新/Apps 等待栅栏。

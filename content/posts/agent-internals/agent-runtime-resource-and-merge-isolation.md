@@ -305,7 +305,7 @@ CoW 克隆会在毫秒级内为新 Worktree 生成一套独立的目录与 inode
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `stablyai/orca` @ `17768dba50d133d8c3ffd14c50f28d0d9abda5c8`, `src/main/workspace-hooks/setup-hook-env-vars.ts:L6-59`（`HookWorkspaceIdentity`、`getSetupEnvVars`、`getSetupRunnerEnvVars` 与强制 `TERMINAL_GIT_CREDENTIAL_GUARD_POLICY_ENV = 'guard'`）。
 - **[E-02]** `stablyai/orca` @ `17768dba50d133d8c3ffd14c50f28d0d9abda5c8`, `src/main/git/worktrees/content-paths/worktree-shared-directories.ts:L9-108`（`CONFIGURED_SHARED_DIRECTORIES_CACHE_TTL_MS = 30_000`、`MAX_CONFIGURED_SHARED_DIRECTORIES_CACHE_ENTRIES = 512`、`getConfiguredWorktreeSharedDirectories` TTL+LRU 缓存、`getWorktreeSharedLinkPaths` 与 `resolveWorktreeSharedDirectories` fail-open 探测）。

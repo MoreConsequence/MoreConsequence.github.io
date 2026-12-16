@@ -271,7 +271,7 @@ Workers AI GLM-5.3 的 155 条跨请求 KV 暴露事件表明，单机局部优�
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01][E-02][E-03][E-09]** Kevin Flansburg & Michelle Chen, Cloudflare Blog: *Cross-request KV cache exposure in the GLM-5.3 Workers AI model, and our remediation with SGLang* (2026-10-26), `https://blog.cloudflare.com/kv-cache-exposure-remediation/`
 - **[E-04]** SGLang GitHub Issue `#30233`: *[Bug] PD disaggregation: aborted prefill requests (input too long) cause decode to generate garbage from incomplete KV cache* (Created 2026-07-06, Closed 2026-09-05), `https://github.com/sgl-project/sglang/issues/30233`

@@ -11,6 +11,8 @@ series: "Agent 内核解剖"
 
 # AI 数据库连 WHERE 4=5 都判错背后的研发可靠性边界
 
+**TL;DR：** Jepsen 对 ParticleDB `1.1.4` 至 `1.1.18.11.rc-22` 的独立审计表明，LLM 辅助研发能把文档、SDK 与性能宣称铺到表面成熟，却不会自动赋予系统正确的状态机语义；在单节点无故障基线上就暴露的 96 个问题，说明「表面成熟度」与「内部自证」都不能替代外部参考对拍与先败后通的确定性回归集。
+
 ## 前言
 
 LLM 正在把“搭出一套看起来像生产级基础设施的系统”的边际成本压低到前所未有的水平。少数工程师借助 AI，可以在极短时间内写出带多语言 SDK、事务引擎和性能宣称的分布式数据库 [E-02][E-05]。
@@ -257,7 +259,7 @@ LLM 能够用极低成本把一个数据库的外壳、文档与多语言接口�
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** Kyle Kingsbury. *ParticleDB 1.1.4* — Abstract (2026-10-31). https://jepsen.io/analyses/particledb-1.1.4
 - **[E-02]** Kyle Kingsbury. *ParticleDB 1.1.4* — Abstract & §1 Background; Orkes `1.1.19-rc.13` 修复声明（未经 Jepsen 复测）：https://orkes.io/blog/particledb-database-built-for-ai-agents

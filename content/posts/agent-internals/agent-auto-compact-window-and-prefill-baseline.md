@@ -259,3 +259,8 @@ fn claim_auto_compact_fallback(&mut self) -> bool {
 | 一次性标志在推进时复位 | 每窗口一次而非每会话一次 | §5 | 表 2 |
 | 会话状态承载窗口账本 | 通过 `new_with_auto_compact_window_ids` 注入身份 | §6 | `session.rs:L14-16`、`session.rs:L111-146` |
 | 快照只保留数值 | 来源在持久化边界丢失，恢复需重新确立 | §6 | 表 3 |
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/state/auto_compact_window.rs:L1-L243`——`AutoCompactWindow` 的 `ServerObserved` / `Estimated` prefill 基线、窗口推进 `advance` 与每窗口一次性 latch 复位。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/state/session.rs:L14-L16,L111-L146`——`SessionState` 内嵌 `auto_compact_window` 并经受控构造注入窗口身份。

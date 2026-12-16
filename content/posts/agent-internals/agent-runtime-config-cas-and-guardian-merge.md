@@ -304,7 +304,7 @@ self.schedule_mcp_prewarm();
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/config_refresh.rs:L1-L280`（运行时配置刷新的文件级锚点）。
 - **[E-02]** `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/config_refresh.rs:L18-L34`（`Session::disable_mcp_enterprise_auth`，锁内取消、禁用、缓存失效与脏标记，锁外 `quiesce_ema().await` 与 `schedule_mcp_prewarm()`）。

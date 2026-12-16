@@ -437,7 +437,7 @@ OpenHands 则沿着进程与网络隔离方向，把执行面推向了独立运�
 
 ---
 
-## 参考文献
+## 参考资料
 
 - `[E-01]` Anthropic Engineering — *Effective harnesses for long-running agents* (`https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents`, Retrieved: `2026-12-03`, Tier A)
 - `[E-02]` Anthropic Engineering — *Scaling Managed Agents: Decoupling the brain from the hands* (`https://www.anthropic.com/engineering`, Published: `2026-04-08`, Retrieved: `2026-12-03`, Tier A)

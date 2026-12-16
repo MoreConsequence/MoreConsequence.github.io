@@ -281,3 +281,8 @@ history 插入成功、但 `mark_reminder_delivered` 尚未执行时，投递表
 | 证据只覆盖合同与顺序 | 不覆盖权重、舍入、争用与崩溃恢复 | §9 | 表 8 |
 
 > **表 9**：全文判断与证据位置的回溯索引；表内不引入正文之外的新结论。
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/rollout_budget.rs`（全文 237 行）——`RolloutBudget` 记账、溢出拒绝、上限执行与跨线程提醒投递。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/rollout_budget/work_gate.rs`（全文 118 行）——`RolloutWorkGate` 单向闩锁与 `TurnWork::accept_response` 准入。

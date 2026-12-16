@@ -223,3 +223,9 @@ Some(if bounded.len() < text.len() { format!("{bounded}\nmessages.omitted") } el
 | `BTreeSet` 去重并稳定顺序 | 只消除名称级重复，不解决语义重复或别名 | §3 | 图 2 / `injection.rs` L31-56 |
 | 4 KiB 上限按字节截断 | 只保证 UTF-8 边界与后缀，尾部 `mcp_servers` 可能被裁 | §4 | 图 3 / `render.rs` L7 |
 | 空模板在渲染末端折叠 | 只有完整模板路径有 `lines.len() == 1` 判定 | §4 | 图 3 / `render.rs` L77-79 |
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/plugins/mentions.rs`（全文 121 行）——显式 `plugin://` 与 App 提及解析。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/plugins/injection.rs`（全文 68 行）——MCP Server 与 App 能力交集裁剪。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/plugins/render.rs`（全文 109 行）——`MAX_EXPLICIT_PLUGIN_INSTRUCTIONS_BYTES = 4 * 1024`、简化提示与按字节截断。

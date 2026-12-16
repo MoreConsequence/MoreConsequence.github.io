@@ -322,3 +322,8 @@ def _build_before_sleep(kwargs):
 > **表 6**：判据按“等待、采集、预算、边界”排列，前三组说明单次重试的等待与停止依据，最后一组说明调用方为何还需要在外层再设一道 deadline。
 
 > 源码锚点：`OpenHands/software-agent-sdk @ f0d5a3e3`，`openhands-sdk/openhands/sdk/llm/utils/retry_after.py`（L1-67）与 `openhands-sdk/openhands/sdk/llm/utils/retry_mixin.py`（L34-260）；行号以 evidence-manifest 登记为准。
+
+## 参考资料
+
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/llm/utils/retry_after.py:L1-L67`——`Retry-After` 数值/HTTP-date 解析与多来源 header 合并。
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/llm/utils/retry_mixin.py:L34-L260`——重试预算常量、`_StopBeforeLongWait` / `_StopAfterTimeoutBudget`、时钟与退避等待组合。

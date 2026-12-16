@@ -242,3 +242,10 @@ Skill 文件由 `acp_skills.py` 的 `write_skill_files(root, skills)` 生成。`
 | 外部排空契约决定消息顺序 | `claude-agent-acp@0.29.0` 行为可核验 | §3 | 表 4 第 2 行 / `acp_agent.py` L1411-1417 |
 
 > **表 5**：全文核心判据、成立前提与证据锚点的倒查索引。
+
+## 参考资料
+
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/agent/acp_contracts.py`（全文 476 行）——协议边界归一化、认证方式与模型配置选项契约、MCP 能力与错误信息归一化。
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/agent/acp_agent.py`（全文 5158 行）——stdout 非 JSON-RPC 过滤、桥接并发与密钥脱敏、取消 prompt 排空与超时后会话重启。
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/agent/acp_file_credentials.py`——Codex 文件凭据校验与原子写入生命周期。
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/agent/acp_skills.py`（全文 67 行）——Skill 文件落盘与 `<available_skills>` 目录渲染。

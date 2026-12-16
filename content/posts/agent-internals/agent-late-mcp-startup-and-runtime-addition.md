@@ -270,3 +270,7 @@ with self._state:                                 # 第二道锁复检后才提�
 | 准入校验先于副作用 | 拒绝 SSE 的理由未在证据中记录 | §5、§7 | 不变量 8 |
 
 > **表 4**：八条判据各自对应一处源码决定与一条失效边界，可从此表反查正文与图表位置。
+
+## 参考资料
+
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L1804-L1965`——`_start_runtime_mcp_server`、`_add_late_mcp_tools`、`_wait_for_late_mcp_tools` 与 `add_mcp_servers` 的晚启动与运行时增量注册。

@@ -332,3 +332,7 @@ Code Mode 的派发难点不在“怎么调用工具”，而在“此刻是否�
 | 取消是协作式的，执行侧负责收敛 | 下游工具不响应取消时会长期挂起 | 第 5、7 节 | 表 3、`delegate.rs:119-249` |
 
 > **表 4**：六条判据覆盖准入、就绪、提交、取消与清理，每条都带明确的失效前提。
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/tools/code_mode/delegate.rs:L37-L279`——`CodeModeDispatchBroker`、`CellDispatchGate`、`mark_cell_ready_for_dispatch`、`close_cell` 与 `start_turn_worker` 的取消/关闭收敛。

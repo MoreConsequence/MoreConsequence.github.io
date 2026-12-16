@@ -294,3 +294,7 @@ async fn history_injection_context(&self) -> CodexResult<()> {
 | 推进后尝试启动待处理轮次 | 启动看到的是更新后的水位 | 六 | `inject.rs:71-105` |
 | 构建前后各观测一次基线 | 双观测缩小但不消除竞态 | 七 | 图 3；`inject.rs:109-129` |
 | 基线被清空则重建并发布 | 恢复是补偿，不是互斥 | 七 | 图 3 |
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/inject.rs:L1-L180`——`plaintext_agent_messages`、`validate_injected_response_item`、`checkpoint_client_injection`、`history_injection_context` 与 `inject_if_running`。

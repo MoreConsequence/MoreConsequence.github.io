@@ -209,3 +209,8 @@ let adopted = match result.try_recv() {
 | 只有代际相等才采纳 | `generation == history_version()` | §4 | 图 3；`async_compaction.rs:L157-176` |
 | 丢弃候选不退还 usage | 后台请求已完成并计费 | §4 | 图 3；`async_compaction.rs:L1-3` |
 | 保留预算 `64_000` | `RETAINED_MESSAGE_TOKEN_BUDGET` | §5 | 表 2；`compact_remote_v2.rs:L99` |
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/async_compaction.rs`（全文 235 行）——投机压缩启用门禁、`CompactionAttempt` 去重、锁交接与代际校验。
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/compact_remote_v2.rs:L99`（全文 1934 行）——`RETAINED_MESSAGE_TOKEN_BUDGET = 64_000` 与保留工具输出/待处理输入/模型回退处理。

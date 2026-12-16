@@ -438,7 +438,7 @@ harness 的扩展路径也留了口子，指向后续轮次可以补的三类形
 
 > 证据编号 E-01…E-20 对应 `evidence-manifest.md` 的条目；测量脚本、条件与原始样本在 `experiments/mcp-latency/`（README.md 含复现命令），出处 commit 与检索日期见该文件。
 
-## 参考文献
+## 参考资料
 
 - [E-01] `experiments/mcp-latency/results/node-n20-r30.json`（2026-11-30，30 轮；face rev 1 历史文件）——node 最小形态 N=20 全量读数；仅作历史对照，正文定量结论以 E-11 的 rev 2 文件为准。
 - [E-02] `experiments/mcp-latency/results/node-n200-r30.json`（2026-11-30，30 轮；face rev 1 历史文件）——工具数 200 组读数；仅作历史对照。

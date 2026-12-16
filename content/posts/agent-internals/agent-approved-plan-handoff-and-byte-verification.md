@@ -260,3 +260,7 @@ Codex 的选择是把两者串起来，而不是选一个。引用路径只有�
 | 切块必须前进且不劈开字符 | `end > 0` 且 `floor_char_boundary`；32 条在耗尽前触发即拒绝 | §4 | 表 1；`MAX_FALLBACK_ITEMS = 32` |
 
 > **表 3**：五条判据从入口、验证、降级、预算到切块层层收束，任一条失效都会把“完整交付”退化为“看起来完整”。
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/approved_plan.rs:L1-L138`——`Session::prepare_approved_plan` 的按路径引用交接，以及 `fallback_items` / `readable_path` 的字节校验与分块降级。

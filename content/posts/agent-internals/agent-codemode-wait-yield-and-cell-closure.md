@@ -335,3 +335,8 @@ let mut telemetry = CodeModeToolCallGuard::new(span, /* ... */);
 > **表 4**：七条判据覆盖变体门禁、终态、失败输出、屏障、耗时、审计与取消，每条都带明确的失效前提。
 
 > **证据边界**：本文只逐行实读 `wait_handler.rs:25-230`；`record_wait_target` / `record_ended` 的内部实现、`resolve_yield_timeout` 的完整计时，以及 gRPC host 生成 `MissingCell` 的过程不在本次切片内，正文只使用调用点与跨文件锚点。
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7f41fbea80d9619ebb2144e6a95b709b8`，`codex-rs/core/src/tools/code_mode/wait_handler.rs:L25-L230`（全文 252 行）——`CodeModeWaitHandler` 的 `yield_time_ms` / `max_tokens` / `terminate` 处理、`LiveCell` / `MissingCell` 分支与遥测。
+- 同 commit 交叉核对：`codex-rs/code-mode-protocol/src/runtime.rs`、`codex-rs/code-mode-runtime/src/service.rs`、`codex-rs/code-mode-runtime/src/cell_actor/mod.rs`、`codex-rs/core/src/tools/code_mode/mod.rs`、`codex-rs/core/src/tools/code_mode/telemetry.rs`、`codex-rs/core/src/tools/context.rs`、`codex-rs/ext/extension-api/src/contributors/tool_lifecycle.rs`、`codex-rs/code-mode/src/grpc_session/operations.rs`、`codex-rs/code-mode/src/grpc_session/conversion.rs`——`WaitOutcome` 变体、in-process 与 gRPC 路径映射、关闭门禁与遥测。

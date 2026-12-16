@@ -338,7 +338,7 @@ export function programStatusHookYieldEndsAt(
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `pingdotgg/t3code` @ `7b7ca65f9a02b63df912168cea04c5a5f4d055c1`, `apps/server/src/ws.ts:L1-L120`（Effect HTTP/WebSocket RPC 服务、`WsRpcGroup`、`WS_METHODS`、`ORCHESTRATION_V2_WS_METHODS`）。
 - **[E-02]** `pingdotgg/t3code` @ `7b7ca65f9a02b63df912168cea04c5a5f4d055c1`, `apps/server/src/provider/CodexProvider.ts:L1-L66`（`effect/process/ChildProcess` 与 `effect-codex-app-server/client` 结构化协议客户端封装）。

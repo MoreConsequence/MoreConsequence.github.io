@@ -232,7 +232,7 @@ export function applyTerminalGitCredentialPromptGuard(
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `openai/codex` @ `42248f5`, `codex-rs/linux-sandbox/src/seccomp.rs:L1-98`（`apply_sandbox_policies_to_current_thread`、`PR_SET_NO_NEW_PRIVS`、`NetworkSeccompMode::VmSocketRestricted` 与显式拒绝回退旧版 Landlock）。
 - **[E-02]** `openai/codex` @ `42248f5`, `codex-rs/linux-sandbox/src/proxy_routing.rs:L35-75, L133-191, L447-463`（`HostProxyBridge`、`ProxyRouteSpec`、剥离 `PROXY_ATTRIBUTION_TOKEN_ENV_KEY` 与 `write_attribution_frame` 归因转发）。

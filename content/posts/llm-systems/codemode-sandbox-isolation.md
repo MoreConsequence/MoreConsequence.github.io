@@ -11,6 +11,8 @@ series: "Agent 内核解剖"
 
 # QuickJS-WASM Code Mode 沙箱隔离与原型防污染原理解析
 
+**TL;DR：** Code Mode 把 MCP 工具调用变成模型生成代码，虽消除了 Schema 上下文膨胀，却把宿主从单次 JSON 校验推入有界非信任代码执行：死循环、微任务自旋、事件循环阻塞与共享内建原型污染成为新的攻击面。可靠的沙箱不靠裁掉几个全局 API，而要靠宿主机控制面外置、引擎级抢占保护与物理线程或独立 Worker 隔离组成的纵深边界。
+
 ## 前言
 
 将 Agent 的工具调用从逐轮 JSON Tool Calling 切换为模型编写 JavaScript/TypeScript 脚本（Code Mode），确实消除了前置加载海量 Schema 的上下文膨胀与中间结果往返污染 [E-01][E-02]。但这一范式转移同时把宿主运行时从“单次 JSON 参数校验”推入了“有界非信任代码执行”的深水区。
@@ -298,7 +300,7 @@ Code Mode 把 Agent 的工具编排能力从受限的 JSON 协议解放到了通
 | Cloudflare 必须拆至独立 Worker DO | 同 Worker Dynamic Worker 仍阻塞 Session 10 秒；独立 `script_name` DO 降至 ~50 ms，客户端仅在 `exchange` 时停止远端，纯计算跑至 `maxInterruptBudget`（须低于 `cpu_ms` 30s） | §4 / §6 | 图 2 / 表 2 / 表 3 / [E-09] |
 | 冻结全量可达原型 + `BridgeError` 校验 | `eval`/`Function` 无法逃出 WASM，真威胁在 `Array.prototype.toJSON` 等原型篡改与不可绕过输出上限 | §5 | 表 1 / 表 3 / [E-08][E-10][E-11] |
 
-## 参考文献
+## 参考资料
 
 - `[E-01]` Anthropic Engineering: *Code execution with MCP: Building more efficient agents*, `https://www.anthropic.com/engineering/code-execution-with-mcp` (Retrieved: `2026-12-03`).
 - `[E-02]` Cloudflare Blog (Kenton Varda, Sunil Pai): *Code Mode: The better way to use MCP*, `https://blog.cloudflare.com/code-mode` (Published: `2025-09-26`, Retrieved: `2026-12-03`).

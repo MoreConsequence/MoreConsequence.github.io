@@ -302,7 +302,7 @@ RwLock 屏障处在两者之间：它不试图消灭竞争，而是把竞争压�
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `openai/codex` @ `702e20e7`, `codex-rs/core/src/tools/parallel.rs:L44-L80`（`ToolCallRuntime` 字段：`parallel_execution: Arc<RwLock<()>>`、`step_context: Arc<StepContext>`、`tracker: SharedTurnDiffTracker`、`timing: Option<DirectToolTiming>`）。
 - **[E-02]** `openai/codex` @ `702e20e7`, `codex-rs/core/src/tools/parallel.rs:L117-L180`（`handle_tool_call` / `handle_tool_call_with_source`：前置 `prepare_direct_call` / `record_tool_call`、`tool_supports_parallel` 与 `finishes_on_cancellation` 判定）。

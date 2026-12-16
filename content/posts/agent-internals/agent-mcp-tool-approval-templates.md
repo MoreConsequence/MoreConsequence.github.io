@@ -260,3 +260,7 @@ fail-closed 的直接代价是可用性。嵌入模板损坏、`schema_version` 
 | 非对象参数必须失败关闭 | `tool_params` 为 `None` 或 `Some` 且非 JSON 对象时返回 `None` | §3 | 图 1 / L110-116 |
 | 未知参数以自身 key 兜底展示 | 剩余参数按 key 排序并做重名检查 | §4 | 图 2 / L142-190 |
 | 含变量时连接器名必须非空 | 模板包含 `{connector_name}` 且 trim 后为空则 `None` | §5 | 图 3 / L126-140 |
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/mcp_tool_approval_templates.rs:L10-L190`（全文 371 行）——模板 schema 版本、`{connector_name}` 变量、fail-closed 渲染与未知参数兜底排序。

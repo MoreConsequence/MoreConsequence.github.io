@@ -204,3 +204,9 @@ TRAJECTORY_SECRET_FIELDS: frozenset[str] = frozenset((*LLM_SECRET_FIELDS, "llm_a
 | 残余风险是进程内明文 | 能读内存或 core dump 的观察者仍可获取 | §7 | 表 3 / `_secrets_exposure.py` L73-94 |
 
 > **表 4**：全文判据、失效边界与图表证据的反查索引。
+
+## 参考资料
+
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/secret_registry.py`（全文 441 行）——密钥掩码、流式前瞻脱敏与 `SecretRegistry` 按需导出。
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-agent-server/openhands/agent_server/_secrets_exposure.py`（全文 117 行）——`X-Expose-Secrets` 模式解析与传入 LLM 密钥解密。
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-agent-server/openhands/agent_server/_secret_redaction.py`（全文 116 行）——轨迹导出中的明文与 Fernet 密文清洗。

@@ -222,7 +222,7 @@ tokio::select! {
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `openai/codex` @ `702e20e7`, `codex-rs/core/src/session/extension_interruption.rs:L1-L145`（扩展中断模块整体范围，Retrieved: `2026-12-08`）。
 - **[E-02]** `openai/codex` @ `702e20e7`, `codex-rs/core/src/session/extension_interruption.rs:L30-L58`（`CodexThread::interrupt_if_no_pending_input`、`oneshot::channel`、`tokio::select! { biased; ... }`、取消竞态下的 `try_recv` 与 `Ok(false)` 兜底）。

@@ -11,6 +11,8 @@ series: "Agent 内核解剖"
 
 # 工具输出截断契约与模型自救原理解析
 
+**TL;DR：** 工具输出截断不是一条事后日志，而是工具与模型之间的分页与预算合同：切断点（head/tail/middle）、通知字段（行号区间、全文路径、token 计数）与计量口径（字节、字符还是 `字节/4` 近似）共同决定模型能否自救。对照 Pi、OpenHands、Codex 三个实现，缺了「缺多少、缺在哪、去哪补」的截断提示会把可补读的残片变成静默失真。
+
 ## 前言
 
 工具输出超预算后发生什么，常被当成一条日志：「输出太长，已截断」。核证三个实现后，真相更像一份隐式契约：切断点（头、尾或中段）、通知携带的信息（行号区间、全文路径、token 计数）与计量单位（字节、字符或 token 近似），共同决定模型有没有自救入口。通知带行号与路径时，模型可发起二次读取补全残片；只有一句空泛提示时，模型只能重跑工具或带残缺信息继续推理。
@@ -243,7 +245,7 @@ pub const fn approx_bytes_for_tokens(tokens: usize) -> usize {
 
 > 证据编号 E-01…E-09 对应 `evidence-manifest.md` 的条目；完整 Commit SHA 与检索日期（2026-11-30）见该文件。
 
-## 参考文献
+## 参考资料
 
 - [E-01] badlogic/pi-mono @ `1402973a9dbe8c627341e04c9744c54953e285ca`，`packages/coding-agent/src/core/tools/truncate.ts:L1-L13,L78-L83,L103-L119,L168,L196-L215,L245-L262`——函数头注释、双独立上限、`firstLineExceedsLimit`、`lastLinePartial` 与 UTF-8 续字节回退。
 - [E-02] badlogic/pi-mono @ `1402973a9dbe8c627341e04c9744c54953e285ca`，`packages/coding-agent/src/core/tools/bash.ts:L52-L62,L255,L342-L356,L374-L379`——`codemode` 结构化输出契约、schema 预告、通知三分支与超时/中止保留快照。

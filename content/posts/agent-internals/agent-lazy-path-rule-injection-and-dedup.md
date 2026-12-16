@@ -365,3 +365,20 @@ def _rules_injecting(self, inner):
 | 选型按触碰覆盖率、破坏性与持久 token 下注 | 覆盖率低、规则密度低时全量预加载更简单 | §8 | 表 2 / E-05（版本锚点） |
 
 > **表 6**：把核心判据、失效边界、正文位置与证据锚点放在同一张表里，方便从结论反查源码。
+
+## 参考资料
+
+- **[E-01]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L711-L726`——`_tree_stamping` 在外层首次 stamp；`append_event` 的权威 stamp 语义由 E-08 的首次写入者胜出界定。
+- **[E-02]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L728-L738`——`_rules_injecting` 在状态锁内转发 `_maybe_inject_path_rules`。
+- **[E-03]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L740-L767`——观测过滤、路径解析、`skip_skill_names` 与 `model_copy` 扩展。
+- **[E-04]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L769-L804`——`action_id` 回查、`action.path` 直读、`PurePath` 与 `resolve` 兜底。
+- **[E-05]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`——本文源码断言的版本边界。
+- **[E-06]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L623`——回调组合点：`_tree_stamping(_rules_injecting(base_callback))`，确定 stamping 在外层。
+- **[E-07]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/context/agent_context.py:L570-L613`——`get_tool_use_suffix(file_path, skip_skill_names)` 的签名、跳过列表与返回值形状。
+- **[E-08]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/state.py:L193-L200,L465-L498`——`activated_path_rules` 字段为 `list[str]`；`_stamp_parent_id` 首次写入者胜出；`append_event` 的存储 chokepoint 与 HEAD 推进（state-update 例外）。
+- **[E-09]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/event_store.py:L45-L93,L315+`——`EventLog` 追加式存储；`get_index` 仅在索引缺失时抛 `KeyError`。
+- **[E-10]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/event/condenser.py:L11-L18,L83-L96`——`Condensation.forgotten_event_ids` 只影响视图，不删除日志事件。
+- **[E-11]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-tools/openhands/tools/grep/definition.py:L23-L54`、`openhands-tools/openhands/tools/apply_patch/definition.py:L29-L42`、`openhands-tools/openhands/tools/terminal/definition.py:L86-L114`——`grep.path` 是目录根、`GrepObservation.matches` 是命中文件；`ApplyPatchAction` 与 `TerminalAction` 无 `path`。
+- **[E-12]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L1125-L1138,L1166-L1167`——分支 fork 只复制 `path_to_root(from_event_id)` 的事件，却整份复制 `activated_path_rules`。
+- **[E-13]** `openai/codex` @ `702e20e7f41fbea80d9619ebb2144e6a95b709b8`，`codex-rs/core/src/agents_md_manager.rs:L45-L50,L65-L69,L90-L92,L151-L156`、`codex-rs/core/src/session/session.rs:L1727`、`codex-rs/core/src/session/mod.rs:L4806`、`codex-rs/core/src/agents_md.rs:L1-L18,L61-L125,L134-L196,L201-L282,L374-L377,L470-L512`——eager 层级拼接：启动或请求边界刷新，从项目根到 cwd 收集 `AGENTS.md`、按字节预算截断、`AGENTS.override.md` 优先。
+- **[E-14]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-sdk/openhands/sdk/context/agent_context.py:L223-L232`——`@field_validator("skills")` 在构造期拒绝重名 skill。

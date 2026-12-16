@@ -267,3 +267,8 @@ WebSocket 握手之后，把 `session_api_key` 放进查询串最省事，但 UR
 | 历史与实时不能交错 | 帧带类型，写入由单写者串行化 | §1 | 图 1 / `session_socket.py:1-8` |
 | 重放按 100 条分页 | 磁盘事件可按 seq 续读 | §4 | 表 5 / `session_socket.py:61-62` |
 | 首帧鉴权优先，10 秒设界 | 客户端能在窗口内发出首帧 | §5 | 图 3 / `sockets.py:4-12, 90` |
+
+## 参考资料
+
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-agent-server/openhands/agent_server/session_socket.py`（全文 608 行）——字节有界发送队列、慢消费者断连背压与 `REPLAY_PAGE_SIZE = 100` 历史重放。
+- `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，`openhands-agent-server/openhands/agent_server/sockets.py`（全文 610 行）——首帧鉴权优先级与 10 秒 `_FIRST_MESSAGE_AUTH_TIMEOUT_SECONDS`。

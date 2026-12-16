@@ -271,7 +271,7 @@ function detectMiss(
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `badlogic/pi-mono` @ `1402973`, `packages/coding-agent/src/core/cache-warmer.ts:L15-32,L143-147,L284-298,L357-368`（`MAX_WARMING_AGE_MS`、`MAX_IDLE_WARMING_AGE_MS`、`CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS`、`IDLE_CONTINUATION_PROBABILITY`、`getCacheWarmingDelayMs`、`schedule()`、`refreshDeadlineAt`、`refreshDeadlineMissed()` 与 `validateRun()` / `isCurrent()`）。
 - **[E-02]** `badlogic/pi-mono` @ `1402973`, `packages/coding-agent/src/core/cache-warmer.ts:L48-58`（`isReplayable` 对 Anthropic 非自适应思考模型 `budget_tokens` 派生重放反噬的拦截）。

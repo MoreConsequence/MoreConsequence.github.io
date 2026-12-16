@@ -184,7 +184,7 @@ forgetting_end = view.manipulation_indices.find_next(forgetting_end)
 | 工具环是原子删除单元 | 模型侧确实校验 `thinking_blocks` 序列；无 thinking 的普通工具环不受此约束 | §2 | 图 2、`E-04` |
 | 三路目标取最小值并由 `find_next` 吸附 | 交集在阈值之后仍有索引；否则只能回退未压缩视图 | §3 | 图 3、`E-05`、`E-06` |
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`, `openhands-sdk/openhands/sdk/context/condenser/base.py:L16-103`（`CondenserBase.condense` 返回类型、只读 View 契约与 `NoCondensationAvailableException`）。
 - **[E-02]** `OpenHands/software-agent-sdk` @ `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`, `openhands-sdk/openhands/sdk/event/condenser.py:L1-97`（`Condensation` 字段、`summary_event` 动态派生与 `apply` 的先移除后插入）。

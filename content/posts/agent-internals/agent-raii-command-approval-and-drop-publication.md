@@ -296,3 +296,7 @@ fn start_racy(&mut self, session: &Session) -> Result<()> {
 | 武装幂等只在 `handoff` 之前成立 | 交接后 `Option` 回到 `None`，重新进入会再次武装 | §6 | `command_approval.rs:38-96` / `99-103` |
 
 > **表 3**：全文判据、失效前提与证据锚点的回溯索引。每一条都能回到具体源码区间与图示，不依赖记忆中的二手转述。
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/command_approval.rs:L22-L191`——`CommandApproval` 的 `start` / `handoff` / `approved`、`ProposedCommand` 完成发布与 `Drop` 兜底。

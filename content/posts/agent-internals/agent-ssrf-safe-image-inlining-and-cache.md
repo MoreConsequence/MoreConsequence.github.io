@@ -364,7 +364,7 @@ def maybe_inline_image_urls(messages, client, *, inline_required, vision_enabled
 
 > **表 3**：把每条判据的成立前提与失效边界并列，才能避免把“本地实现正确”误读成“生产边界已经闭合”。
 
-## 参考文献
+## 参考资料
 
 - `OpenHands/software-agent-sdk`，提交 `f0d5a3e3ca1d6e5e0c9a9ca7f241fe8cc379fe35`，文件 `openhands-sdk/openhands/sdk/llm/utils/image_inline.py`，第 1 至 435 行。
 - 本文只对上述实读范围作机制断言；没有运行仓库测试，也不把本地阅读等同于生产验证。

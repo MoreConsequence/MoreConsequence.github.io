@@ -213,3 +213,7 @@ let rejection = CodexErr::InvalidRequest(
 | 未完成回合优先用显式 turn id 判定 | 无持久化 id 时回退到末条用户消息之后无终止事件 | §2 | 图 2 / 表 3 / L117-153 |
 | close 先写可选标记再写 `TurnAborted` | 顺序反转会让标记落到终止之后 | §3 | 图 2 / 表 5 / L96-115 |
 | 裁剪只接受持久化规范 `TurnStarted` | 合成 id、`InProgress`、已被回滚的 before 边界均被拒绝 | §4 | 图 3 / L161-264 |
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/thread_rollout_truncation.rs`（全文 268 行）——回滚折叠下的用户消息定位、fork 前缀裁剪、未完成回合收口与按 turn id 截断。

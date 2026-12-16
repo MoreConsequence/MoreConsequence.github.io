@@ -313,3 +313,7 @@ let inventory_changed = previous.as_ref().map_or(!snapshots.is_empty(), |previou
 | 空清单可能来自瞬时不可读 | `info` 失败按跳过处理，不编码为未知 | §6 | 表 3；`executor_discovery.rs` L93-175 |
 
 > **表 4**：三种承诺强度分别落在启动、读取与发布路径上，各自的成立前提、失效边界与证据位置在此收束。
+
+## 参考资料
+
+- `openai/codex` @ `702e20e7`，`codex-rs/core/src/session/executor_discovery.rs:L1-L176`——`DISCOVERY_PREWARM_TIMEOUT`、`ExecutorDiscovery::prewarm`、`Session::invalidate_executor_discovery` 与 `executor_capability_discovery_for_step_v2` 的能力发现与预热缓存。

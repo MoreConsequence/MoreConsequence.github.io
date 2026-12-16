@@ -701,7 +701,7 @@ SHOULD 升级为 MUST 或宿主默认行为改变都可能发生。引用这些�
 
 > 证据编号 E-01…E-19 对应 `evidence-manifest.md` 的条目；出处 commit 与检索日期见该文件。
 
-## 参考文献
+## 参考资料
 
 - [E-01] badlogic/pi-mono @ `1402973a9dbe8c627341e04c9744c54953e285ca`，`packages/mcp/src/transports/stdio.ts:L56,L90-L105`、`packages/mcp/src/transports/transport.ts:L3`——`StdioTransportOptions.command`（L56）是任意字符串，构成 `crossSpawn` 的命令来源，配置层包装器由此进入；`inheritEnv` 默认全量合并宿主 `process.env`；`crossSpawn` 生成路径无沙箱包装；单条 JSON-RPC 消息上限 `DEFAULT_MAX_MESSAGE_BYTES = 16 * 1024 * 1024`。
 - [E-02] badlogic/pi-mono @ `1402973…`，`packages/mcp/src/transports/stdio.ts:L7-L11,L13-L53,L152-L179`——三级退出常量、进程组杀树、`close()` 升级路径。

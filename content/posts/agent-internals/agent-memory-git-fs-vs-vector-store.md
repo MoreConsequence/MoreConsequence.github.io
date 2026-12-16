@@ -303,7 +303,7 @@ async function removeRefusedCheckout(agentId: string, error: unknown): Promise<v
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `letta-ai/letta-code` @ `8b7ff17a438ebe3559b9464dc4999dc0f0d0c78b`, `src/websocket/listener/memfs-sync.ts:L15-174`（`removeRefusedCheckout`、`syncMemfsForAgent` 与 `ensureMemfsSyncedForAgent`：并发同步去重、失败重试与 `markMemoryUnavailable` 熔断、HTTP 403 清理的四重 TOCTOU 防护）。
 - **[E-02]** `letta-ai/letta-code` @ `8b7ff17a438ebe3559b9464dc4999dc0f0d0c78b`, `src/backend/api/memfs-git-proxy.ts:L4-69`（`isLocalhostUrl` 与 `getMemfsGitProxyRewriteConfig`：回环地址白名单校验与 `url.<proxy>.insteadOf` 重写）。

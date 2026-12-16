@@ -258,7 +258,7 @@ fn guardian_fork_history(&self) -> Vec<RolloutItem> {
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `openai/codex` @ `702e20e7`, `codex-rs/core/src/session/daemon_recovery.rs:L1-L59`（`RecordedTurnInput` 标记类型位于 L9；`Session::recovered_turn_start_options` 位于 L12-L20，从 `self.state` 锁读取持久化回合归属；`Session::interrupted_turn` 位于 L23-L58，依次检查 `active_turn` 中的 task、`TaskKind::Regular`、取消令牌、`RecordedTurnInput`、`snapshot_now()` 的单环境、`single_local_environment()` 与 `EnvironmentConfigState::FromThread`，最后返回 `(context.sub_id, TurnStartOptions, environment)`）。
 - **[E-02]** `openai/codex` @ `702e20e7`, `codex-rs/core/src/session/guardian_checkpoint.rs:L1-L70`（`guardian_history_checkpoint` 位于 L14-L23，`trusted_guardian_reviewer` 为真时返回 `None`，否则委托 `state.history.guardian_history_checkpoint()`；`Session::guardian_root_history_version` 位于 L27-L36，仅 `MultiAgentVersion::uses_v2_runtime` 的 worker 使用 `state.history.reset_version` 并返回 `(ThreadId, u64)`；`Session::guardian_fork_history` 位于 L38-L69，构造 `RolloutItem::Compacted` 并可选追加 `WorldState`、`TurnContext` 与 `EventMsg::TokenCount`）。

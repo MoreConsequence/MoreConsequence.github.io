@@ -11,6 +11,8 @@ series: "Agent 内核解剖"
 
 # 从本地进程树到浏览器工具面的无状态 MCP 与 WebMCP 边缘架构
 
+**TL;DR：** MCP 从本地 `stdio` 进程树走向无状态边缘 `Streamable HTTP` 与浏览器 `WebMCP`，本质是重构状态归属权与控制面边界：2026-07-28 规范移除 `Mcp-Session-Id` 粘性，改用请求级 `_meta`、HTTP 头部镜像与断流即取消来换取水平扩展。架构上应按状态局部性与耗时分层——短平快工具交给 Workers，长程编排与可恢复流下沉 Durable Objects，网页交互由边缘注入的 WebMCP 承接。
+
 ## 前言
 
 Model Context Protocol（MCP）最初围绕本地宿主拉起的 `stdio` 子进程管道设计，默认将操作系统连接生命周期等同于会话生命周期。当工具执行迁移至无状态边缘函数（如 Cloudflare Workers）与浏览器运行时（WebMCP）时，这一隐含假设在水平扩展与零信任治理边界上全面失效。
@@ -364,7 +366,7 @@ MCP 从单机 `stdio` 走向边缘无状态 `Streamable HTTP` 与 `WebMCP`，本
 
 ---
 
-## 参考文献
+## 参考资料
 
 - `[E-01]` `badlogic/pi-mono` (`1402973a9dbe8c627341e04c9744c54953e285ca`), `packages/mcp/src/transports/stdio.ts:L17-L41,L90-L120` — `StdioTransport` 进程组隔离与退出清理逻辑。
 - `[E-02]` `badlogic/pi-mono` (`1402973a9dbe8c627341e04c9744c54953e285ca`), `packages/mcp/src/transports/streamable-http.ts:L194-L285` — `StreamableHttpTransport` `2025` 有状态会话、Workers `fetch` 无 receiver 规避、`GET` SSE 与 `DELETE` 注销。

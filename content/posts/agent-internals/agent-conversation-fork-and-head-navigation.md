@@ -222,7 +222,7 @@ def navigate_to(self, event_id: EventID | None) -> None:
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `OpenHands/software-agent-sdk` @ `f0d5a3e3`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L1034-L1222`（`LocalConversation.fork`：序列化边界复制 agent、`with self._state`、分支点前置校验、`fork_persistence` 取父目录、事件复制与原生结果投影、`leaf_event_id` / `head_is_empty` 设定、`rebuild_view()`，以及旁路状态的浅拷贝与深拷贝）。
 - **[E-02]** `OpenHands/software-agent-sdk` @ `f0d5a3e3`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py:L1034-L1222`（`LocalConversation.navigate_to`：目标事件校验、`leaf_event_id` 重定根与 `base_state.json` 自动保存、`head_is_empty = event_id is None` 的显式空 HEAD 语义、`rebuild_view()` 重算 `path_to_root`，以及旧事件保留与兄弟分支的形成）。

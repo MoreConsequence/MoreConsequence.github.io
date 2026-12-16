@@ -250,7 +250,7 @@ def completed_response(
 
 ---
 
-## 参考文献
+## 参考资料
 
 - **[E-01]** `badlogic/pi-mono` @ `1402973`, `packages/ai/src/utils/json-parse.ts:L33-96`（`repairJson` 与 `parseJsonWithRepair`：字符串内裸控制字符转义、非法反斜杠双写与 `\uXXXX` 四位校验）。
 - **[E-02]** `badlogic/pi-mono` @ `1402973`, `packages/ai/src/utils/json-parse.ts:L106-149`（`parseToolCallArguments` 与 `parseStreamingJson`：UI 4 级降级链与工具执行边界严格对象校验、`argumentsError` 自救反馈）。
